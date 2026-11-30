@@ -57,6 +57,10 @@ describe('Leave out stubs without loops', () => {
     expect(veinView(net, { ...s, loops: true, tidy: false, tidyOpen: true }).keep).toBeNull()
   })
 
+  it('leaves out longer twigs with a longer stub length', () => {
+    expect(veinView(net, { ...s, tidyOpen: true, stubSegments: 4 }).count).toBeLessThan(veinView(net, { ...s, tidyOpen: true }).count)
+  })
+
   it('leaves tubes closed and in one piece, Smooth and Solid', () => {
     const tidy = veinView(net, { ...s, tidyOpen: true })
     for (const style of ['subd', 'voxel'] as const) {

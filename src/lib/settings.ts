@@ -23,6 +23,8 @@ export type Settings = {
   // exports once growth pauses; tidyOpen: the same for veins without loops, off by default, as their short twigs are
   // part of a tree's look.
   segment: number; kill: number; attraction: number; loops: boolean; tidy: boolean; tidyOpen: boolean
+  // The longest stub Leave out stubs leaves out, in segments.
+  stubSegments: number
   inertia: number; wiggle: number; pull: number; pullMode: PullMode; apart: boolean; speed: number
   // Degrees: every grown step climbs at least this steeply from level, so the veins print without supports; 0 is off.
   minRise: number
@@ -36,6 +38,8 @@ export type Settings = {
   // Tree mode (model 'crown'): the crown's shape and size in mm, and the roots grown across the bed.
   treeShape: TreeShape; crownHeight: number; crownWidth: number; crownBase: number; trunkHeight: number; trunkWidth: number
   roots: boolean; rootSpread: number; rootCount: number
+  // mm up the trunk the roots climb to, lowest and highest, and how much the trunk's foot widens (0.55 is half again).
+  rootClimbLow: number; rootClimbHigh: number; collar: number
   // What the view shows, which is also what the exports hold
   showVeins: boolean; showAttractors: boolean; showModel: boolean; showRoots: boolean
 }
@@ -45,13 +49,13 @@ export const DEFAULTS: Settings = {
   count: 3000, insidePlacement: 'even', surfacePlacement: 'even', shell: 6, seed: 1,
   clearance: 1,
   systems: 1, coupling: 'join', gap: 0.6, repel: 0.3, tipPull: 0.6, trim: true,
-  segment: 1, kill: 2, attraction: 0, loops: false, tidy: true, tidyOpen: false,
+  segment: 1, kill: 2, attraction: 0, loops: false, tidy: true, tidyOpen: false, stubSegments: 2,
   inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0,
   widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, smoothLines: false, taper: false,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
   modelLook: 'glass',
   treeShape: 'fir', crownHeight: 160, crownWidth: 104, crownBase: 45, trunkHeight: 8, trunkWidth: 14,
-  roots: true, rootSpread: 84, rootCount: 800,
+  roots: true, rootSpread: 84, rootCount: 800, rootClimbLow: 15, rootClimbHigh: 30, collar: 0.55,
   showVeins: true, showAttractors: false, showModel: true, showRoots: true,
 }
 
@@ -62,7 +66,7 @@ export const LIMITS = {
   inertia: [0, 0.95], wiggle: [0, 1.5], pull: [0, 1], speed: [1, 40], minRise: [0, 80],
   tipWidth: [0.05, 20], maxWidth: [0.05, 60], exponent: [1.5, 4],
   crownHeight: [30, 400], crownWidth: [10, 400], crownBase: [1, 300], trunkHeight: [0, 300], trunkWidth: [2, 100],
-  rootSpread: [10, 600], rootCount: [50, 5000],
+  rootSpread: [10, 600], rootCount: [50, 5000], stubSegments: [1, 5], rootClimbLow: [0, 300], rootClimbHigh: [0, 300], collar: [0, 1.5],
 } as const
 
 const CHOICES = {
@@ -93,7 +97,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   }
   for (const [key, list] of Object.entries(CHOICES)) if (!(list as readonly string[]).includes(out[key] as string)) out[key] = DEFAULTS[key as keyof typeof CHOICES]
   for (const [key, range] of Object.entries(LIMITS)) out[key] = clamp(out[key] as number, range)
-  s.rootCount = Math.round(s.rootCount)
+  s.rootCount = Math.round(s.rootCount); s.stubSegments = Math.round(s.stubSegments)
+  if (s.rootClimbHigh < s.rootClimbLow) s.rootClimbHigh = s.rootClimbLow
   s.count = Math.round(s.count); s.seed = Math.round(s.seed); s.speed = Math.round(s.speed); s.systems = Math.round(s.systems)
   for (const key of ['colorA', 'colorB', 'colorC', 'linkColor', 'modelColor'] as const) if (!/^#[0-9a-f]{6}$/i.test(s[key])) s[key] = DEFAULTS[key]
   return s
@@ -185,10 +190,10 @@ export function defaultRootRule(model: ModelId | 'imported', mode: Mode): RootRu
 export const SYSTEM_NAMES = ['A', 'B', 'C']
 
 // How fine the printable skin is: grid points across the thinnest tip's radius.
-export type Detail = 'draft' | 'normal' | 'fine'
-export const DETAIL_PER_TIP: Record<Detail, number> = { draft: 1.1, normal: 1.6, fine: 2.4 }
+export type Detail = 'draft' | 'normal' | 'fine' | 'finest'
+export const DETAIL_PER_TIP: Record<Detail, number> = { draft: 1.1, normal: 1.6, fine: 2.4, finest: 3.2 }
 // Smooth (SubD) tubes: how many times the net is subdivided. Each time makes four quads of one.
-export const SUBD_LEVELS: Record<Detail, number> = { draft: 1, normal: 2, fine: 3 }
+export const SUBD_LEVELS: Record<Detail, number> = { draft: 1, normal: 2, fine: 3, finest: 4 }
 // Smooth exports stay under this many triangles, about a 300 MB STL. A 22,000-point network at Fine would make 9.9
 // million, and building them took about 2 GB of memory.
 export const SUBD_MAX_TRIANGLES = 6_000_000
@@ -211,5 +216,6 @@ export function treeValues(s: Settings): Settings {
     ...s, mode: 'inside', model: 'crown', systems: 1, count: 220, insidePlacement: 'even', clearance: r(1.6), kill: r(14), segment: r(3),
     attraction: 0, loops: false, tidyOpen: true, inertia: 0.55, wiggle: 0.02, pull: 0.15, pullMode: 'up', apart: true, minRise: 45,
     widthRule: 'murray', tipWidth: r(3), maxWidth: r(12), exponent: 2, smoothLines: true, taper: true, colorA: '#6b4a2f', modelLook: 'glass',
+    rootClimbLow: r(15), rootClimbHigh: r(30), stubSegments: 3,
   })
 }

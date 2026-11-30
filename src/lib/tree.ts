@@ -81,12 +81,16 @@ export function rootsFor(r: RootSpec): RootNet {
 // roots widen by `flare` where they leave the trunk, fading over flareLen; each root climbs to the trunk at an angle
 // between angLo and angHi from the bed, by the golden angle round the trunk so neighbours differ.
 export const ROOT_JOIN = { collar: 0.55, flare: 0.7, reach: 1.05, angLo: 48, angHi: 66 }
+// Where each root reaches the trunk: spread evenly between `low` and `high` mm above the foot (by the golden angle round
+// the trunk, so neighbours differ), but never flatter than angLo, so roots meet the trunk all the way up a fluted flare
+// instead of in one ring. collar: how much the trunk's foot widens.
+export type RootJoin = { low: number; high: number; collar: number }
 
 // The crown's view with the roots joined on: its trunk flared into a collar at its foot, the roots lying on the bed
 // at the foot's height, and each root climbing from just outside the collar to a point on the trunk. Roots come after
 // the crown's own segments, so To print counts the crown's climb alone: roots on the bed need no support, and every
 // climb rises at least 48°. `scale` is the tree's size against the contest's 160 mm.
-export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: number): VeinView {
+export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: number, join: RootJoin = { low: 15 * scale, high: 30 * scale, collar: ROOT_JOIN.collar }): VeinView {
   const n = net.points, fixed = net.fixed
   // The trunk: from the root (the point an entry leads into) up through points with one child, to the first fork.
   const kids: number[][] = Array.from({ length: n }, () => [])
@@ -96,18 +100,23 @@ export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: n
   if (foot < 0 || !roots.points) return view
   const entry = fixed && net.parent[foot] >= 0 ? net.parent[foot] : foot
   const hx = view.x[entry], hy = view.y[entry], z0 = view.z[entry]
-  const trunk: number[] = [entry, foot]
-  for (let v = foot; kids[v].length === 1;) { v = kids[v][0]; trunk.push(v) }
+  const collarLen = 9 * scale, trunk: number[] = [entry, foot]
+  // The trunk runs on through its forks along its widest branch, as far as the roots may climb.
+  for (let v = foot; kids[v].length > 0;) {
+    v = kids[v].reduce((a, b) => (view.widths[b] > view.widths[a] ? b : a))
+    trunk.push(v)
+    if (view.z[v] - z0 > 4 * collarLen + 300 * scale) break
+  }
   const trunkTop = view.z[trunk[trunk.length - 1]]
   // The collar: every crown segment widened by its height above the foot.
-  const segs = Float64Array.from(view.segs), collarLen = 9 * scale
-  const widen = (z: number) => 1 + ROOT_JOIN.collar * Math.exp(-Math.max(0, z - z0) / collarLen)
+  const segs = Float64Array.from(view.segs)
+  const widen = (z: number) => 1 + join.collar * Math.exp(-Math.max(0, z - z0) / collarLen)
   let rFoot = 0
   for (let o = 0; o < segs.length; o += 8) {
     segs[o + 6] *= widen(segs[o + 2]); segs[o + 7] *= widen(segs[o + 5])
     if (Math.hypot(segs[o] - hx, segs[o + 1] - hy) < 1e-6 && Math.abs(segs[o + 2] - z0) < 1e-6) rFoot = Math.max(rFoot, segs[o + 6])
   }
-  if (!(rFoot > 0)) rFoot = view.widths[entry] / 2 * (1 + ROOT_JOIN.collar)
+  if (!(rFoot > 0)) rFoot = view.widths[entry] / 2 * (1 + join.collar)
   // Roots on the bed, about the trunk's foot; segments inside the collar give way to a climb from their outer end.
   const rc = ROOT_JOIN.reach * rFoot, flareLen = 10 * scale
   const rho = (v: number) => Math.hypot(roots.x[v], roots.y[v])
@@ -125,8 +134,8 @@ export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: n
   entries.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x))
   const step = 2.5 * scale
   entries.forEach((e, i) => {
-    const t = (i * 0.618034) % 1, ang = ((ROOT_JOIN.angLo + (ROOT_JOIN.angHi - ROOT_JOIN.angLo) * t) * Math.PI) / 180
-    const p = Math.hypot(e.x, e.y), want = Math.min(trunkTop, z0 + p * Math.tan(ang))
+    const t = (i * 0.618034) % 1, p = Math.hypot(e.x, e.y)
+    const want = Math.min(trunkTop, Math.max(z0 + join.low + (join.high - join.low) * t, z0 + p * Math.tan((ROOT_JOIN.angLo * Math.PI) / 180)))
     const to = trunk.find(v => view.z[v] >= want - 1e-9) ?? trunk[trunk.length - 1]
     const ax = hx + e.x, ay = hy + e.y, bx = view.x[to], by = view.y[to], bz = view.z[to]
     const m = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay, bz - z0) / step))

@@ -55,6 +55,33 @@ describe('a flat base', () => {
     expect(v('subd', 0.6).vol).toBe(v('subd', 0).vol)
   })
 
+  it('smooths Solid tubes more with more passes, keeping them closed and their volume within 6 %, even on thin veins at Draft', () => {
+    const turn = (m: { positions: Float32Array; indices: Uint32Array }) => {
+      const P = m.positions, I = m.indices, N: number[] = [], edge = new Map<string, number>()
+      for (let f = 0; f < I.length; f += 3) {
+        const a = I[f] * 3, b = I[f + 1] * 3, c = I[f + 2] * 3, ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2]
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, L = Math.hypot(nx, ny, nz) || 1
+        N.push(nx / L, ny / L, nz / L)
+      }
+      let sum = 0, k = 0
+      for (let f = 0; f < I.length; f += 3) for (let e = 0; e < 3; e++) {
+        const p = I[f + e], q = I[f + (e + 1) % 3], key = p < q ? `${p},${q}` : `${q},${p}`, g = edge.get(key)
+        if (g === undefined) { edge.set(key, f); continue }
+        sum += Math.acos(Math.min(1, N[f] * N[g] + N[f + 1] * N[g + 1] + N[f + 2] * N[g + 2])); k++
+      }
+      return sum / k
+    }
+    const two = buildSkins('voxel', part(lying), 1.1, 1, null, 0, 2).parts[0], eight = buildSkins('voxel', part(lying), 1.1, 1, null, 0, 8).parts[0]
+    expect(eight.problems).toBe(0)
+    expect(turn(eight)).toBeLessThan(turn(two))
+    expect(Math.abs(signedVolume(eight.positions, eight.indices) / signedVolume(two.positions, two.indices) - 1)).toBeLessThan(0.06)
+  })
+
+  it('adds more material at the forks with a bigger fillet size', () => {
+    const vol = (b: number) => { const m = buildSkins('voxel', part(lying), 2, 1, null, b).parts[0]; return signedVolume(m.positions, m.indices) }
+    expect(vol(1.2)).toBeGreaterThan(vol(0.6))
+  })
+
   it('stands a grown tree on a flat foot at its entry, closed, in both styles', () => {
     const p: GrowthParams = {
       segment: 1, kill: 2, attraction: 0, topology: 'open', inertia: 0.25, wiggle: 0.1, pull: 0.3, pullMode: 'up', crowd: 0.45,

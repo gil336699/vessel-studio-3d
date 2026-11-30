@@ -84,6 +84,18 @@ describe('roots', () => {
     expect(ends).toBeGreaterThan(3)
   })
 
+  it('climb to the trunk between the heights asked, spread up it, never flatter than 48°', () => {
+    const z0 = e.z[e.fixedPoints()[0]]
+    const w = withRoots(crown, net, roots, 1, { low: 20, high: 40, collar: 0.3 }), R = w.roots!
+    const tops = new Set<number>()
+    const pts = new Set<string>()
+    for (let i = 0; i < e.points; i++) pts.add(`${crown.x[i]},${crown.y[i]},${crown.z[i]}`)
+    for (let o = 0; o < R.length; o += 8) if (R[o + 5] - R[o + 2] > 1e-9 && pts.has(`${R[o + 3]},${R[o + 4]},${R[o + 5]}`)) tops.add(+R[o + 5].toFixed(3))
+    expect(tops.size).toBeGreaterThan(3)
+    for (const z of tops) { expect(z - z0).toBeGreaterThanOrEqual(20 - 1e-6); expect(z - z0).toBeLessThan(40 + 3.5) }
+    expect(w.segs[6]).toBeCloseTo(crown.segs[6] * 1.3, 9)
+  })
+
   it('flare the trunk’s foot into a collar and make one watertight piece with Solid tubes and fillets', () => {
     expect(v.segs[6]).toBeCloseTo(crown.segs[6] * (1 + ROOT_JOIN.collar), 9)
     const part = buildSkins('voxel', [{ name: 'Tree', color: '#000000', segs: v.segs }], 1.1, 1, null, FILLET).parts[0]

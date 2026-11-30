@@ -20,7 +20,8 @@ export type Skins = { parts: SkinPart[]; voxel: number; tipLimited: boolean; lev
 
 // perTip: Solid tubes' grid points across the thinnest tip's radius; levels: Smooth tubes' subdivisions; floor: the flat
 // base's height, or null for none; blend: Solid tubes' fillets, as a share of the thinner tube's radius, or 0.
-export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null, blend = 0): Skins {
+// smooth: Solid tubes' smoothing passes (Taubin, which keeps the volume), 2 unless set.
+export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null, blend = 0, smooth = 2): Skins {
   if (style === 'subd') {
     // Every part's net first: together they set how many subdivisions the budget allows.
     const nets = inputs.map(p => pipeNet(p.segs).net)
@@ -37,7 +38,7 @@ export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number
   for (const p of inputs) { all.set(p.segs, o); o += p.segs.length }
   const { voxel, tipLimited } = tubeVoxel(all, perTip, blend > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES, blend)
   const parts = inputs.map(p => {
-    const skin = tubeSkin(p.segs, { voxel, floor: floor ?? undefined, blend })
+    const skin = tubeSkin(p.segs, { voxel, floor: floor ?? undefined, blend, smooth })
     return { name: p.name, color: p.color, positions: skin.mesh.positions, indices: skin.mesh.indices, problems: skin.problems }
   })
   return { parts, voxel, tipLimited, levels: 0 }

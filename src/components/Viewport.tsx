@@ -161,6 +161,19 @@ function VeinMesh({ view, colors }: { view: VeinView; colors: string[] }) {
 // line of sight (between where the ray enters and where it next leaves), and whether Shift was held.
 export type Pick = { point: Vec3; normal: Vec3; middle: Vec3 | null; shift: boolean }
 
+// Preview print: the printable tubes as built for export, in the veins' colour.
+function PreviewMesh({ parts, color }: { parts: MeshData[]; color: string }) {
+  const geometries = useMemo(() => parts.map(p => {
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(p.positions, 3))
+    g.setIndex(new BufferAttribute(p.indices, 1))
+    g.computeVertexNormals()
+    return g
+  }), [parts])
+  useEffect(() => () => geometries.forEach(g => g.dispose()), [geometries])
+  return <>{geometries.map((g, i) => <mesh key={i} geometry={g}><meshStandardMaterial color={color} roughness={0.55} /></mesh>)}</>
+}
+
 function ModelMesh({ mesh, look, color, picking, onPick }: { mesh: MeshData; look: Settings['modelLook']; color: string; picking: boolean; onPick: (pick: Pick) => void }) {
   const geometry = useMemo(() => {
     const g = new BufferGeometry()
@@ -326,8 +339,8 @@ function Handle({ handleRef, box, controlsRef, fitKey }: { handleRef: MutableRef
   return null
 }
 
-export function Viewport({ mesh, settings, view, net, attractors, picking, onPick, handleRef, fitKey }: {
-  mesh: MeshData; settings: Settings; view: VeinView; net: Net; attractors: Attractors | null
+export function Viewport({ mesh, settings, view, preview, net, attractors, picking, onPick, handleRef, fitKey }: {
+  mesh: MeshData; settings: Settings; view: VeinView; preview?: MeshData[] | null; net: Net; attractors: Attractors | null
   picking: boolean; onPick: (pick: Pick) => void; handleRef: MutableRefObject<ViewHandle | null>; fitKey: string
 }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null)
@@ -338,7 +351,8 @@ export function Viewport({ mesh, settings, view, net, attractors, picking, onPic
     <Canvas camera={{ position: [90, -150, 75], up: [0, 0, 1], fov: 35, near: 0.5, far: 5000 }} gl={RENDERER} dpr={[1, 2]} role="img"
       aria-label="3D view of the model and its veins. Drag to orbit, scroll to zoom, right-drag to pan.">
       <ambientLight intensity={0.85} /><CameraLamp />
-      {settings.showVeins && view.count > 0 && <VeinMesh view={view} colors={colors} />}
+      {settings.showVeins && preview && <PreviewMesh parts={preview} color={settings.colorA} />}
+      {settings.showVeins && !preview && view.count > 0 && <VeinMesh view={view} colors={colors} />}
       {settings.showAttractors && attractors && <AttractorPoints attractors={attractors} net={net} colors={colors} size={3} />}
       {settings.showRoots && <RootMarkers net={net} colors={colors} radius={Math.max(settings.maxWidth * 0.45, size * 0.008)} />}
       {settings.showModel && <ModelMesh mesh={mesh} look={settings.modelLook} color={settings.modelColor} picking={picking} onPick={onPick} />}

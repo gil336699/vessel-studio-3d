@@ -96,6 +96,23 @@ Choose **Tree** under Where veins grow, then press Grow. The tree grows up its t
 
 Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment 3 mm, Keep heading 0.55, Pull 0.15 up, Wiggle 0.02, Min rise 45°, tips 3 mm, widest 12 mm, Murray's exponent 2, scaled to the crown's height), smooth centre lines and taper, and, on the Export tab, Solid tubes with Fillets and Flat base. These are the values of the contest's jewelry tree. Each root climbs to the trunk at 48–66°, each at its own height, and the trunk's foot widens by half into a collar. **Fit to height** (Export tab) scales the print to your printer's height.
 
+### Preview and smoothing (1.6.0)
+
+**Preview print** (Export tab, key 5) shows the printable tubes in the view, as set below it, at Draft detail; it builds again in the export worker when a setting changes. For Solid tubes, **Fillet size** (0–1.5 of the thinner vein's radius) rounds the forks and the trunk's foot, **Surface smoothing** (0–10 passes) takes out grain, and **Finest** detail suits big prints. **Stub length** (Grow tab) leaves out longer twigs. In Tree mode, **Climb from**, **Climb to** and **Collar** set how the roots meet the trunk.
+
+| Preset | Preview, Smooth | Solid | Solid with fillets |
+| --- | --- | --- | --- |
+| Organ vessels | 0.1 s | 1.6 s | 3.7 s |
+| Tree | 0.1 s | 1.6 s | 4.1 s |
+| Coral | 0.2 s | 4.5 s | 9.2 s |
+| Surface vessels | 0.1 s | 2.0 s | 4.4 s |
+| Lattice | 0.1 s | 2.7 s | 5.9 s |
+| Roots round a pot | 0.1 s | 2.2 s | 5.0 s |
+| Inlet to outlet | 0.1 s | 0.8 s | 1.4 s |
+| Two interwoven | 0.2 s | 3.2 s | 6.6 s |
+
+Grain, the mean angle between neighbouring faces (lower is smoother): Gil's 1.5.0 trees 9.9° (180 mm) and 11.1° (391 mm); with 1.6.0, Normal, fillet 0.6 and 4 passes: 9.6° and 8.6°; Fine (or Finest for 391 mm), fillet 0.8 and 6 passes: 6.3° and 5.6°. All watertight and in one piece.
+
 ### Editing the tubes in another app
 
 ![Surface vessels on the heart as smooth SubD tubes, with the net's edges drawn on them as Rhino draws a SubD: trunks run on through their forks, branches grow out of their sides, and every face is a quad.](docs/subd-pipes.jpg)
@@ -200,7 +217,7 @@ STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says
 | Smooth taper | Off by default. Once growth pauses, the width along each vein is its mean over 6 segments' length of the vein round it, so it narrows evenly instead of stepping down at each fork. A side branch, and any but the widest branch at a root, starts at its own width. Each vein keeps its widths at its two ends. Not with interwoven systems. |
 | Colours | System A, B and C (or Veins), Joins and Model, for the view, the picture and the 3MF. |
 | Model looks | Glass, see-through to watch veins grow inside, or Solid. |
-| Detail | Draft, Normal or Fine: 1.1, 1.6 or 2.4 grid points across the finest tip's radius. |
+| Detail | Draft, Normal, Fine or Finest: 1.1, 1.6, 2.4 or 3.2 grid points across the finest tip's radius (Smooth tubes: 1–4 subdivisions). |
 | Flat base | Off by default. Cuts the STL and 3MF tubes flat at the middle of the lowest vein's centre line. Off, and saying why, when surface veins print with the model. |
 | Fit to height | Off by default. Scales the STL and 3MF about their footprint's middle and the bed, so the print stands as tall as the Print height (5–1,000 mm). |
 | Fillets | Solid tubes, off by default. Rounds the joints where veins meet with a smooth minimum 0.6 of the thinner tube's radius wide. Each limb (a chain of segments from fork to fork, with a trunk running on through its forks along its straightest branch within 32° and at least 0.6 of its width) is worked out on its own and then joined to the rest. |

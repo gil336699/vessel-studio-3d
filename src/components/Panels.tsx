@@ -101,6 +101,12 @@ function TreeSections({ s, onTree }: { s: Settings; onTree: (patch: Partial<Sett
         tip="How far across the bed the roots reach, edge to edge." onChange={v => onTree({ rootSpread: Math.round(v) })} />
       <RangeField label="Count" value={s.rootCount} min={LIMITS.rootCount[0]} max={LIMITS.rootCount[1]} step={1} digits={0} log onRelease unavailable={!s.roots && 'Switch Roots on first.'}
         tip="Attractors across the bed for the roots: more makes finer, denser roots." onChange={v => onTree({ rootCount: Math.round(v) })} />
+      <RangeField label="Climb from" value={s.rootClimbLow} min={0} max={Math.max(1, s.crownHeight / 2)} step={0.5} digits={1} suffix="mm" onRelease unavailable={!s.roots && 'Switch Roots on first.'}
+        tip="The lowest point up the trunk a root climbs to. Roots spread between this and Climb to, so they meet the trunk all the way up a fluted flare, not in one ring. None climbs flatter than 48°." onChange={v => onTree({ rootClimbLow: v, rootClimbHigh: Math.max(v, s.rootClimbHigh) })} />
+      <RangeField label="Climb to" value={s.rootClimbHigh} min={0} max={Math.max(1, s.crownHeight / 2)} step={0.5} digits={1} suffix="mm" onRelease unavailable={!s.roots && 'Switch Roots on first.'}
+        tip="The highest point up the trunk a root climbs to." onChange={v => onTree({ rootClimbHigh: v, rootClimbLow: Math.min(v, s.rootClimbLow) })} />
+      <RangeField label="Collar" value={s.collar} min={0} max={1.5} step={0.05} digits={2} onRelease unavailable={!s.roots && 'Switch Roots on first.'}
+        tip="How much the trunk's foot widens where the roots meet it, fading upward: 0.55 widens it by half again." onChange={v => onTree({ collar: v })} />
     </Section>
   </>
 }
@@ -142,6 +148,8 @@ export function GrowPanel({ s, change, onPreset }: { s: Settings; change: Change
         tip={s.loops ? 'Leave out vein ends of one or two segments, left where a vein set out toward an attractor another vein reached first; longer free ends stay. The view tidies once growth pauses, and the exports hold what it shows.'
           : 'Leave out twigs of one or two segments, left where a vein set out toward an attractor another vein reached first; longer twigs stay. The view tidies once growth pauses, and the exports hold what it shows.'}
         onChange={on => change(s.loops ? { tidy: on } : { tidyOpen: on })} />}
+      {!join && (s.loops ? s.tidy : s.tidyOpen) && <RangeField label="Stub length" value={s.stubSegments} min={1} max={5} step={1} digits={0} suffix="segments"
+        tip="The longest stub left out, in segments. Longer leaves out the short twigs that make small forks look knobby." onChange={v => change({ stubSegments: Math.round(v) })} />}
       <RangeField label="Keep heading" value={s.inertia} min={0} max={LIMITS.inertia[1]} step={0.05} digits={2} tip="How much of its last direction a vein keeps. More makes long, smooth vessels." onChange={inertia => change({ inertia }, 'inertia')} />
       <RangeField label="Wiggle" value={s.wiggle} min={0} max={LIMITS.wiggle[1]} step={0.05} digits={2} tip="A wobble added to each step, so veins wander." onChange={wiggle => change({ wiggle }, 'wiggle')} />
       <RangeField label="Pull" value={s.pull} min={0} max={1} step={0.05} digits={2} tip="A steady pull on every step, in the direction below." onChange={pull => change({ pull }, 'pull')} />
@@ -200,10 +208,11 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillets, setFillets, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillet, setFillet, smoothing, setSmoothing, preview, setPreview, previewNote, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
   s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
   detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
-  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillets: boolean; setFillets: (on: boolean) => void
+  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillet: number; setFillet: (v: number) => void
+  smoothing: number; setSmoothing: (v: number) => void; preview: boolean; setPreview: (on: boolean) => void; previewNote: string
   fit: boolean; setFit: (on: boolean) => void; fitTo: number; setFitTo: (mm: number) => void
   transparent: boolean; setTransparent: (on: boolean) => void
   exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
@@ -211,6 +220,9 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
   const busy = exporting
   return <>
     <Section title="To print" tip="The veins as closed tubes, ready for a slicer.">
+      <SwitchField label="Preview print" checked={preview} unavailable={nothing}
+        tip="Show the tubes as they will print in place of the veins: Smooth or Solid, with the fillets, smoothing and flat base set here, at Draft detail. It builds again when a setting changes (5)." onChange={setPreview} />
+      {preview && previewNote && <p className="hint">{previewNote}</p>}
       {s.mode === 'surface' && <Segmented label="Print" value={joined && !open ? 'joined' : 'alone'} onChange={v => setJoined(v === 'joined')} options={[
         { value: 'alone', label: 'Veins alone', tip: 'Just the veins, as one lattice where they join: a lamp shade or a vase of veins.' },
         { value: 'joined', label: 'With the model', unavailable: open && 'An open sheet has no thickness to join veins to. Print the veins alone, or close the model in your CAD app.', tip: 'The model and its raised veins together, as two parts of one object that your slicer joins as it slices.' },
@@ -223,14 +235,17 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
         { value: 'draft', label: 'Draft', tip: 'The net subdivided once: a small file.' },
         { value: 'normal', label: 'Normal', tip: 'Subdivided twice: smooth tubes for most prints.' },
         { value: 'fine', label: 'Fine', tip: 'Subdivided three times: the smoothest tubes, and a large file.' },
+        { value: 'finest', label: 'Finest', tip: 'Subdivided four times, within the triangle budget: for very large prints.' },
       ] : [
         { value: 'draft', label: 'Draft', tip: 'A coarser surface and a smaller file, quick to make.' },
         { value: 'normal', label: 'Normal', tip: 'Smooth tubes for most prints.' },
-        { value: 'fine', label: 'Fine', tip: 'The smoothest tubes, and the largest file.' },
+        { value: 'fine', label: 'Fine', tip: 'Finer tubes: 2.4 grid points across the finest tip.' },
+        { value: 'finest', label: 'Finest', tip: 'The finest grid, 3.2 points across the finest tip: the least grain on thin veins and big prints, and the largest file.' },
       ]} />
-      <SwitchField label="Fillets" checked={fillets && tubes === 'voxel'} unavailable={tubes === 'subd' && 'Smooth tubes blend their forks already. Fillets are for Solid tubes.'}
-        tip="Round the joints where veins meet, as a branch swells into a collar where it leaves its trunk, instead of meeting it at a crease. Each fillet is 0.6 of the thinner vein’s radius. A trunk runs on through its forks, so only its branches get a collar."
-        onChange={setFillets} />
+      <RangeField label="Fillet size" value={fillet} min={0} max={1.5} step={0.05} digits={2} unavailable={tubes === 'subd' && 'Smooth tubes blend their forks already. Fillets are for Solid tubes.'}
+        tip="Round the joints where veins meet, as a branch swells into a collar where it leaves its trunk: the fillet's size as a share of the thinner vein's radius. 0 is none; 0.6 suits most trees; more blends forks and the trunk's foot further. A trunk runs on through its forks, so only its branches get a collar." onChange={v => setFillet(Math.round(v * 100) / 100)} />
+      <RangeField label="Surface smoothing" value={smoothing} min={0} max={10} step={1} digits={0} unavailable={tubes === 'subd' && 'Smooth tubes are smooth surfaces already.'}
+        tip="Smoothing passes over the Solid skin, which nearly keep its volume: more takes out the grain on thin veins and big prints. 2 is the default; Tree mode uses 4." onChange={v => setSmoothing(Math.round(v))} />
       <SwitchField label="Flat base" checked={flat} unavailable={flatOff}
         tip={tubes === 'subd' ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
         onChange={setFlat} />

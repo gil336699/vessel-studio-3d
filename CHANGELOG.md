@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.0 2026-11-30
+
+See the print before you export it, and smooth it to taste, after Gil's 1.5.0 trees showed a ring at the trunk's foot, grain on thin veins and knobby small forks.
+
+- **Preview print,** a new switch at the top of the Export tab (key 5): the view shows the tubes as they will print, Smooth or Solid with the fillets, smoothing and flat base set there, built in the export worker at Draft detail. It builds again when a setting changes, and the status says how long it took: 0.1–0.2 s for Smooth tubes on the presets, 0.8–4.5 s for Solid, 1.4–9.2 s with fillets, 1.2 s for Tree mode's default tree. Over 1.5 million triangles the view keeps the veins and says to export instead.
+- **Fillet size,** a slider for Solid tubes (0–1.5 of the thinner vein's radius, 0 for none), in place of the Fillets switch. Tree mode starts at 0.6, as before.
+- **Surface smoothing,** a slider for Solid tubes: 0–10 smoothing passes that nearly keep the volume (within 6 % even for thin veins at Draft). It was fixed at 2; Tree mode now uses 4.
+- **Finest detail:** 3.2 grid points across the finest tip for Solid tubes, four subdivisions for Smooth (within the triangle budget), for big prints and thin veins.
+- **Stub length** (Grow tab, under Leave out stubs): leave out twigs up to 1–5 segments long, not only 2. Tree mode leaves out 3.
+- **Tree mode's roots climb the trunk over a set range,** Climb from and Climb to (15–30 mm for the 160 mm crown), never flatter than 48°, so they meet it all the way up a fluted flare instead of in one ring. The trunk now runs on through its forks along its widest branch, so roots can reach above a low first fork. **Collar** sets how much the trunk's foot widens (0.55).
+- Measured against Gil's two 1.5.0 exports: the grain (the mean angle between neighbouring faces) was 9.9° (180 mm tree) and 11.1° (391 mm tree); the same sizes with Fine, fillet 0.8 and 6 passes, or Finest for the big one, are 6.3° and 5.6°, watertight and in one piece.
+- Project files keep Stub length, Climb from, Climb to and Collar; older files open with the old values.
+
 ## 1.5.0 2026-11-30
 
 Tree mode: grow a tree you shape with a few sliders, ready to print with no supports, as the contest's jewelry tree was.

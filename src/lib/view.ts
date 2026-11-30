@@ -13,7 +13,7 @@ export type VeinNet = {
 }
 
 export const LINK = 255
-// The longest stub Leave out stubs leaves out, in segments.
+// The longest stub Leave out stubs leaves out by default, in segments (Stub length).
 export const STUB_SEGMENTS = 2
 
 export type VeinView = {
@@ -35,7 +35,7 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
   const n = net.points
   // Trimming needs joins to keep: before the trees meet, every end is a dead end, and trimming would leave nothing.
   let keep = joining(s) && s.trim && net.links.length > 0 ? trimDeadEnds(net.parent, n, net.links) : null
-  if (opts.settled !== false && !joining(s) && (s.loops ? s.tidy : s.tidyOpen)) keep = pruneStubs(net.parent, n, net.joins, STUB_SEGMENTS, net.fixed, keep)
+  if (opts.settled !== false && !joining(s) && (s.loops ? s.tidy : s.tidyOpen)) keep = pruneStubs(net.parent, n, net.joins, s.stubSegments, net.fixed, keep)
   let widths = veinWidths(net.parent, n, widthSettings(s), keep)
   let narrowed = 0, closest = Infinity
   if (interweaving(s) && opts.separate !== false) {
