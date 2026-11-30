@@ -172,3 +172,13 @@ export type Detail = 'draft' | 'normal' | 'fine'
 export const DETAIL_PER_TIP: Record<Detail, number> = { draft: 1.1, normal: 1.6, fine: 2.4 }
 // Smooth (SubD) tubes: how many times the net is subdivided. Each time makes four quads of one.
 export const SUBD_LEVELS: Record<Detail, number> = { draft: 1, normal: 2, fine: 3 }
+// Smooth exports stay under this many triangles, about a 300 MB STL. A 22,000-point network at Fine would make 9.9
+// million, and building them took about 2 GB of memory.
+export const SUBD_MAX_TRIANGLES = 6_000_000
+// The most subdivisions, up to the number wanted and at least one, that keep a net of this many quads within the
+// budget: each makes four quads of one, and a quad is two triangles.
+export function subdLevels(quads: number, wanted: number, max = SUBD_MAX_TRIANGLES): number {
+  let levels = wanted
+  while (levels > 1 && quads * 4 ** levels * 2 > max) levels--
+  return levels
+}

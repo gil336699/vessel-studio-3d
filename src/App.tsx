@@ -14,7 +14,8 @@ import { openEdges, type MeshData } from './lib/mesh'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
-import { applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
+import { jobRunner } from './lib/jobs'
+import { applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { countSamples } from './lib/tubes'
 import { LINK, veinView } from './lib/view'
@@ -61,6 +62,9 @@ const DONE_TEXT: Record<string, (left: number, total: number, rootless: number, 
 }
 
 const modelLabel = (id: ModelId | 'imported') => MODELS.find(m => m.id === id)?.label ?? 'Your model'
+
+// The Detail choices by how many times Smooth tubes are subdivided.
+const LEVEL_NAMES: Record<number, string> = { 1: 'Draft', 2: 'Normal', 3: 'Fine' }
 
 export function App() {
   const [status, setStatus] = useState<Status>(null)
@@ -207,26 +211,29 @@ export function App() {
     }
     return parts
   }
-  const skinWorker = useRef<Worker | null>(null)
+  // The export worker, made when first needed; each reply goes to the job that asked for it.
+  const exportJobs = useRef<ReturnType<typeof jobRunner<SkinResult>> | null>(null)
   const jobs = useRef(0)
-  const runJob = (job: SkinJob | NetJob): Promise<Extract<SkinResult, { ok: true }>> => new Promise((resolve, reject) => {
-    skinWorker.current ??= new Worker(new URL('./worker/export.worker.ts', import.meta.url), { type: 'module' })
-    const w = skinWorker.current
-    w.onmessage = (event: MessageEvent<SkinResult>) => { if (event.data.id !== job.id) return; if (event.data.ok) resolve(event.data); else reject(new Error(event.data.message)) }
-    w.onerror = event => reject(new Error(event.message || 'The export worker stopped.'))
-    w.postMessage(job, job.parts.map(p => p.segs.buffer))
-  })
+  // Set before anything is awaited, so a second click while the first export starts can't start another.
+  const busy = useRef(false)
+  const runJob = async (job: SkinJob | NetJob): Promise<Extract<SkinResult, { ok: true }>> => {
+    exportJobs.current ??= jobRunner<SkinResult>(() => new Worker(new URL('./worker/export.worker.ts', import.meta.url), { type: 'module' }))
+    const reply = await exportJobs.current(job, job.parts.map(p => p.segs.buffer))
+    if (!reply.ok) throw new Error(reply.message)
+    return reply
+  }
   const buildSkin = async (view: ReturnType<typeof veinView>) => {
     const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail] })
     if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
     return done
   }
   const exportSkin = async (kind: 'stl' | '3mf') => {
-    if (nothing || exporting) return
-    await model.halt()
+    if (nothing || busy.current) return
+    busy.current = true
     setExporting('Building the tube skin…')
-    setStatus({ text: tubes === 'subd' ? 'Building the smooth SubD tubes…' : 'Building the watertight tube skin… This can take a few seconds for many veins.' })
     try {
+      await model.halt()
+      setStatus({ text: tubes === 'subd' ? 'Building the smooth SubD tubes…' : 'Building the watertight tube skin… This can take a few seconds for many veins.' })
       // The veins as they are now growth has stopped, with every width settled: the view drawn while growing can be a
       // few steps behind, and interwoven systems are only narrowed apart once growth pauses.
       const skin = await buildSkin(veinView(model.mirror.view(), s, { separate: true }))
@@ -239,13 +246,13 @@ export function App() {
       const size = data instanceof Blob ? data.size : data.byteLength
       const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : 'model/3mf', kind === 'stl' ? 'STL model' : '3MF model')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${s.mode === 'surface' && joined && !open ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.style === 'subd' ? ' Where two tubes pass through each other, your slicer joins them; Solid tubes never cross.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}`,
+        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${s.mode === 'surface' && joined && !open ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
         warning: problems > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
     } catch (error) {
       setStatus({ text: `The tube skin couldn’t be made: ${error instanceof Error ? error.message : String(error)}`, warning: true })
-    } finally { setExporting(false) }
+    } finally { busy.current = false; setExporting(false) }
   }
   const exportObj = async () => {
     if (nothing) return
@@ -256,10 +263,11 @@ export function App() {
     if (result === 'saved' || result === 'downloaded') setStatus({ text: `OBJ ${result}: ${count(now.points)} points, grouped by system and width.` })
   }
   const exportNet = async () => {
-    if (nothing || exporting) return
-    await model.halt()
+    if (nothing || busy.current) return
+    busy.current = true
     setExporting('Building the SubD net…')
     try {
+      await model.halt()
       const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(veinView(model.mirror.view(), s, { separate: true })) })
       if (done.kind !== 'net') throw new Error('The export worker sent the wrong result.')
       const text = subdNetObj(done.nets)
@@ -269,7 +277,7 @@ export function App() {
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
     } catch (error) {
       setStatus({ text: `The SubD net couldn’t be made: ${error instanceof Error ? error.message : String(error)}`, warning: true })
-    } finally { setExporting(false) }
+    } finally { busy.current = false; setExporting(false) }
   }
   const exportPng = async (scale: number) => {
     const blob = await handle.current?.capture(scale, transparent)
@@ -282,8 +290,10 @@ export function App() {
     if (tab !== 'export' || running || !view.count) return 'Grow some veins to see the file size.'
     // Smooth tubes: about four quads of net for each vein segment, each subdivided into four, two triangles a quad.
     if (tubes === 'subd') {
-      const tris = 4 * view.count * 4 ** SUBD_LEVELS[detail] * 2
-      return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.`
+      const quads = 4 * view.count, wanted = SUBD_LEVELS[detail], levels = subdLevels(quads, wanted)
+      const tris = quads * 4 ** levels * 2
+      const capped = levels < wanted ? ` ${LEVEL_NAMES[wanted]} would pass ${count(SUBD_MAX_TRIANGLES)} triangles, so it’s made at ${LEVEL_NAMES[levels]} detail.` : ''
+      return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.${capped}`
     }
     // The tube surface over the grid spacing's square, about two triangles a square.
     let tip = Infinity, area = 0

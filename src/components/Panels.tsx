@@ -163,13 +163,13 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
 }) {
   const busy = exporting
   return <>
-    <Section title="To print" tip="The veins as tubes: one watertight solid, ready for a slicer.">
+    <Section title="To print" tip="The veins as closed tubes, ready for a slicer.">
       {s.mode === 'surface' && <Segmented label="Print" value={joined && !open ? 'joined' : 'alone'} onChange={v => setJoined(v === 'joined')} options={[
         { value: 'alone', label: 'Veins alone', tip: 'Just the veins, as one lattice where they join: a lamp shade or a vase of veins.' },
         { value: 'joined', label: 'With the model', unavailable: open && 'An open sheet has no thickness to join veins to. Print the veins alone, or close the model in your CAD app.', tip: 'The model and its raised veins together, as two parts of one object that your slicer joins as it slices.' },
       ]} />}
       <Segmented label="Tubes" value={tubes} onChange={setTubes} options={[
-        { value: 'subd', label: 'Smooth', tip: 'SubD tubes, like Rhino’s MultiPipe: clean quads, smooth forks, every vein its exact width. Where two tubes pass through each other they cross; your slicer joins them.' },
+        { value: 'subd', label: 'Smooth', tip: 'SubD tubes, like Rhino’s MultiPipe: clean quads and smooth forks, each vein its own width, a little off only at tight bends. Where two tubes pass through each other they cross; your slicer joins them.' },
         { value: 'voxel', label: 'Solid', tip: 'Every tube made together on a fine grid: one watertight solid that never crosses itself, in a larger file.' },
       ]} />
       <Segmented label="Detail" value={detail} onChange={setDetail} options={tubes === 'subd' ? [
@@ -183,7 +183,7 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
       ]} />
       <p className="hint">{estimate}</p>
       <div className="button-row">
-        <Button unavailable={busy || nothing} tip="A watertight STL of the tubes, in millimetres, for any slicer." onClick={onStl}><Icon name="export" />STL</Button>
+        <Button unavailable={busy || nothing} tip={tubes === 'subd' ? 'An STL of the closed tubes, in millimetres, for any slicer.' : 'A watertight STL of the tubes, in millimetres, for any slicer.'} onClick={onStl}><Icon name="export" />STL</Button>
         <Button unavailable={busy || nothing} tip={s.systems > 1 ? 'A 3MF with each system as its own coloured part, for multi-colour printers.' : 'A 3MF of the tubes, in millimetres, with their colour.'} onClick={on3mf}><Icon name="export" />3MF</Button>
       </div>
       {s.tipWidth < FDM_MIN && <p className="hint">Tips are {mm(s.tipWidth, 2)} wide: fine on a resin printer; a filament printer needs about {FDM_MIN} mm (Look tab).</p>}

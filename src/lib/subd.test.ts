@@ -1,9 +1,10 @@
 // SubD pipes: closed all-quad nets with the right number of holes through them, tubes as wide as their veins, the same
 // every time, and on real grown networks no open edges and no piece come loose.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { edgeProblems, pieces, signedVolume } from './mesh'
 import { limitPositions, pipeNet, RING_LIMIT, subdivide, subdSkin, triangulate, type PipeTrace } from './subd'
-import { applyPreset, DEFAULTS, growthParams, scatterSpec, defaultRootRule, PRESETS, type PresetName } from './settings'
+import { applyPreset, DEFAULTS, growthParams, scatterSpec, defaultRootRule, PRESETS, type PresetName, type Settings } from './settings'
 import { builtInModel, longestSide, rootRequests } from './design'
 import { createRunner, type FromRunner } from '../worker/runner'
 import { Engine, type Root } from '../veins/engine'
@@ -16,13 +17,22 @@ const line = (a: P, b: P, n: number): P[] => Array.from({ length: n + 1 }, (_, k
 // A vein along points, radius r: segments as the app makes them.
 const chain = (pts: P[], r: number) => pts.slice(1).flatMap((p, i) => [...pts[i], ...p, r, r])
 
+// A net is closed when every quad edge is used once each way. (Triangulating it first can count a valid net wrong,
+// where two quads share three corners.)
+function quadEdgeProblems(Q: Uint32Array) {
+  const used = new Map<string, number>()
+  for (let f = 0; f < Q.length; f += 4) for (let k = 0; k < 4; k++) { const e = `${Q[f + k]}>${Q[f + ((k + 1) & 3)]}`; used.set(e, (used.get(e) ?? 0) + 1) }
+  let bad = 0
+  for (const [e, n] of used) { const [a, b] = e.split('>'); if (n !== 1 || used.get(`${b}>${a}`) !== 1) bad++ }
+  return bad
+}
 // Closed: every edge used once each way. Genus from Euler's formula, over the vertices the triangles use.
 function check(segs: number[], levels = 2) {
   const skin = subdSkin(Float64Array.from(segs), levels)
   const I = skin.mesh.indices
   const V = new Set(I).size, F = I.length / 3
   return {
-    skin, net: skin.net, problems: edgeProblems(I), netProblems: edgeProblems(triangulate(skin.net.quads, skin.net.positions).indices),
+    skin, net: skin.net, problems: edgeProblems(I), netProblems: quadEdgeProblems(skin.net.quads),
     pieces: pieces(I, skin.mesh.positions.length / 3), genus: (2 - (V - 1.5 * F + F)) / 2, volume: signedVolume(skin.mesh.positions, I),
   }
 }
@@ -114,6 +124,71 @@ describe('SubD pipes', () => {
     expect(Math.hypot(x / n, y / n + 28, z / n)).toBeLessThan(2.5)
   })
 
+  it('closes two networks cut from a lily pad grown with loops', () => {
+    // Real veins from a 160 mm tray grown with Loops on. In the first, a two-segment bridge leaves a tube and lands on
+    // it again: too short to clear it, it keeps one ring, and its two faces sat side by side. In the second, a 7.6 mm
+    // limb ends on its own side near its own start, inside the stretch where its clearance is measured.
+    for (const name of ['subd-twin-bridge', 'subd-short-lasso']) {
+      const segs = JSON.parse(readFileSync(new URL(`../../test-fixtures/${name}.json`, import.meta.url), 'utf8')) as number[]
+      const r = check(segs)
+      expect(r.netProblems).toBe(0)
+      expect(r.problems).toBe(0)
+      expect(r.skin.mesh.positions.every(Number.isFinite)).toBe(true)
+    }
+  })
+
+  it('keeps a short twig that sticks out of its tube, as far out as the vein goes', () => {
+    // One 1 mm segment off a trunk's side, its tip 0.8 mm wide: the vein reaches 1.4 mm from the trunk's centre line.
+    // Off a 1.2 mm trunk the twig clears the trunk just short of its tip: one ring, then its cap. Off a 2 mm trunk it
+    // never clears it, so it grows out of the face that looks at its tip, as a bump. 1.2.0 left both out.
+    for (const [rh, reach] of [[0.6, 1.2], [1, 1.3]]) {
+      const r = check([...chain(line([-10, 0, 0], [10, 0, 0], 20), rh), 0, 0, 0, 0, 1, 0, rh, 0.4])
+      expect(r.netProblems).toBe(0)
+      expect(r.problems).toBe(0)
+      expect(r.pieces).toBe(1)
+      expect(r.volume).toBeGreaterThan(0)
+      const P = r.skin.mesh.positions
+      let top = -Infinity
+      for (let i = 1; i < P.length; i += 3) top = Math.max(top, P[i])
+      expect(top).toBeGreaterThan(reach)
+      expect(top).toBeLessThan(1.65)
+    }
+  })
+
+  it('joins every branch of a crowded fork to its trunk, and starts one with no face left inside the trunk', () => {
+    // Branches 0.8 mm wide leave a 2 mm trunk at one point, spread round it. Up to twelve find a face in the trunk's
+    // stretch there or the next; 1.2.0 capped the fifth beside the trunk, 0.14 mm clear of it, as a loose piece.
+    const star = (k: number) => {
+      const segs = chain(line([-10, 0, 0], [10, 0, 0], 20), 1)
+      for (let i = 0; i < k; i++) { const a = (2 * Math.PI * i) / k; segs.push(...chain(line([0, 0, 0], [2, 8 * Math.cos(a), 8 * Math.sin(a)], 8), 0.4)) }
+      return segs
+    }
+    for (const k of [5, 8, 12]) {
+      const r = check(star(k))
+      expect(r.netProblems).toBe(0)
+      expect(r.problems).toBe(0)
+      expect(r.pieces).toBe(1)
+    }
+    // Sixteen: four find no face, so each is a closed piece of its own that starts at the fork, inside the trunk.
+    const r = check(star(16))
+    expect(r.problems).toBe(0)
+    expect(r.pieces).toBe(5)
+    const P = r.skin.mesh.positions, I = r.skin.mesh.indices
+    const up = Int32Array.from({ length: P.length / 3 }, (_, i) => i)
+    const find = (i: number): number => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i] } return i }
+    for (let f = 0; f < I.length; f += 3) { up[find(I[f])] = find(I[f + 1]); up[find(I[f + 1])] = find(I[f + 2]) }
+    // Each piece either is the trunk (it reaches its far end) or has a corner well inside the trunk.
+    const reach = new Map<number, { trunk: boolean; inner: number }>()
+    for (const v of new Set(I)) {
+      const p = reach.get(find(v)) ?? { trunk: false, inner: Infinity }
+      p.trunk ||= P[v * 3] < -9
+      p.inner = Math.min(p.inner, Math.hypot(P[v * 3 + 1], P[v * 3 + 2]))
+      reach.set(find(v), p)
+    }
+    expect([...reach.values()].filter(p => p.trunk).length).toBe(1)
+    for (const p of reach.values()) if (!p.trunk) expect(p.inner).toBeLessThan(0.9)
+  })
+
   it('subdivides an all-quad net into four quads a quad, closed, its corners on the smooth surface', () => {
     const { net } = pipeNet(Float64Array.from(chain(line([0, 0, 0], [10, 0, 0], 10), 1)))
     const once = subdivide(net)
@@ -134,10 +209,10 @@ describe('SubD pipes', () => {
   })
 
   // A preset grown as the app grows it, for `steps` steps, and its segments.
-  function grown(id: string, steps: number) {
+  function grown(id: string, steps: number, patch: Partial<Settings> = {}) {
     const p = PRESETS.find(q => q.id === id)!
     const model = builtInModel(p.model!)
-    const s = applyPreset({ ...DEFAULTS, model: p.model! }, p.id as PresetName, longestSide(model.mesh))
+    const s = { ...applyPreset({ ...DEFAULTS, model: p.model! }, p.id as PresetName, longestSide(model.mesh)), ...patch }
     const params = growthParams(s)
     const got: FromRunner[] = []
     const runner = createRunner(m => { got.push(m) }, () => 0)
@@ -158,6 +233,16 @@ describe('SubD pipes', () => {
     expect(pieces(mesh.indices, mesh.positions.length / 3)).toBe(1)
     expect(mesh.positions.every(Number.isFinite)).toBe(true)
   })
+
+  it('closes a tree grown with Loops on, every twig and bump in one piece', () => {
+    // The Tree preset with Loops on, grown to the end: 1.2.0 left 40–88 open edges here, where short bridges landed
+    // back on their own tube.
+    const { mesh, stats } = subdSkin(grown('tree', 4000, { loops: true, seed: 2 }), 1)
+    expect(edgeProblems(mesh.indices)).toBe(0)
+    expect(pieces(mesh.indices, mesh.positions.length / 3)).toBe(1)
+    expect(signedVolume(mesh.positions, mesh.indices)).toBeGreaterThan(0)
+    expect(stats.bumps).toBeGreaterThan(20)
+  }, 60000)
 
   it('makes a grown network of loops closed and whole, every corner a number', () => {
     // Inlet to outlet: two trees joined tip to tip, grown to the end. Short bridges, lassos and bridges that end on

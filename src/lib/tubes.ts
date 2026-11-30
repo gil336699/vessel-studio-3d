@@ -17,7 +17,8 @@ export const MAX_SAMPLES = 24_000_000
 
 export class TubeBudgetError extends Error {}
 
-export type TubeOptions = { voxel: number; smooth?: number; maxSamples?: number }
+// floor: cut everything below this height away, flat, so tubes lying on a thin floor print flat on the bed.
+export type TubeOptions = { voxel: number; smooth?: number; maxSamples?: number; floor?: number }
 export type TubeSkin = { mesh: MeshData; voxel: number; bricks: number; samples: number; cavities: number; pinches: number; problems: number }
 
 // Exact signed distance to a round cone from a (radius ra) to b (radius rb). One sphere inside the other is just the
@@ -179,6 +180,21 @@ export function tubeSkin(segs: Float64Array, options: TubeOptions): TubeSkin {
   // Bricks where the field was changed below are no longer a true distance, so the skips that rely on that are off
   // there and next to them.
   const dirty = new Uint8Array(slots)
+  // A flat base: the field is the farther of the tubes' surface and the plane, so below it is outside.
+  if (options.floor !== undefined) {
+    const zf = options.floor
+    for (let q = 0; q < slots; q++) {
+      const bk = Math.floor(slotBrick[q] / (bx * by)) * B
+      for (let kk = 0; kk < B; kk++) {
+        const dz = zf - (origin[2] + (bk + kk) * v)
+        if (dz <= -band) continue
+        for (let jj = 0; jj < B; jj++) for (let ii = 0; ii < B; ii++) {
+          const o = q * B3 + ii + (jj << SHIFT) + (kk << (2 * SHIFT))
+          if (dz > F[o]) { F[o] = dz; dirty[q] = 1 }
+        }
+      }
+    }
+  }
   // Pinches: a square of four samples alternating inside, outside, inside, outside would join four faces along one
   // edge. The outside corner nearest the surface moves just inside, as Growth Studio's joinPinches does. The first
   // pass looks at every square near the skin; later passes only at squares round the samples just moved.
@@ -339,5 +355,7 @@ export function tubeSkin(segs: Float64Array, options: TubeOptions): TubeSkin {
   }
   let mesh: MeshData = makeManifold({ positions: positions.slice(0, count * 3), indices: tri.slice(0, t) })
   if (smooth > 0) mesh = { positions: taubin(mesh.positions, meshNeighbors(mesh.indices, mesh.positions.length / 3), smooth), indices: mesh.indices }
+  // Smoothing can move the base a hair off its plane: put it back.
+  if (options.floor !== undefined) for (let i = 2; i < mesh.positions.length; i += 3) if (mesh.positions[i] < options.floor) mesh.positions[i] = options.floor
   return { mesh, voxel: v, bricks: slots, samples: slots * B3, cavities, pinches, problems: edgeProblems(mesh.indices) }
 }

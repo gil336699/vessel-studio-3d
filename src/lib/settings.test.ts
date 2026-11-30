@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPreset, DEFAULTS, growthParams, PRESETS, sanitizeSettings } from './settings'
+import { applyPreset, DEFAULTS, growthParams, PRESETS, sanitizeSettings, SUBD_MAX_TRIANGLES, subdLevels } from './settings'
 
 describe('settings', () => {
   it('drop unknown keys, fill missing ones and bring numbers into range', () => {
@@ -19,6 +19,14 @@ describe('settings', () => {
       const s = applyPreset(DEFAULTS, p.id, 100)
       expect(s.modelLook).toBe(s.mode === 'surface' ? 'solid' : 'glass')
     }
+  })
+
+  it('keeps Smooth exports within the triangle budget by subdividing fewer times, but always at least once', () => {
+    expect(subdLevels(10_000, 3)).toBe(3) // 1.3 million triangles at Fine
+    expect(subdLevels(77_000, 3)).toBe(2) // a 22,000-point network: 9.9 million at Fine, 2.5 million at Normal
+    expect(subdLevels(77_000, 2)).toBe(2)
+    expect(subdLevels(1_000_000, 3)).toBe(1) // even Draft passes the budget: it's still subdivided once
+    expect(77_000 * 4 ** subdLevels(77_000, 3) * 2).toBeLessThanOrEqual(SUBD_MAX_TRIANGLES)
   })
 
   it('Join never grows loops, which would close the network on its own', () => {

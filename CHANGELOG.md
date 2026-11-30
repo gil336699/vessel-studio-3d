@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.1 2026-11-30
+
+Fixes to Smooth tubes from an independent code review.
+
+- **Short twigs stay.** A twig too short to clear the tube it leaves now grows out of that tube as a small bump, as Solid tubes show it. 1.2.0 left these twigs out as if they were inside their tube, though most stuck out by 0.5 to 1 mm: on Organ vessels, 467 of 554 tips were missing. Now only twigs wholly inside their tube are left out, and every grown preset still comes out as one closed piece.
+- **Loops stay closed.** With Loops on, a short bridge that left a tube and landed back on it could leave open edges in a Smooth STL: 40 to 88 on Coral, Surface vessels and Tree. Every preset now comes out closed, with Loops on or off.
+- **Crowded forks stay joined.** Where more branches leave one spot than its tube has faces there, a branch now takes a face in the next stretch of the tube. One that still finds none starts inside its tube, so your slicer joins it. 1.2.0 capped such a branch up to 0.4 mm short of its tube, so it printed loose.
+- **Big Smooth exports stay a sensible size.** When Fine would pass 6 million triangles, about a 300 MB STL, the export subdivides one time fewer. The estimate and the message say so. A 22,000-point network at Fine had made a 495 MB file.
+- **One export at a time.** Clicking STL, then 3MF or OBJ SubD net while growth was stopping could lose the first file without a word. Now a second click waits until the first export is done.
+- The bumps add a little surface that crosses itself, where a bump sits close to another branch: on Organ vessels 0.89 % of the surface, in 165 places (1.2.0: 0.58 %, 105). Your slicer joins it as before.
+- **Clearer words.** "Watertight" now describes only Solid tubes; Smooth tubes are closed, and cross where veins pass through each other. The Smooth tooltip and the README now say where widths aren't exact: at tight bends, and between interwoven systems, where Smooth can come a sixth nearer than the Gap at a few spots (Solid keeps it).
+
 ## 1.2.0 2026-11-29
 
 Smooth SubD tubes, like Rhino's MultiPipe.

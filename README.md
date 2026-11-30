@@ -58,7 +58,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 ## Workflow
 
 1. **Choose where veins grow** on the Model tab: Inside or On the surface. Pick a built-in model, or open your own STL.
-2. **Pick a preset** on the Grow tab. Each sets the growth and a look, with its lengths fitted to the model's size from a 100 mm reference. A preset brings its own model, unless your STL is open. On your STL, the roots go where it suits best: the deepest point inside, the point farthest from an open rim, or the top of a closed model. Lattice and Roots round a pot put six roots along the rim, or round the top of a closed model.
+2. **Pick a preset** on the Grow tab. Each sets the growth and a look, with its lengths fitted to the model's size from a 100 mm reference. A preset brings its own model, unless you've opened an STL of your own: then it keeps yours. On your STL, the roots go where it suits best: the deepest point inside, the point farthest from an open rim, or the top of a closed model. Lattice and Roots round a pot put six roots along the rim, or round the top of a closed model.
 3. **Place roots** if you like: press O for the Roots tool and click the model. Inside, a root enters where you click, as an artery enters an organ. Choose **In the middle** (or Shift-click) to start it deep inside instead. With two or three systems, pick A, B or C first.
 4. **Grow:** press Space, or Grow. Growth settings change live while veins grow. Settings that place the attractors again start the veins over: the attractor settings, Where veins grow, the systems, and a new model or size.
 5. **Look:** Murray's law or even widths, the tip and widest widths in mm, and colours.
@@ -66,7 +66,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 
 ### Printing
 
-- **Tubes: Smooth or Solid.** Smooth, the default, builds SubD tubes, like Rhino's MultiPipe: a clean net of quads round the veins, subdivided into a smooth surface. Every vein keeps its exact width, forks blend smoothly, and files are lighter (the heart's veins: 608,448 triangles, made in 0.2 s). Where two tubes pass through each other, the smooth surface crosses itself there; your slicer joins them as it slices, and the heart's veins sliced with no warnings. Solid builds every tube together on a fine grid, as before 1.2: one watertight solid that never crosses itself, in a larger file (1,016,340 triangles, 3.1 s).
+- **Tubes: Smooth or Solid.** Smooth, the default, builds SubD tubes, like Rhino's MultiPipe: a clean net of quads round the veins, subdivided into a smooth surface. Each vein keeps its width along straight and tapered runs (within 1.5 %), forks blend smoothly, and files are lighter (the heart's veins: 737,728 triangles, made in 0.1 s). Where two tubes pass through each other, the smooth surface crosses itself there; your slicer joins them as it slices, and the heart's veins sliced with no warnings. Solid builds every tube together on a fine grid, as before 1.2: one watertight solid that never crosses itself, in a larger file (1,016,340 triangles, 3.1 s).
 - **STL** holds the tubes, in millimetres, closed.
 - **3MF** holds the same tubes with their colours. Interwoven systems are each their own part, for multi-colour printers.
 - **On the surface**, choose **Veins alone** for a lattice, such as a lamp shade or a vase of veins, or **With the model** for the model with raised veins. With the model, the two are parts of one object, and the slicer joins them as it slices. An open sheet has no thickness, so it prints veins alone.
@@ -74,7 +74,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 - **Detail** sets how fine the tube surface is: Draft, Normal or Fine. With Smooth tubes, that is how many times the net is subdivided: once, twice or three times, each time making four quads of one. The Export tab estimates the triangles and the file size before you export.
 - **Tip width:** about 0.8 mm for a filament printer with a 0.4 mm nozzle, about 0.3 mm for resin.
 - **Edge clearance** keeps vein centre lines that far from the wall. To keep whole tubes inside the skin, make it more than half the widest vein near the wall.
-- **Interwoven systems** keep at least the Gap between their tube surfaces in every export: tubes narrow where they pass closer.
+- **Interwoven systems** keep at least the Gap between their tube surfaces with Solid tubes: tubes narrow where they pass closer. Smooth tubes can come a little nearer at a few spots, where the smooth surface rounds a bend: with a 0.6 mm Gap, the closest was 0.50 mm. Use Solid when the systems must never come nearer than the Gap.
 
 ### Editing the tubes in another app
 
@@ -142,7 +142,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 | --- | --- |
 | One | One system of veins. |
 | Two, Join | An inlet tree and an outlet tree share the attractors, and each attractor pulls the nearer tree. Each tree's free tips also pull the other tree (Tip pull, 0–1), and tips that come within the kill distance join. When growth ends, near misses within two kill distances join too. **Trim dead ends** leaves out vein ends that never met the other tree, so every vein shown and exported runs from inlet to outlet. Loops are off, as Join closes the network itself. |
-| Two or Three, Interweave | Each system has its own attractors through the whole space. A step that would bring one system's tube nearer another's than the **Gap** (0–10 mm) is turned aside or refused, and **Repel** (0–1) steers veins away as they grow. When growth pauses, tubes narrow where two systems pass closer than the Gap, so the gap holds in every export. Measurements shows the closest gap. |
+| Two or Three, Interweave | Each system has its own attractors through the whole space. A step that would bring one system's tube nearer another's than the **Gap** (0–10 mm) is turned aside or refused, and **Repel** (0–1) steers veins away as they grow. When growth pauses, tubes narrow where two systems pass closer than the Gap, so the gap holds in Solid exports (Smooth can come a sixth nearer at a few spots). Measurements shows the closest gap. |
 
 ### Exports
 
@@ -326,22 +326,24 @@ Every file came out watertight by the app's own check. The four STLs were read b
 
 ### Smooth tubes
 
-Each preset as above, its Smooth tubes made at Normal detail by the app's code in Node, as the export worker runs it. Where the smooth surface crosses itself was counted on its Draft surface, triangle against triangle; places are crossings more than about 3 mm apart.
+Each preset as above, its Smooth tubes made at Normal detail by the app's code in Node, as the export worker runs it (1.2.1; the time is the best of three). Where the smooth surface crosses itself was counted on its Draft surface, triangle against triangle; places are crossings more than about 3 mm apart.
 
-| Preset | Net | Triangles | Made in | Surface that crosses itself | Places | Twigs left inside their tube |
-| --- | --- | --- | --- | --- | --- | --- |
-| Organ vessels | 23,670 quads | 757,440 | 0.24 s | 0.58 % | 105 | 554 |
-| Tree | 14,750 quads | 472,000 | 0.19 s | 0.51 % | 64 | 377 |
-| Coral | 55,414 quads | 1,773,248 | 0.61 s | 0.18 % | 71 | 467 |
-| Surface vessels | 19,014 quads | 608,448 | 0.18 s | 0.12 % | 13 | 361 |
-| Lattice | 31,030 quads | 992,960 | 0.36 s | 6.1 % | 291 | 114 |
-| Roots round a pot | 20,828 quads | 666,496 | 0.21 s | 0.09 % | 18 | 386 |
-| Inlet to outlet | 12,956 quads | 414,592 | 0.14 s | 14 % | 251 | 0 |
-| Two interwoven | 43,888 quads | 1,404,416 | 0.47 s | 0.74 % | 153 | 904 |
+| Preset | Net | Triangles | Made in | Surface that crosses itself | Places | Bumps | Twigs left inside their tube |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Organ vessels | 30,050 quads | 961,600 | 0.19 s | 0.89 % | 165 | 279 | 31 |
+| Tree | 17,870 quads | 571,840 | 0.10 s | 0.69 % | 88 | 218 | 93 |
+| Coral | 61,006 quads | 1,952,192 | 0.39 s | 0.26 % | 118 | 248 | 23 |
+| Surface vessels | 23,054 quads | 737,728 | 0.11 s | 0.19 % | 13 | 211 | 44 |
+| Lattice | 31,802 quads | 1,017,664 | 0.21 s | 6.3 % | 304 | 31 | 63 |
+| Roots round a pot | 24,892 quads | 796,544 | 0.13 s | 0.08 % | 17 | 273 | 32 |
+| Inlet to outlet | 13,170 quads | 421,440 | 0.07 s | 14 % | 249 | 0 | 0 |
+| Two interwoven | 54,292 quads | 1,737,344 | 0.34 s | 1.2 % | 275 | 567 | 2 |
 
-- Every net is closed, every face a quad, with as many separate pieces as the veins have: one, or one for each root system or interwoven system.
-- **Where the surface crosses itself.** Mostly where branches leave a tube close together, or where thick vessels split within a short distance, as at an organ's hilum or the top of the heart where its veins start. A few are veins that pass through each other. A slicer joins crossing tubes as it slices (the heart's veins sliced with no warnings), but a CAD app's ToNURBS or a boolean may not make one closed solid there. Lattice and Inlet to outlet are dense webs of loops, with short veins between their forks: use Solid tubes for those.
-- **Twigs left inside.** A twig too short to clear the tube it leaves is inside that tube, so Smooth tubes leave it out; Solid tubes show some as small bumps.
+- Every net is closed, every face a quad, with as many separate pieces as the veins have: one, or one for each root system or interwoven system. Now and then a fork has more branches than its tube has faces nearby: such a branch starts inside its tube as a closed piece of its own, which your slicer joins. Grown to the end, with Loops on or off, every preset above came out with no such piece in all 54 runs (eight presets, three seeds each); of 500 random networks built to be awkward, 31 had one or more.
+- **Where the surface crosses itself.** Mostly where branches leave a tube close together, and at some bumps, or where thick vessels split within a short distance, as at an organ's hilum or the top of the heart where its veins start. A few are veins that pass through each other. A slicer joins crossing tubes as it slices (the heart's veins sliced with no warnings), but a CAD app's ToNURBS or a boolean may not make one closed solid there. Lattice and Inlet to outlet are dense webs of loops, with short veins between their forks: use Solid tubes for those.
+- **Bumps and twigs left out.** A twig too short to clear the tube it leaves grows out of the face that looks at its tip, as a small bump about 0.2 mm taller than the vein, as Solid tubes show it. Only a twig wholly inside its tube is left out. (1.2.0 left out every short twig, and most stuck out by 0.5 to 1 mm.)
+- **Widths.** Along straight and tapered runs the surface is within 1.5 % of each vein's width. At bends it rounds the inside and outside a little: 91 to 108 % at a bend six times the vein's radius, 81 to 113 % at three times, and about half to one and a quarter on a sharp zigzag.
+- **Shallow forks.** A branch that leaves its tube at a narrow angle grows out of it where it clears it, so the crotch starts a little further along than the veins meet. A twig right at such a fork can fall just outside the smooth surface: 30 of the tree's 93 twigs left out, and 4 of the organ's 31.
 - **Hubs** where several thick vessels split close together, such as the tree's crown and the organ's hilum, can have creases and flat patches.
 
 ### Growth at larger counts

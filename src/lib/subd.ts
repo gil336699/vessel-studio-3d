@@ -22,10 +22,14 @@ export type QuadNet = { positions: Float64Array; quads: Uint32Array }
 export type PipeStats = {
   // Tubes, and the branches grown out of another tube's side.
   limbs: number; branches: number
-  // Short twigs wholly inside the tube they leave (the tube covers them), and branches that took a face beside the one
-  // that looks straight at them because another branch had it.
+  // Twigs wholly inside the tube they leave (the tube covers them), and branches that took a face beside the one that
+  // looks straight at them because another branch had it.
   inside: number; beside: number
-  // Branch ends that found no face free on their tube, so are capped beside it.
+  // Twigs too short to clear their tube but sticking out of it: bumps grown out of a face of the tube, as the solid skin
+  // shows them; and the rare one whose tip is on the tube's centre line, a capped tube of its own from its fork,
+  // overlapping the tube.
+  bumps: number; stubs: number
+  // Branch ends that found no face free on their tube: they start at their own fork, inside the tube, instead.
   loose: number
 }
 
@@ -93,9 +97,10 @@ class Path {
 }
 
 // Where a branch grows out of a tube: the branch (limb), which of its ends, the tube it leaves (host) at arc length s,
-// the direction it leaves in, its own radius, how far along itself it clears the tube, and the face cut for it.
+// the direction it leaves in, its own radius, how far along itself it clears the tube (and whether it ever does), and
+// the face cut for it.
 type Attach = {
-  limb: number; atStart: boolean; host: number; s: number; dir: V3; rs: number; clear: number
+  limb: number; atStart: boolean; host: number; s: number; dir: V3; rs: number; clear: number; cleared: boolean
   inner: number[] | null
 }
 type Station = { x: number; c: V3; t: V3; rho: number; R: number; r: V3; phi: number }
@@ -103,6 +108,8 @@ type Limb = {
   verts: number[]; edges: number[]; closed: boolean; path: Path
   start: Attach | null; end: Attach | null; capStart: boolean; capEnd: boolean
   hosted: Attach[]; dropped: boolean
+  // A twig too short to clear its tube: one ring just outside the face it grows out of, then its cap, as a bump.
+  bump: { c: V3; t: V3 } | null
   stations: Station[]; rings: number[][]; done: 0 | 1 | 2
   // Faces of this tube with a branch's face inset into them: key interval * 4 + side.
   cut: Map<number, number[]>
@@ -183,7 +190,7 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     }
     limbs.push({
       verts: vs, edges: es, closed, path: null as unknown as Path, start: null, end: null, capStart: false, capEnd: false,
-      hosted: [], dropped: false, stations: [], rings: [], done: 0, cut: new Map(),
+      hosted: [], dropped: false, bump: null, stations: [], rings: [], done: 0, cut: new Map(),
     })
   }
   // Which limb runs through each point, and (once every limb faces its final way) where along it.
@@ -209,7 +216,9 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     L.path = new Path(P, r0, r1, L.closed)
   }
   through((v, id, i) => { if (hostLimb[v] === id && hostAt[v] < 0) hostAt[v] = i })
-  const farOnOwnSide = (L: Limb, s: number, atStart: boolean) => (atStart ? s : L.path.total - s) > Math.max(6 * seg, L.path.total / 3)
+  // Far enough along itself that its joining end is outside the stretch its clearance is measured on.
+  const farOnOwnSide = (L: Limb, s: number, atStart: boolean) =>
+    (atStart ? s : L.path.total - s) > Math.max(4 * L.path.radius(s) + 7 * seg, L.path.total / 3)
   limbs.forEach((L, id) => {
     if (L.closed) return
     for (const atStart of [true, false]) {
@@ -223,7 +232,7 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
         continue
       }
       const H = limbs[host]
-      const a: Attach = { limb: id, atStart, host, s: H.path.S[hostAt[v]], dir: [0, 0, 1], rs: 0, clear: 0, inner: null }
+      const a: Attach = { limb: id, atStart, host, s: H.path.S[hostAt[v]], dir: [0, 0, 1], rs: 0, clear: 0, cleared: false, inner: null }
       if (atStart) L.start = a; else L.end = a
     }
   })
@@ -239,9 +248,10 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     const Rs = a.rs / RING_LIMIT, w = Math.max(0.5 * seg, Math.min(2 * seg, 0.5 * Rs))
     a.dir = unit(sub(path.at(along(Math.min(path.total, Math.max(seg, rh)))), path.at(along(0))))
     const W = 4 * Math.max(rh, a.rs) + 3 * seg
+    a.cleared = false
     for (let k = 1; ; k++) {
       const d = k * 0.2 * seg
-      if (d > path.total) return path.total // never clears: all of it is inside
+      if (d > path.total) return path.total // no ring of it clears the tube
       const c = path.at(along(d)), t = path.tangent(along(d), w)
       const b1 = perp(t), b2 = cross(t, b1)
       let ok = true
@@ -257,15 +267,47 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
         if (!H.closed) n.x = Math.min(H.path.total, Math.max(0, n.x))
         const foot = H.path.at(n.x)
         if (len(sub(c, foot)) > 1e-9) { a.s = n.x; a.dir = unit(sub(c, foot)) }
+        a.cleared = true
         return d
       }
     }
   }
   // Twigs wholly inside the tube they leave are dropped, and the branches they carry move onto that tube.
-  const stats: PipeStats = { limbs: 0, branches: 0, inside: 0, beside: 0, loose: 0 }
+  const stats: PipeStats = { limbs: 0, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0 }
   const attaches: Attach[] = limbs.flatMap(L => [L.start, L.end].filter((a): a is Attach => a !== null))
   for (const a of attaches) a.clear = clearOf(a)
   const room = (L: Limb) => L.path.total - (L.start ? L.start.clear : 0) - (L.end ? L.end.clear : 0)
+  // A twig is inside its tube when every point of it, with its own radius, is.
+  const inside = (L: Limb) => {
+    const a = L.start!, H = limbs[a.host], rh = H.path.radius(a.s)
+    const W = 4 * Math.max(rh, a.rs) + 3 * seg + L.path.total
+    return L.path.P.every((p, i) => {
+      const n = H.path.near(p, a.s - W, a.s + W)
+      const r = i < L.path.r0.length ? L.path.r0[i] : L.path.r1[i - 1]
+      return n.d + r <= 1.02 * n.r
+    })
+  }
+  // A twig that sticks out of its tube but never clears it grows out of the face that looks at its tip, as a bump: one
+  // ring a little outside that face, then its cap. One whose tip is on the tube's centre line is a capped tube of its
+  // own from its fork instead, overlapping the tube.
+  const bumpOf = (L: Limb, id: number) => {
+    const a = L.start!, H = limbs[a.host], tip = L.path.at(L.path.total)
+    const W = 4 * Math.max(H.path.radius(a.s), a.rs) + 3 * seg + L.path.total
+    const n = H.path.near(tip, a.s - W, a.s + W)
+    if (!H.closed) n.x = Math.min(H.path.total, Math.max(0, n.x))
+    const foot = H.path.at(n.x), out = sub(tip, foot), rh = H.path.radius(n.x)
+    if (len(out) < 1e-6 * seg) {
+      if (trace) (trace.why ??= []).push(`${id} stub of ${a.host}`)
+      L.start = null; L.capStart = true; stats.stubs++
+      return
+    }
+    // The middle of a tube's face is 1.0757 of its radius from the centre line: the ring sits 0.8 of the twig's radius
+    // beyond it (or at the tip, if that's further), three quarters as wide as the twig, so the bump rises steeply from
+    // the face rather than folding back into the tube; it ends about 0.2 mm past the vein’s tip.
+    a.s = n.x; a.dir = unit(out)
+    L.bump = { c: addS(foot, a.dir, Math.max(len(out), 1.0757 * rh + 0.8 * a.rs)), t: a.dir }
+    if (trace) (trace.why ??= []).push(`${id} bump of ${a.host}`)
+  }
   const order = limbs.map((_, i) => i)
   let changed = true
   while (changed) {
@@ -274,10 +316,18 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
       const L = limbs[id]
       // Only twigs (a branch start and a free tip): a bridge between two tubes always stays, so nothing it holds on
       // to comes loose.
-      if (L.dropped || L.closed || !L.start || L.end || room(L) > 0.25 * seg) continue
-      L.dropped = true; changed = true; stats.inside++
+      if (L.dropped || L.closed || !L.start || L.end || L.bump || room(L) > 0.25 * seg) continue
+      if (inside(L)) { L.dropped = true; stats.inside++ } else {
+        // It sticks out. A twig that clears its tube just short of its tip stays a branch: a ring where it clears, and a
+        // cap at its tip. One that never clears it is a bump, with one ring and no face for a branch of its own.
+        if (L.start.cleared) { if (trace) (trace.why ??= []).push(`${id} short of ${L.start.host}`); continue }
+        bumpOf(L, id)
+        if (!L.bump) continue
+      }
+      changed = true
       // Its own branches now grow out of the tube it left, where it left it.
       for (const a of attaches) if (a.host === id && !limbs[a.limb].dropped) {
+        limbs[a.limb].bump = null // a bump on it is placed again on its new tube
         if (L.start.host === a.limb && !farOnOwnSide(limbs[a.limb], L.start.s, a.atStart)) {
           if (trace) (trace.why ??= []).push(`${a.limb} ${a.atStart ? 'start' : 'end'}: moved onto its own side`)
           // It would grow out of its own side: capped, as a lasso is.
@@ -290,6 +340,7 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
       }
     }
   }
+  stats.bumps = limbs.filter(L => L.bump && L.start && !L.dropped).length
   const live = (a: Attach) => (a.atStart ? limbs[a.limb].start : limbs[a.limb].end) === a
   for (const a of attaches) if (live(a) && !limbs[a.limb].dropped && !limbs[a.host].dropped) limbs[a.host].hosted.push(a)
   for (const a of attaches) if (live(a) && limbs[a.host].dropped) {
@@ -310,6 +361,15 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     if (L.done === 1) return // a loop of branches growing out of each other: this one starts unaligned
     L.done = 1
     if (L.start && limbs[L.start.host].done === 0) finish(L.start.host)
+    // An end that found no face free on its tube starts at its own fork, inside the tube, so it can't float beside it.
+    if (L.start && limbs[L.start.host].done === 2 && !L.start.inner) {
+      if (trace) (trace.why ??= []).push(`${id} start loose on ${L.start.host}: ${limbs[L.start.host].stations.length} rings, bump ${!!L.bump}`)
+      L.start = null; L.capStart = true; stats.loose++
+    }
+    if (L.end && limbs[L.end.host].done === 2 && !L.end.inner) {
+      if (trace) (trace.why ??= []).push(`${id} end loose on ${L.end.host}: ${limbs[L.end.host].stations.length} rings`)
+      L.end = null; L.capEnd = true; stats.loose++
+    }
     const path = L.path
     const R = (x: number) => path.radius(x) / RING_LIMIT
     const h = (x: number) => Math.min(3 * seg, Math.max(0.8 * seg, R(x)))
@@ -318,6 +378,8 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     // A bridge too short to clear both its tubes keeps one ring, in the middle of the overlap; two, a face's length
     // apart, if branches grow out of it.
     if (!L.closed && x1 < x0) { x0 = x1 = Math.min(path.total, Math.max(0, (x0 + x1) / 2)) }
+    // A twig that clears its tube only just short of its tip: one ring where it clears, then its cap.
+    if (!L.closed && L.start && !L.end && x1 - x0 < 0.1 * seg) x1 = x0
     // Each branch needs a stretch of this tube between two rings for its face.
     const zones: { s: number; L: number; a: Attach[] }[] = []
     for (const a of [...L.hosted].sort((p, q) => p.s - q.s || q.rs - p.rs)) {
@@ -376,6 +438,7 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     if (L.closed && xs.length < 3) { const n = 3; xs.length = 0; for (let k = 0; k < n; k++) xs.push(x0 + (path.total * k) / n) }
     const w = (x: number) => Math.max(0.5 * seg, Math.min(6 * seg, R(x)))
     const st: Station[] = xs.map(x => ({ x, c: path.at(x), t: path.tangent(x, w(x)), rho: path.radius(x), R: R(x), r: [0, 0, 0], phi: 0 }))
+    if (L.bump && L.start) { st.length = 1; Object.assign(st[0], { c: L.bump.c, t: L.bump.t, rho: 0.75 * L.start.rs, R: (0.75 * L.start.rs) / RING_LIMIT }) }
     // Rotation-minimising frames, by double reflection.
     st[0].r = perp(st[0].t)
     for (let i = 0; i + 1 < st.length; i++) {
@@ -429,24 +492,33 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     const takenAt = new Map<number, Set<number>>()
     for (const z of zones) {
       if (st.length < 2) break // no face to cut: its branches cap beside it
-      const k = intervalOf(z.s), k1 = (k + 1) % st.length
-      const taken = takenAt.get(k) ?? new Set<number>()
-      takenAt.set(k, taken)
+      const k0 = intervalOf(z.s)
       for (const a of z.a) {
-        const phi = (st[k].phi + st[k1].phi) / 2
-        const psi = Math.atan2(dot(a.dir, cross(st[k].t, st[k].r)), dot(a.dir, st[k].r))
-        const order = [0, 1, 2, 3].sort((p, q) => Math.abs(wrap(psi - phi - (p + 0.5) * QUARTER)) - Math.abs(wrap(psi - phi - (q + 0.5) * QUARTER)))
-        const m = order.find(o => !taken.has(o))
-        if (m === undefined) { continue }
-        if (m !== order[0]) stats.beside++
-        taken.add(m)
+        // The face looking most straight at it; if its stretch has none free, one in the stretch either side.
+        let k = k0, m: number | undefined, first = -1, phi = 0, psi = 0
+        for (const kk of [k0, k0 + 1, k0 - 1]) {
+          if (kk < 0 || kk + 1 >= st.length) continue
+          const taken = takenAt.get(kk) ?? new Set<number>()
+          takenAt.set(kk, taken)
+          phi = (st[kk].phi + st[kk + 1].phi) / 2
+          psi = Math.atan2(dot(a.dir, cross(st[kk].t, st[kk].r)), dot(a.dir, st[kk].r))
+          const order = [0, 1, 2, 3].sort((p, q) => Math.abs(wrap(psi - phi - (p + 0.5) * QUARTER)) - Math.abs(wrap(psi - phi - (q + 0.5) * QUARTER)))
+          if (kk === k0) first = order[0]
+          m = order.find(o => !taken.has(o))
+          if (m !== undefined) { k = kk; taken.add(m); break }
+        }
+        if (m === undefined) continue
+        if (m !== first || k !== k0) stats.beside++
+        const k1 = k + 1
         const A = L.rings[k][m], B = L.rings[k][(m + 1) & 3], C = L.rings[k1][(m + 1) & 3], D = L.rings[k1][m]
         const PA = P3(A), PB = P3(B), PC = P3(C), PD = P3(D)
         const Rf = (st[k].R + st[k1].R) / 2, Rs = a.rs / RING_LIMIT
         const along = Math.max(1e-9, k1 === 0 ? st[0].x + path.total - st[k].x : st[k1].x - st[k].x)
         // Two bridges that each end on the other's end stretch would share a band through whole faces: inset instead.
+        // So would a short bridge with both ends on this tube, whose two faces can sit side by side.
         const mutual = (k === 0 && L.start?.host === a.limb) || (k1 === st.length - 1 && L.end?.host === a.limb)
-        if (Rs >= FULL * Rf && !mutual) {
+        const bridge = limbs[a.limb], twin = bridge.start !== null && bridge.end !== null && bridge.start.host === bridge.end.host
+        if (Rs >= FULL * Rf && !mutual && !twin) {
           L.cut.set(k * 4 + m, [A, B, C, D])
           a.inner = [A, B, C, D]
           stats.branches++
@@ -493,6 +565,15 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     })
     if (forward) { band(ring, inner); quad(inner[0], inner[1], inner[2], inner[3]) } else { band(inner, ring); quad(inner[3], inner[2], inner[1], inner[0]) }
   }
+  // An end whose tube had no face free for it, found once that tube was built: one more ring at its own fork, inside
+  // the tube, and the cap there, so it can't float beside the tube.
+  const toFork = (L: Limb, ring: number[], s: Station, x: number, forward: boolean) => {
+    if (Math.abs(s.x - x) < 0.05 * seg) { cap(ring, s, forward); return }
+    const c = L.path.at(x), R = L.path.radius(x) / RING_LIMIT, b2 = cross(s.t, s.r)
+    const fork = [0, 1, 2, 3].map(k => { const a = s.phi + k * QUARTER; return addPoint(addS(addS(c, s.r, R * Math.cos(a)), b2, R * Math.sin(a))) })
+    if (forward) band(ring, fork); else band(fork, ring)
+    cap(fork, { ...s, x, c, R }, forward)
+  }
   for (const [id, L] of limbs.entries()) {
     if (L.dropped || !L.rings.length) continue
     stats.limbs++
@@ -517,10 +598,12 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
     if (!L.closed) {
       part = 'start'
       if (L.start?.inner) band(L.start.inner, first)
-      else { if (L.start) stats.loose++; cap(first, L.stations[0], false) }
+      else if (L.start) { stats.loose++; toFork(L, first, L.stations[0], 0, false) }
+      else cap(first, L.stations[0], false)
       part = 'end'
       if (L.end?.inner) band(end, [L.end.inner[0], L.end.inner[3], L.end.inner[2], L.end.inner[1]])
-      else { if (L.end) stats.loose++; cap(end, L.stations[n - 1], true) }
+      else if (L.end) { stats.loose++; toFork(L, end, L.stations[n - 1], L.path.total, true) }
+      else cap(end, L.stations[n - 1], true)
     }
   }
   if (trace) trace.limbs = limbs.map(L => ({ closed: L.closed, start: L.start ? L.start.host : -1, end: L.end ? L.end.host : -1, verts: L.verts.length, at: L.verts.map(v => [X[v], Y[v], Z[v]]) }))
@@ -608,7 +691,13 @@ export type SubdSkin = { net: QuadNet; mesh: MeshData; stats: PipeStats }
 // The printable skin: the net subdivided `levels` times, each corner on the smooth surface.
 export function subdSkin(segs: Float64Array, levels = 2): SubdSkin {
   const { net, stats } = pipeNet(segs)
+  return { net, mesh: skinNet(net, levels), stats }
+}
+
+// A net subdivided `levels` times, as triangles on its smooth surface.
+export function skinNet(net: QuadNet, levels: number): MeshData {
   let q = net
   for (let l = 0; l < levels; l++) q = subdivide(q)
-  return { net, mesh: triangulate(q.quads, limitPositions(q)), stats }
+  return triangulate(q.quads, limitPositions(q))
 }
+

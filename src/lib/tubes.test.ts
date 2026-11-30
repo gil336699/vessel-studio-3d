@@ -50,3 +50,18 @@ describe('tube skin', () => {
     expect(tight.tipLimited).toBe(true)
   })
 })
+
+describe('a flat base', () => {
+  it('cuts tubes lying on the bed flat at its height, closed', () => {
+    // A tube along x, centred on z = 0.4 with radius 1: cut at z = 0, it keeps a flat bottom and its top.
+    const segs = Float64Array.from([-10, 0, 0.4, 10, 0, 0.4, 1, 1])
+    const skin = tubeSkin(segs, { voxel: 0.1, floor: 0 })
+    const P = skin.mesh.positions
+    let lo = Infinity, hi = -Infinity
+    for (let i = 2; i < P.length; i += 3) { lo = Math.min(lo, P[i]); hi = Math.max(hi, P[i]) }
+    expect(skin.problems).toBe(0)
+    expect(lo).toBeGreaterThanOrEqual(0)
+    expect(lo).toBeLessThan(0.05)
+    expect(hi).toBeGreaterThan(1.3)
+  })
+})
