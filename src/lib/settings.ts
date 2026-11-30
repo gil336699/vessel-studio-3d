@@ -19,8 +19,9 @@ export type Settings = {
   // Systems growing together: 1, 2 or 3, and how two couple.
   systems: number; coupling: Coupling; gap: number; repel: number; tipPull: number; trim: boolean
   // Growth. attraction 0 means no limit. tidy: with loops, stubs of one or two segments are left out of the view and
-  // exports once growth pauses.
-  segment: number; kill: number; attraction: number; loops: boolean; tidy: boolean
+  // exports once growth pauses; tidyOpen: the same for veins without loops, off by default, as their short twigs are
+  // part of a tree's look.
+  segment: number; kill: number; attraction: number; loops: boolean; tidy: boolean; tidyOpen: boolean
   inertia: number; wiggle: number; pull: number; pullMode: PullMode; apart: boolean; speed: number
   // Degrees: every grown step climbs at least this steeply from level, so the veins print without supports; 0 is off.
   minRise: number
@@ -37,7 +38,7 @@ export const DEFAULTS: Settings = {
   count: 3000, insidePlacement: 'even', surfacePlacement: 'even', shell: 6, seed: 1,
   clearance: 1,
   systems: 1, coupling: 'join', gap: 0.6, repel: 0.3, tipPull: 0.6, trim: true,
-  segment: 1, kill: 2, attraction: 0, loops: false, tidy: true,
+  segment: 1, kill: 2, attraction: 0, loops: false, tidy: true, tidyOpen: false,
   inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0,
   widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
