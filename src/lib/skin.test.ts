@@ -47,6 +47,14 @@ describe('a flat base', () => {
     })
   }
 
+  it('fillets Solid tubes when asked, adding material at the forks; Smooth tubes keep their own forks', () => {
+    const v = (style: TubeStyle, blend: number) => { const m = buildSkins(style, part(lying), 2, 2, null, blend).parts[0]; return { m, vol: signedVolume(m.positions, m.indices) } }
+    const hard = v('voxel', 0), soft = v('voxel', 0.6)
+    expect(soft.m.problems).toBe(0)
+    expect(soft.vol / hard.vol).toBeGreaterThan(1.003)
+    expect(v('subd', 0.6).vol).toBe(v('subd', 0).vol)
+  })
+
   it('stands a grown tree on a flat foot at its entry, closed, in both styles', () => {
     const p: GrowthParams = {
       segment: 1, kill: 2, attraction: 0, topology: 'open', inertia: 0.25, wiggle: 0.1, pull: 0.3, pullMode: 'up', crowd: 0.45,

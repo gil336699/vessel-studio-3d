@@ -58,11 +58,11 @@ export async function threeMf(parts: (MeshData & { name: string; color: string }
   ])
 }
 
-// OBJ centre lines: every vein point once, and each segment as a line in a group named for its system and width, such
-// as "A_w1.20mm", so the widths survive the import. Z is up, in millimetres.
+// OBJ centre lines: every vein point once, where the view draws it, and each segment as a line in a group named for its
+// system and width, such as "A_w1.20mm", so the widths survive the import. Z is up, in millimetres.
 export function centreLines(net: VeinNet, view: VeinView, names: string[]): string {
   const lines = ['# Vessel Studio 3D centre lines, millimetres, Z up', '# Each group holds the segments of one system at one width (w = diameter).']
-  for (let v = 0; v < net.points; v++) lines.push(`v ${net.x[v].toFixed(4)} ${net.y[v].toFixed(4)} ${net.z[v].toFixed(4)}`)
+  for (let v = 0; v < net.points; v++) lines.push(`v ${view.x[v].toFixed(4)} ${view.y[v].toFixed(4)} ${view.z[v].toFixed(4)}`)
   const groups = new Map<string, string[]>()
   const add = (a: number, b: number, sys: number, width: number) => {
     const name = `${sys === LINK ? 'joins' : names[Math.min(2, sys)]}_w${width.toFixed(2)}mm`

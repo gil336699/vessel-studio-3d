@@ -27,6 +27,9 @@ export type Settings = {
   minRise: number
   // Look
   widthRule: WidthRule; tipWidth: number; maxWidth: number; exponent: number
+  // Smoothing for the view and the exports, once growth pauses: centre lines, and a taper with side branches at their
+  // own width.
+  smoothLines: boolean; taper: boolean
   colorA: string; colorB: string; colorC: string; linkColor: string; modelColor: string
   modelLook: ModelLook
   // What the view shows, which is also what the exports hold
@@ -40,7 +43,7 @@ export const DEFAULTS: Settings = {
   systems: 1, coupling: 'join', gap: 0.6, repel: 0.3, tipPull: 0.6, trim: true,
   segment: 1, kill: 2, attraction: 0, loops: false, tidy: true, tidyOpen: false,
   inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0,
-  widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5,
+  widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, smoothLines: false, taper: false,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
   modelLook: 'glass',
   showVeins: true, showAttractors: false, showModel: true, showRoots: true,

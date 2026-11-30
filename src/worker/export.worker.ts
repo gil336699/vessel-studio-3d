@@ -4,8 +4,8 @@ import { buildSkins, type SkinInput, type SkinPart, type TubeStyle } from '../li
 import { pipeNet } from '../lib/subd'
 
 export type { TubeStyle }
-// floor: a flat base at this height, or null for none.
-export type SkinJob = { id: number; kind: 'skin'; style: TubeStyle; parts: SkinInput[]; perTip: number; levels: number; floor: number | null }
+// floor: a flat base at this height, or null for none; blend: Solid tubes' fillets, or 0.
+export type SkinJob = { id: number; kind: 'skin'; style: TubeStyle; parts: SkinInput[]; perTip: number; levels: number; floor: number | null; blend: number }
 export type NetJob = { id: number; kind: 'net'; parts: SkinInput[] }
 export type NetPart = { name: string; positions: Float64Array<ArrayBuffer>; quads: Uint32Array<ArrayBuffer> }
 export type SkinResult =
@@ -27,7 +27,7 @@ scope.onmessage = ({ data }) => {
       scope.postMessage(result, nets.flatMap(n => [n.positions.buffer, n.quads.buffer]))
       return
     }
-    const { parts, voxel, tipLimited, levels } = buildSkins(data.style, data.parts, data.perTip, data.levels, data.floor)
+    const { parts, voxel, tipLimited, levels } = buildSkins(data.style, data.parts, data.perTip, data.levels, data.floor, data.blend)
     const result: SkinResult = { id: data.id, ok: true, kind: 'skin', style: data.style, parts, voxel, tipLimited, levels, ms: performance.now() - t0 }
     scope.postMessage(result, parts.flatMap(p => [p.positions.buffer, p.indices.buffer]))
   } catch (error) {

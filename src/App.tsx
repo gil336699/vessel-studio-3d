@@ -12,6 +12,7 @@ import { centreLines, stlFile, subdNetObj, threeMf } from './lib/exports'
 import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
 import { floorOf } from './lib/print'
+import { FILLET } from './lib/skin'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
@@ -91,6 +92,8 @@ export function App() {
   const [tubes, setTubes] = useState<TubeStyle>('subd')
   // Cut the tubes flat at the lowest vein, so they sit flat on the bed.
   const [flat, setFlat] = useState(false)
+  // Solid tubes: round the joints where limbs meet.
+  const [fillets, setFillets] = useState(false)
   const [transparent, setTransparent] = useState(false)
   const [exporting, setExporting] = useState<string | false>(false)
   const handle = useRef<ViewHandle | null>(null)
@@ -233,7 +236,7 @@ export function App() {
     return reply
   }
   const buildSkin = async (view: ReturnType<typeof veinView>) => {
-    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null })
+    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' && fillets ? FILLET : 0 })
     if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
     return done
   }
@@ -255,7 +258,7 @@ export function App() {
       const size = data instanceof Blob ? data.size : data.byteLength
       const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : 'model/3mf', kind === 'stl' ? 'STL model' : '3MF model')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
+        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${skin.style === 'voxel' && fillets ? ' Joints filleted.' : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
         warning: problems > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
@@ -311,10 +314,10 @@ export function App() {
       area += Math.PI * (view.segs[o + 6] + view.segs[o + 7]) * Math.hypot(view.segs[o + 3] - view.segs[o], view.segs[o + 4] - view.segs[o + 1], view.segs[o + 5] - view.segs[o + 2])
     }
     const v = Math.max(1e-3, tip / DETAIL_PER_TIP[detail])
-    const samples = countSamples(view.segs, v)
+    const samples = countSamples(view.segs, v, fillets ? FILLET : 0)
     const tris = Math.min(samples * 0.15, (2.2 * area) / (v * v))
     return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.`
-  }, [tab, running, view, detail, tubes])
+  }, [tab, running, view, detail, tubes, fillets])
 
   const canGrow: string | false = !model.ready ? 'The model is still being prepared.' : model.placingRoots ? 'The roots are being placed.'
     : roots === 0 ? 'No roots yet: click the model with the Roots tool (O) to add one.'
@@ -408,7 +411,7 @@ export function App() {
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillets={fillets} setFillets={setFillets} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
           joined={joined} setJoined={setJoined} open={open}
           onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />

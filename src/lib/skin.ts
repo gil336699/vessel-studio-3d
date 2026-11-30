@@ -2,10 +2,14 @@
 // round the veins, subdivided. Solid tubes are the voxel skin (lib/tubes): every tube's distance field, one level of it,
 // so it never crosses itself. A flat base cuts the tubes at a height so the veins lying lowest sit flat on the bed:
 // Solid tubes are cut on the grid; Smooth tubes have what lies below pressed flat onto the base, so they stay closed.
+// Fillets round the Solid tubes' joints (lib/tubes); Smooth tubes blend their forks already.
 import { edgeProblems, pressFlat } from './mesh'
 import { subdLevels } from './settings'
 import { pipeNet, skinNet } from './subd'
-import { tubeSkin, tubeVoxel } from './tubes'
+import { BLEND_MAX_SAMPLES, MAX_SAMPLES, tubeSkin, tubeVoxel } from './tubes'
+
+// Fillets as wide as this share of the thinner tube's radius, as the contest's jewelry tree had.
+export const FILLET = 0.6
 
 export type TubeStyle = 'subd' | 'voxel'
 export type SkinInput = { name: string; color: string; segs: Float64Array }
@@ -15,8 +19,8 @@ export type SkinPart = { name: string; color: string; positions: Float32Array<Ar
 export type Skins = { parts: SkinPart[]; voxel: number; tipLimited: boolean; levels: number }
 
 // perTip: Solid tubes' grid points across the thinnest tip's radius; levels: Smooth tubes' subdivisions; floor: the flat
-// base's height, or null for none.
-export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null): Skins {
+// base's height, or null for none; blend: Solid tubes' fillets, as a share of the thinner tube's radius, or 0.
+export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null, blend = 0): Skins {
   if (style === 'subd') {
     // Every part's net first: together they set how many subdivisions the budget allows.
     const nets = inputs.map(p => pipeNet(p.segs).net)
@@ -31,9 +35,9 @@ export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number
   const all = new Float64Array(inputs.reduce((n, p) => n + p.segs.length, 0))
   let o = 0
   for (const p of inputs) { all.set(p.segs, o); o += p.segs.length }
-  const { voxel, tipLimited } = tubeVoxel(all, perTip)
+  const { voxel, tipLimited } = tubeVoxel(all, perTip, blend > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES, blend)
   const parts = inputs.map(p => {
-    const skin = tubeSkin(p.segs, { voxel, floor: floor ?? undefined })
+    const skin = tubeSkin(p.segs, { voxel, floor: floor ?? undefined, blend })
     return { name: p.name, color: p.color, positions: skin.mesh.positions, indices: skin.mesh.indices, problems: skin.problems }
   })
   return { parts, voxel, tipLimited, levels: 0 }

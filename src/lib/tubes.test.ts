@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { edgeProblems, pieces, signedVolume } from './mesh'
 import { readStlTriangles, writeStl } from './stl'
 import { weld } from './mesh'
-import { tubeSkin, tubeVoxel } from './tubes'
+import { countSamples, limbs, tubeSkin, tubeVoxel } from './tubes'
 import { Rng } from '../veins/random'
+import { Engine } from '../veins/engine'
+import { buildSdf, InsideDomain, scatterInside } from '../veins/inside'
+import { sphere } from './models'
+import { DEFAULTS } from './settings'
+import { veinView } from './view'
 
 // Segments [ax, ay, az, bx, by, bz, ra, rb] for a small random tree, grown by random walks from a root.
 function randomTree(seed: number, points = 220) {
@@ -63,5 +68,43 @@ describe('a flat base', () => {
     expect(lo).toBeGreaterThanOrEqual(0)
     expect(lo).toBeLessThan(0.05)
     expect(hi).toBeGreaterThan(1.3)
+  })
+})
+
+describe('fillets', () => {
+  const Y = Float64Array.from([0, 0, 0, 0, 0, 5, 1, 0.8, 0, 0, 5, 3, 0, 9, 0.8, 0.5, 0, 0, 5, -3, 0, 9, 0.8, 0.5])
+
+  it('run a trunk on through its fork as one limb, and give each branch off it a limb of its own', () => {
+    // A trunk straight up through a fork at z = 5, and a thin branch off to the side there.
+    const segs = Float64Array.from([0, 0, 0, 0, 0, 5, 1, 0.9, 0, 0, 5, 0, 0, 10, 0.9, 0.8, 0, 0, 5, 3, 0, 8, 0.9, 0.3])
+    const { segs: sorted, limbOf } = limbs(segs)
+    const limbAt = (z: number) => { for (let i = 0; i < 3; i++) if (sorted[i * 8 + 5] === z) return limbOf[i]; return -1 }
+    expect(limbAt(5)).toBe(limbAt(10))
+    expect(limbAt(8)).not.toBe(limbAt(10))
+  })
+
+  it('round a fork into one watertight piece, with a collar of material in the crotch', () => {
+    const hard = tubeSkin(Y, { voxel: 0.1 }), soft = tubeSkin(Y, { voxel: 0.1, blend: 0.6 })
+    expect(soft.problems).toBe(0)
+    expect(pieces(soft.mesh.indices, soft.mesh.positions.length / 3)).toBe(1)
+    const v0 = signedVolume(hard.mesh.positions, hard.mesh.indices), v1 = signedVolume(soft.mesh.positions, soft.mesh.indices)
+    expect(v1 / v0).toBeGreaterThan(1.005)
+    expect(v1 / v0).toBeLessThan(1.1)
+  })
+
+  it('stay watertight where a thick trunk meets thin twigs, as the fillet width changes from tube to tube', () => {
+    const ball = new InsideDomain(buildSdf(sphere(15, 3), 70).sdf)
+    const a = { p: scatterInside(ball, { count: 600, placement: 'even', seed: 2, clearance: 0.8, shell: 3 }).p, n: null }
+    const e = new Engine(ball, a, { segment: 1, kill: 2, attraction: 0, topology: 'open', inertia: 0.25, wiggle: 0.1, pull: 0.3, pullMode: 'up', crowd: 0.45, clearance: 0.8, minLoop: 8, maxPoints: 200_000, seed: 3 }, { roots: [{ at: [0, 0, -13] }] })
+    for (let s = 0; s < 3000 && e.stepOnce() && !e.done; s++) { /* grow */ }
+    const view = veinView({ x: e.x, y: e.y, z: e.z, parent: e.parent, sys: e.sys, joins: e.joins, links: e.links, points: e.points }, { ...DEFAULTS, tipWidth: 0.4, maxWidth: 5, exponent: 2.2 })
+    const skin = tubeSkin(view.segs, { voxel: tubeVoxel(view.segs, 1).voxel, blend: 0.6 })
+    expect(skin.problems).toBe(0)
+    expect(pieces(skin.mesh.indices, skin.mesh.positions.length / 3)).toBe(1)
+  })
+
+  it('count the wider band fillets need when fitting the grid to the sample budget', () => {
+    const segs = Float64Array.from([0, 0, 0, 0, 0, 10, 2, 2])
+    expect(countSamples(segs, 0.2, 0.6)).toBeGreaterThan(countSamples(segs, 0.2))
   })
 })

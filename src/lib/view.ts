@@ -1,9 +1,10 @@
 // What the view draws and the exports hold, from the grown veins: every segment as a round cone with its Murray widths,
 // coloured by system. Join trims the dead ends when Trim dead ends is on; stubs are left out when Leave out stubs is on
-// (with Loops, or without them); Interweave narrows tubes where two systems pass closer than the gap. One function for
-// both, so an export always matches the view.
+// (with Loops, or without them); Interweave narrows tubes where two systems pass closer than the gap; Smooth centre
+// lines and Smooth taper reshape the veins (lib/shape). One function for both, so an export always matches the view.
 import { pruneStubs, separateWidths, trimDeadEnds, veinWidths } from '../veins/network'
 import { interweaving, joining, widthSettings, type Settings } from './settings'
+import { smoothLines, taperWidths, throughChildren } from './shape'
 
 export type VeinNet = {
   x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number>; parent: ArrayLike<number>; sys: ArrayLike<number>
@@ -19,12 +20,15 @@ export type VeinView = {
   // Round cones, [ax, ay, az, bx, by, bz, ra, rb] each, and the system each belongs to (LINK for a join between trees).
   // The first `grown` run from a vein point's parent to it; the loop joins and the joins between trees come after.
   segs: Float64Array; system: Uint8Array; count: number; grown: number
+  // Where each vein point is drawn: where it grew, or smoothed with Smooth centre lines.
+  x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number>
   // The width at each point, and which points are drawn.
   widths: Float64Array; keep: Uint8Array | null
   narrowed: number; closest: number
 }
 
-// settled: growth has paused. Stubs are left out only then, as tips still growing are stubs too.
+// settled: growth has paused. Stubs are left out only then, as tips still growing are stubs too, and the veins are
+// smoothed only then, so they don't shift as they grow.
 export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; settled?: boolean } = {}): VeinView {
   const n = net.points
   // Trimming needs joins to keep: before the trees meet, every end is a dead end, and trimming would leave nothing.
@@ -36,25 +40,44 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
     const sep = separateWidths(net.x, net.y, net.z, net.parent, net.sys, n, widths, s.gap)
     widths = sep.widths; narrowed = sep.narrowed; closest = sep.closest
   }
+  // Smoothing, not with interwoven systems, whose tubes keep the Gap by narrowing where they pass close.
+  let X: ArrayLike<number> = net.x, Y: ArrayLike<number> = net.y, Z: ArrayLike<number> = net.z, start: Float64Array | null = null
+  if (opts.settled !== false && (s.smoothLines || s.taper) && !interweaving(s) && n > 1) {
+    const fixed = net.fixed
+    const isRoot = (v: number) => net.parent[v] < 0 || !!(fixed && fixed[net.parent[v]])
+    const through = throughChildren(net.x, net.y, net.z, net.parent, n, keep, widths, isRoot)
+    if (s.smoothLines) {
+      // Roots, entry points and the ends of joins stay put.
+      const still = new Uint8Array(n)
+      for (const list of [net.joins, net.links]) for (let i = 0; i < list.length; i++) still[list[i]] = 1
+      for (let v = 0; v < n; v++) if (isRoot(v) || (fixed && fixed[v])) still[v] = 1
+      // A point moves at most half the edge clearance (or half a segment's length, if more), so it stays inside the wall;
+      // on the surface, at most a quarter of the tip width, so a vein printed with the model stays half sunk in its skin.
+      const room = Math.max(s.clearance, 0.5 * s.segment), cap = 0.5 * (s.mode === 'surface' ? Math.min(room, s.tipWidth / 2) : room)
+      ;({ x: X, y: Y, z: Z } = smoothLines(net.x, net.y, net.z, net.parent, n, keep, through, still, { cap, sin: Math.sin((s.minRise * Math.PI) / 180) }))
+    }
+    if (s.taper) ({ widths, start } = taperWidths(X, Y, Z, net.parent, n, keep, widths, through, isRoot, 6 * s.segment))
+  }
   let count = 0
   for (let v = 0; v < n; v++) if (net.parent[v] >= 0 && (!keep || keep[v])) count++
   const joins = Math.floor(net.joins.length / 2), links = Math.floor(net.links.length / 2)
   const segs = new Float64Array((count + joins + links) * 8), system = new Uint8Array(count + joins + links)
   let o = 0, k = 0
-  const put = (a: number, b: number, sys: number) => {
-    segs[o++] = net.x[a]; segs[o++] = net.y[a]; segs[o++] = net.z[a]; segs[o++] = net.x[b]; segs[o++] = net.y[b]; segs[o++] = net.z[b]
-    segs[o++] = widths[a] / 2; segs[o++] = widths[b] / 2
+  // A grown segment starts at its parent's radius, or, with Smooth taper, a side branch at its own.
+  const put = (a: number, b: number, sys: number, grown = false) => {
+    segs[o++] = X[a]; segs[o++] = Y[a]; segs[o++] = Z[a]; segs[o++] = X[b]; segs[o++] = Y[b]; segs[o++] = Z[b]
+    segs[o++] = grown && start && start[b] >= 0 ? start[b] : widths[a] / 2; segs[o++] = widths[b] / 2
     system[k++] = sys
   }
-  for (let v = 0; v < n; v++) if (net.parent[v] >= 0 && (!keep || keep[v])) put(net.parent[v], v, net.sys[v])
+  for (let v = 0; v < n; v++) if (net.parent[v] >= 0 && (!keep || keep[v])) put(net.parent[v], v, net.sys[v], true)
   for (let i = 0; i < joins; i++) put(net.joins[i * 2], net.joins[i * 2 + 1], net.sys[net.joins[i * 2]])
   for (let i = 0; i < links; i++) {
     const a = net.links[i * 2], b = net.links[i * 2 + 1]
     // A join between the trees is as wide as the narrower end it joins.
     const r = Math.min(widths[a], widths[b]) / 2
-    segs[o++] = net.x[a]; segs[o++] = net.y[a]; segs[o++] = net.z[a]; segs[o++] = net.x[b]; segs[o++] = net.y[b]; segs[o++] = net.z[b]
+    segs[o++] = X[a]; segs[o++] = Y[a]; segs[o++] = Z[a]; segs[o++] = X[b]; segs[o++] = Y[b]; segs[o++] = Z[b]
     segs[o++] = r; segs[o++] = r
     system[k++] = LINK
   }
-  return { segs, system, count: k, grown: count, widths, keep, narrowed, closest }
+  return { segs, system, count: k, grown: count, x: X, y: Y, z: Z, widths, keep, narrowed, closest }
 }

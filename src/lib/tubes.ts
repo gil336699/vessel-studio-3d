@@ -6,6 +6,11 @@
 // turns it into triangles. Joints come out smooth and the skin never crosses itself, because it is one level of one
 // field. As in Growth Studio's voxel tools, sealed bubbles are filled, pinched squares are joined and pinched vertices
 // split, so every edge is used once in each direction.
+//
+// Fillets (the contest QA's jewelry tree): the veins are split into limbs, chains of segments from fork to fork, with
+// the straightest pair of like width at each fork running through as one limb, as a trunk runs through its forks. Each
+// limb's field is worked out hard, then joined to what is there with a smooth minimum (Inigo Quilez's polynomial smin),
+// as wide as a share of the thinner tube's radius, so each branch meets its limb in a collar instead of a crease.
 import { edgeProblems, type MeshData } from './mesh'
 import { makeManifold, meshNeighbors, taubin } from './voxel'
 
@@ -14,11 +19,14 @@ const B = 8, SHIFT = 3, MASK = 7, B3 = 512
 // A field this many samples big (Float32 and a vertex slot each, 8 bytes a sample) is about 190 MB: the most a tab
 // can spare.
 export const MAX_SAMPLES = 24_000_000
+// With fillets, each sample also keeps the radius of the tube nearest it (4 bytes more): this many fit the same memory.
+export const BLEND_MAX_SAMPLES = 16_000_000
 
 export class TubeBudgetError extends Error {}
 
-// floor: cut everything below this height away, flat, so tubes lying on a thin floor print flat on the bed.
-export type TubeOptions = { voxel: number; smooth?: number; maxSamples?: number; floor?: number }
+// floor: cut everything below this height away, flat, so tubes lying on a thin floor print flat on the bed. blend:
+// fillets where limbs meet, as wide as this share of the thinner tube's radius; 0 or missing for none.
+export type TubeOptions = { voxel: number; smooth?: number; maxSamples?: number; floor?: number; blend?: number }
 export type TubeSkin = { mesh: MeshData; voxel: number; bricks: number; samples: number; cavities: number; pinches: number; problems: number }
 
 // Exact signed distance to a round cone from a (radius ra) to b (radius rb). One sphere inside the other is just the
@@ -47,10 +55,10 @@ function roundCone(px: number, py: number, pz: number, s: Float64Array, o: numbe
 }
 
 // The grid for spacing v: its origin and size in samples and bricks, and each segment's box of samples, widened by the
-// band where the field is worked out exactly.
-function layout(segs: Float64Array, v: number) {
+// band where the field is worked out exactly, and by `extra` for fillets, which reach that far beyond a tube.
+function layout(segs: Float64Array, v: number, extra = 0) {
   const m = segs.length / 8
-  const band = 3 * v
+  const band = 3 * v + extra
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
   for (let o = 0; o < segs.length; o += 8) {
     const r = Math.max(segs[o + 6], segs[o + 7])
@@ -77,10 +85,18 @@ function layout(segs: Float64Array, v: number) {
   return { m, band, origin, ni, nj, nk, bx, by, bz, box }
 }
 
+// How far fillets reach beyond the tubes: the blend share of the widest radius.
+function blendReach(segs: Float64Array, blend: number): number {
+  if (!(blend > 0)) return 0
+  let r = 0
+  for (let o = 0; o < segs.length; o += 8) r = Math.max(r, segs[o + 6], segs[o + 7])
+  return blend * r
+}
+
 // How many grid samples the skin needs at spacing v: the bricks the segments' boxes touch, counted exactly but without
 // working out the field.
-export function countSamples(segs: Float64Array, v: number): number {
-  const { m, bx, by, bz, box } = layout(segs, v)
+export function countSamples(segs: Float64Array, v: number, blend = 0): number {
+  const { m, bx, by, bz, box } = layout(segs, v, blendReach(segs, blend))
   if (bx * by * bz > 64_000_000) return Infinity
   const seen = new Uint8Array(bx * by * bz)
   let bricks = 0
@@ -97,21 +113,62 @@ export function countSamples(segs: Float64Array, v: number): number {
 
 // The grid spacing for a skin: fine enough that the thinnest tip is `perTip` samples across its radius, and coarser
 // only as far as the sample budget needs. tipLimited says the budget made it coarser than that.
-export function tubeVoxel(segs: Float64Array, perTip = 2, maxSamples = MAX_SAMPLES): { voxel: number; tipLimited: boolean } {
+export function tubeVoxel(segs: Float64Array, perTip = 2, maxSamples = MAX_SAMPLES, blend = 0): { voxel: number; tipLimited: boolean } {
   let tip = Infinity
   for (let o = 0; o < segs.length; o += 8) tip = Math.min(tip, segs[o + 6], segs[o + 7])
   if (!Number.isFinite(tip) || tip <= 0) tip = 0.5
   const wanted = tip / perTip
   let v = wanted
-  for (let guard = 0; guard < 80 && countSamples(segs, v) > maxSamples; guard++) v *= 1.1
+  for (let guard = 0; guard < 80 && countSamples(segs, v, blend) > maxSamples; guard++) v *= 1.1
   return { voxel: v, tipLimited: v > wanted * 1.001 }
 }
 
-export function tubeSkin(segs: Float64Array, options: TubeOptions): TubeSkin {
-  const v = options.voxel, smooth = options.smooth ?? 2, maxSamples = options.maxSamples ?? MAX_SAMPLES
-  if (!segs.length) return { mesh: { positions: new Float32Array(0), indices: new Uint32Array(0) }, voxel: v, bricks: 0, samples: 0, cavities: 0, pinches: 0, problems: 0 }
+// Limbs for fillets: chains of segments between forks and ends, welded where their ends are the same point, and at each
+// fork the straightest pair of like width (at most 32° from straight on, the thinner at least 0.6 of the wider) joined
+// into one limb. Returns the segments sorted by limb, and each one's limb.
+export function limbs(segs: Float64Array): { segs: Float64Array; limbOf: Int32Array } {
+  const n = segs.length / 8, ids = new Map<string, number>(), deg: number[] = [], ends: number[] = []
+  const vid = (o: number) => {
+    const key = `${segs[o]},${segs[o + 1]},${segs[o + 2]}`
+    let x = ids.get(key)
+    if (x === undefined) { x = deg.length; ids.set(key, x); deg.push(0) }
+    deg[x]++
+    return x
+  }
+  for (let s = 0; s < n; s++) ends.push(vid(s * 8), vid(s * 8 + 3))
+  const par = Array.from({ length: n }, (_, i) => i)
+  const find = (i: number): number => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i] } return i }
+  const at = new Map<number, number[]>()
+  for (let s = 0; s < n; s++) for (const x of [ends[2 * s], ends[2 * s + 1]]) { const l = at.get(x); if (l) l.push(s); else at.set(x, [s]) }
+  for (const [x, l] of at) {
+    if (deg[x] === 2 && l.length === 2) { par[find(l[0])] = find(l[1]); continue }
+    if (deg[x] < 3) continue
+    // Each segment's direction away from the fork, and its radius there.
+    const away = (s: number) => {
+      const o = s * 8, here = ends[2 * s] === x ? o : o + 3, there = here === o ? o + 3 : o
+      const dx = segs[there] - segs[here], dy = segs[there + 1] - segs[here + 1], dz = segs[there + 2] - segs[here + 2], L = Math.hypot(dx, dy, dz) || 1
+      return [dx / L, dy / L, dz / L, segs[here === o ? o + 6 : o + 7]]
+    }
+    let best = -0.85, pick: [number, number] | null = null
+    for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+      const a = away(l[i]), b = away(l[j]), c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], w = Math.min(a[3], b[3]) / Math.max(a[3], b[3], 1e-12)
+      if (w > 0.6 && c < best) { best = c; pick = [l[i], l[j]] }
+    }
+    if (pick) par[find(pick[0])] = find(pick[1])
+  }
+  const order = Array.from({ length: n }, (_, i) => i).sort((p, q) => find(p) - find(q) || p - q)
+  const sorted = new Float64Array(segs.length), limbOf = new Int32Array(n)
+  order.forEach((s, i) => { sorted.set(segs.subarray(s * 8, s * 8 + 8), i * 8); limbOf[i] = find(s) })
+  return { segs: sorted, limbOf }
+}
+
+export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
+  const v = options.voxel, smooth = options.smooth ?? 2, blend = Math.max(0, options.blend ?? 0)
+  const maxSamples = options.maxSamples ?? (blend > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES)
+  if (!segsIn.length) return { mesh: { positions: new Float32Array(0), indices: new Uint32Array(0) }, voxel: v, bricks: 0, samples: 0, cavities: 0, pinches: 0, problems: 0 }
   if (!(v > 0)) throw new Error('The grid spacing must be positive.')
-  const { m, band, origin, ni, nj, nk, bx, by, bz, box } = layout(segs, v)
+  const { segs, limbOf } = blend > 0 ? limbs(segsIn) : { segs: segsIn, limbOf: null }
+  const { m, band, origin, ni, nj, nk, bx, by, bz, box } = layout(segs, v, blendReach(segs, blend))
   if (bx * by * bz > 64_000_000) throw new TubeBudgetError('The veins span too wide a space for this grid spacing.')
   const table = new Int32Array(bx * by * bz).fill(-1)
   // Bricks the boxes touch, and how many segments each holds.
@@ -139,14 +196,37 @@ export function tubeSkin(segs: Float64Array, options: TubeOptions): TubeSkin {
       for (let j = box[s * 6 + 1] >> SHIFT; j <= box[s * 6 + 4] >> SHIFT; j++)
         for (let i = box[s * 6] >> SHIFT; i <= box[s * 6 + 3] >> SHIFT; i++) refs[fill[table[i + bx * (j + by * k)]]++] = s
   }
-  // The field: far (the band) everywhere, then the nearest cone at every sample in a segment's box.
+  // The field: far (the band) everywhere, then the nearest cone at every sample in a segment's box. With fillets, each
+  // limb's own nearest cone (T, with that cone's radius in RT) is joined to the field with a smooth minimum as wide as
+  // the blend share of the thinner of the two tubes (RF holds the radius of the tube nearest each sample).
   const F = new Float32Array(slots * B3).fill(band)
+  // Bricks where the field was changed below are no longer a true distance, so the skips that rely on that are off
+  // there and next to them. A fillet's width changes from one tube to the next, so near one the field can change faster
+  // than a distance does.
+  const dirty = new Uint8Array(slots)
+  const T = new Float32Array(B3).fill(Infinity), RT = new Float32Array(B3), touched: number[] = []
+  const RF = limbOf ? new Float32Array(slots * B3) : null
   for (let q = 0; q < slots; q++) {
     const b = slotBrick[q]
     const bi = (b % bx) * B, bj = (Math.floor(b / bx) % by) * B, bk = Math.floor(b / (bx * by)) * B
     const base = q * B3
+    const flush = () => {
+      for (const li of touched) {
+        const g = base + li, t2 = T[li], rt = RT[li]
+        T[li] = Infinity
+        if (RF![g] === 0) { if (t2 < F[g]) { F[g] = t2; RF![g] = rt } continue }
+        const a2 = F[g], kk = blend * Math.min(RF![g], rt), h = kk > 0 ? Math.max(kk - Math.abs(a2 - t2), 0) / kk : 0
+        if (h > 0) dirty[q] = 1
+        F[g] = Math.min(a2, t2) - (h * h * kk) / 4
+        if (t2 < a2) RF![g] = rt
+      }
+      touched.length = 0
+    }
+    let cur = -1
     for (let r = start[q]; r < start[q + 1]; r++) {
       const s = refs[r]
+      if (limbOf && limbOf[s] !== cur) { if (cur >= 0) flush(); cur = limbOf[s] }
+      const rs = Math.max(1e-6, Math.min(segs[s * 8 + 6], segs[s * 8 + 7]))
       const i0 = Math.max(bi, box[s * 6]), i1 = Math.min(bi + B - 1, box[s * 6 + 3])
       const j0 = Math.max(bj, box[s * 6 + 1]), j1 = Math.min(bj + B - 1, box[s * 6 + 4])
       const k0 = Math.max(bk, box[s * 6 + 2]), k1 = Math.min(bk + B - 1, box[s * 6 + 5])
@@ -154,14 +234,18 @@ export function tubeSkin(segs: Float64Array, options: TubeOptions): TubeSkin {
         const pz = origin[2] + k * v
         for (let j = j0; j <= j1; j++) {
           const py = origin[1] + j * v
-          const row = base + ((j - bj) << SHIFT) + ((k - bk) << (2 * SHIFT)) - bi
+          const lrow = ((j - bj) << SHIFT) + ((k - bk) << (2 * SHIFT)) - bi, row = base + lrow
           for (let i = i0; i <= i1; i++) {
             const d = roundCone(origin[0] + i * v, py, pz, segs, s * 8)
-            if (d < F[row + i]) F[row + i] = d
+            if (!limbOf) { if (d < F[row + i]) F[row + i] = d; continue }
+            const li = lrow + i
+            if (T[li] === Infinity) touched.push(li)
+            if (d < T[li]) { T[li] = d; RT[li] = rs }
           }
         }
       }
     }
+    if (limbOf) flush()
   }
   const slotOf = (i: number, j: number, k: number) => {
     if (i < 0 || j < 0 || k < 0 || i >= ni || j >= nj || k >= nk) return -1
@@ -177,9 +261,6 @@ export function tubeSkin(segs: Float64Array, options: TubeOptions): TubeSkin {
     return [(b % bx) * B, (Math.floor(b / bx) % by) * B, Math.floor(b / (bx * by)) * B]
   }
 
-  // Bricks where the field was changed below are no longer a true distance, so the skips that rely on that are off
-  // there and next to them.
-  const dirty = new Uint8Array(slots)
   // A flat base: the field is the farther of the tubes' surface and the plane, so below it is outside.
   if (options.floor !== undefined) {
     const zf = options.floor
@@ -224,8 +305,9 @@ export function tubeSkin(segs: Float64Array, options: TubeOptions): TubeSkin {
     for (let lk = 0; lk < B; lk++) for (let lj = 0; lj < B; lj++) for (let li = 0; li < B; li++) {
       const fa = F[q * B3 + li + (lj << SHIFT) + (lk << (2 * SHIFT))]
       // A true distance changes by at most the distance moved, so a sample this far from the skin starts no square
-      // that changes sign. Bubbles filled above are small and near zero, so they are never skipped.
-      if (fa > near || fa < -near) continue
+      // that changes sign. Bubbles filled above are small and near zero, so they are never skipped. A fillet's field
+      // isn't a true distance: its bricks are looked at whole.
+      if (!dirty[q] && (fa > near || fa < -near)) continue
       for (const [ua, va] of planes) square(bi + li, bj + lj, bk + lk, axes[ua], axes[va])
     }
   }

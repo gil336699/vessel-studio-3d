@@ -7,6 +7,7 @@ Vessel Studio 3D is a browser app that grows blood vessels, roots, coral and tre
 - Grow one system, or two or three together. Two can **join**: an inlet tree and an outlet tree grow toward each other and meet, so the network runs from inlet to outlet (mutual tree attraction, Kinstlinger et al. 2020). Two or three can **interweave**: they fill the same space and never touch.
 - Veins thicken toward their roots by Murray's law.
 - **Min rise** makes every vein climb at least a set angle, as a plant holds its branches at an angle to gravity, so the veins print with no supports. Measurements shows how a design prints: its flattest rise, its balance, its footprint and its height.
+- **Smooth centre lines, Smooth taper and Fillets** give a grown tree clean joints, like Rhino's MultiPipe: veins without zig-zag, an even taper, and collars where branches leave their trunks.
 - Use one of seven built-in models, or open your own STL.
 - Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, or 3MF with a coloured part for each system). Export the tubes' SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
 
@@ -39,8 +40,8 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 - **Left:** tabs.
   - **Model:** Inside or On the surface, the model and its size, the attractors and the roots.
   - **Grow:** presets, systems and growth.
-  - **Look:** widths, colours and how the model is drawn.
-  - **Export:** STL and 3MF to print, with Smooth or Solid tubes and an optional flat base; the OBJ SubD net; OBJ centre lines; pictures and projects.
+  - **Look:** widths, smoothing, colours and how the model is drawn.
+  - **Export:** STL and 3MF to print, with Smooth or Solid tubes, fillets and a flat base; the OBJ SubD net; OBJ centre lines; pictures and projects.
 - **Top:** the Roots tool, with a button for each system when there are two or three. Then switches for what's shown (Veins, Attractors, Model, Roots), Fit, and the Front, Side and Top views.
 - **Bottom:** the dock, with Grow or Pause, Step, Reset, the status, and Undo and Redo.
 - **Right:** measurements: the model's size and volume or area, vein points, forks, ends or joins, loops or dead ends, the closest gap between systems, roots, attractors left, total length, the widest vein, steps and speed. Once growth pauses, **To print** adds the flattest rise, the segments under 45°, the balance, and the tubes' footprint and height.
@@ -69,6 +70,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 
 - **Print with no supports:** set **Min rise** (Grow tab) to 45°, and put the roots at the bottom, since veins can only climb. Every step then climbs at least 45° from level, the angle most printers build without supports. **To print** in Measurements checks it once growth pauses: Under 45° reads 0. The MakerWorld contest's grown jewelry tree was made this way and sliced with no supports.
 - **To print** also gives the **balance**: how far the veins' centre of mass sits from the upright line through the middle of the roots, each tube weighing its length × its radius². Near 0, a tree stands steady on its trunk. **Footprint** and **height** are the tubes' own, as they print.
+- **Smooth centre lines** and **Smooth taper** (Look tab) and **Fillets** (Export tab, Solid tubes) make a grown tree print with clean joints: see Controls. The contest tree used all three, with Min rise at 45° and Flat base.
 - **Flat base** (Export tab) cuts the tubes flat at the middle of the lowest vein, so the veins lying lowest, such as a trunk's foot, sit flat on the bed instead of on a round edge. Solid tubes are cut on their grid. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed. It's off when surface veins print with the model, whose own base stands on the bed.
 - **Tubes: Smooth or Solid.** Smooth, the default, builds SubD tubes, like Rhino's MultiPipe: a clean net of quads round the veins, subdivided into a smooth surface. Each vein keeps its width along straight and tapered runs (within 1.5 %), forks blend smoothly, and files are lighter (the heart's veins: 737,728 triangles, made in 0.1 s). Where two tubes pass through each other, the smooth surface crosses itself there; your slicer joins them as it slices, and the heart's veins sliced with no warnings. Solid builds every tube together on a fine grid, as before 1.2: one watertight solid that never crosses itself, in a larger file (1,016,340 triangles, 3.1 s).
 - **STL** holds the tubes, in millimetres, closed.
@@ -152,7 +154,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 
 | Export | Contents | Units |
 | --- | --- | --- |
-| STL | Binary STL of the tubes, at their Murray widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed. Solid: each segment a round cone, all joined into one watertight solid. With Flat base, cut flat at the middle of the lowest vein. With the model (on the surface), the model's triangles too. | mm |
+| STL | Binary STL of the tubes, at their Murray widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed. Solid: each segment a round cone, all joined into one watertight solid, with rounded joints if Fillets is on. With Flat base, cut flat at the middle of the lowest vein. With the model (on the surface), the model's triangles too. | mm |
 | 3MF | The same tubes with their colours: one part, or one for each interwoven system. With the model, the model is a second part of the same object. | mm |
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
 | OBJ centre lines | Every vein point, and each segment as a line, in groups named for the system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
@@ -170,7 +172,7 @@ STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says
 | Kill distance | 0.1–30 mm. An attractor this close to a vein that can see it is reached. Larger leaves more space between veins. |
 | Attraction distance | 0–200 mm. How far a vein senses attractors; 0 means no limit. A limit makes veins grow out from the roots in waves. |
 | Loops | Veins that reach the same attractor from two sides join there, closing loops into a net. Each attractor pulls every vein point of its relative neighbourhood (Runions et al. 2005). Veins less than 8 segments apart along the tree don't join. When growth stops, a vein end within the kill distance of another vein of its own system joins it, if the join keeps the edge clearance (and, interwoven, the Gap). |
-| Leave out stubs | With Loops on, on by default: vein ends of one or two segments back to a fork, a join or a root are left out of the view and every export, once growth pauses. Longer free ends stay. |
+| Leave out stubs | Vein ends of one or two segments back to a fork, a join or a root are left out of the view and every export, once growth pauses. Longer free ends stay. With Loops on, on by default; with Loops off, its own switch, off by default, so open trees keep their twigs. |
 | Keep heading | 0–0.95. How much of its last direction a vein keeps. More makes long, smooth vessels. |
 | Wiggle | 0–1.5. A seeded wobble on each step. |
 | Pull, Pull toward | 0–1: a steady pull on every step, Up, Down, Out from the root, or In toward the model's middle. Up is +Z, as in CAD apps and slicers. |
@@ -180,10 +182,13 @@ STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says
 | Width rule | Murray's law, from the tip width at every end, or Even. |
 | Tip width, Widest | 0.05–10 mm and 0.05–30 mm: the finest veins, and a cap on the widest. |
 | Murray exponent | 1.5–4. 3 is blood vessels' value; lower thickens veins faster toward the roots. |
+| Smooth centre lines | Off by default. Once growth pauses, each point that runs on along its vein moves 0.45 of the way toward the middle of its two neighbours there, four times over. A vein runs on through a fork along its straightest branch within 46° whose width is at least half its own, or else its widest. Tips, roots, entry points and the ends of joins stay put. A point moves at most half the edge clearance (or half a segment, if more); on the surface, at most a quarter of the tip width. With Min rise, a move that would leave a grown segment flatter than it, or flatter than it was, isn't made. Not with interwoven systems. |
+| Smooth taper | Off by default. Once growth pauses, the width along each vein is its mean over 6 segments' length of the vein round it, so it narrows evenly instead of stepping down at each fork. A side branch, and any but the widest branch at a root, starts at its own width. Each vein keeps its widths at its two ends. Not with interwoven systems. |
 | Colours | System A, B and C (or Veins), Joins and Model, for the view, the picture and the 3MF. |
 | Model looks | Glass, see-through to watch veins grow inside, or Solid. |
 | Detail | Draft, Normal or Fine: 1.1, 1.6 or 2.4 grid points across the finest tip's radius. |
 | Flat base | Off by default. Cuts the STL and 3MF tubes flat at the middle of the lowest vein's centre line. Off, and saying why, when surface veins print with the model. |
+| Fillets | Solid tubes, off by default. Rounds the joints where veins meet with a smooth minimum 0.6 of the thinner tube's radius wide. Each limb (a chain of segments from fork to fork, with a trunk running on through its forks along its straightest branch within 32° and at least 0.6 of its width) is worked out on its own and then joined to the rest. |
 
 ## Keyboard shortcuts
 
@@ -230,7 +235,7 @@ With Loops on, when growth stops, each vein end (no child, no join) joins its ne
 
 **Smooth tubes (SubD pipes).** The veins are welded back into a graph and split into limbs. At every fork, the straightest pair of veins of a like width runs through as one tube; every other vein there grows out of that tube's side, through a smaller face inset into the face that looks most straight at it. A branch at least half its tube's width takes the whole face instead, so its crotch blends smoothly, as at a Y. A branch grows out where it actually leaves its tube: a shallow branch that runs along its tube a while is merged into it till then, as the solid skin merges it. Each tube is a run of square rings, a ring a radius or so apart, framed so they don't twist, and turned a little at a time so a face looks straight at each branch. A square ring's smooth surface is 0.657 times its radius, so the rings are made that much wider, and a long tube comes out within 1.5 % of its vein's width (MultiPipe only promises an approximate radius). Twigs too short to clear the tube they leave are left inside it. The net is then subdivided by Catmull–Clark, and each corner moved onto the limit surface. Fork-centred junctions, as MultiPipe makes, need several radii of trunk at each fork, but in grown networks a fork comes every two to four segments, about the sum of the two forks' tube radii: so the branches grow out of the trunk instead.
 
-**Solid tubes.** Each segment is a round cone: a ball at each end, at that end's width, joined by the cone that touches both. The tubes' exact distance is sampled on a grid in small bricks near the tubes only. Their surface is drawn with surface nets and smoothed. Pinched corners are opened and sealed bubbles filled first. Then it is checked: every edge must be shared by exactly two triangles, once each way, so the solid is watertight. The grid is as fine as the tip width and Detail ask, up to 24 million grid points. Past that it gets coarser, and the status says the finest tips came out rounder.
+**Solid tubes.** Each segment is a round cone: a ball at each end, at that end's width, joined by the cone that touches both. The tubes' exact distance is sampled on a grid in small bricks near the tubes only. With Fillets, each limb's distance is worked out on its own, hard, and joined to the rest with a polynomial smooth minimum (Inigo Quilez's smin), so a branch meets its trunk in a collar; the grid's bricks reach that much farther, and the budget is 16 million grid points, as each one also keeps its nearest tube's radius. A fillet's field isn't a true distance, and its width changes from tube to tube, so the cells near one are all looked at, not skipped as far from the surface. Their surface is drawn with surface nets and smoothed. Pinched corners are opened and sealed bubbles filled first. Then it is checked: every edge must be shared by exactly two triangles, once each way, so the solid is watertight. The grid is as fine as the tip width and Detail ask, up to 24 million grid points. Past that it gets coarser, and the status says the finest tips came out rounder.
 
 These rules make it fast and repeatable:
 
@@ -301,6 +306,44 @@ The presets grown headless on 2026-11-30, with Min rise off and at 45°, read by
 - With Solid tubes, 90 % of the width of a vein 0.8 mm wide lies flat on the bed at Normal and Fine detail. At Draft, veins that thin touch the bed but keep a rounded edge: the grid is only 1.1 points across their radius.
 - To print measures round tubes, as Solid tubes print. Smooth tubes' round ends are a little shorter: without Flat base, Tree's Smooth STL is 138.7 mm tall, not 141.1 mm. With Flat base the two agree within 0.1 mm.
 - With Min rise off, all 14 designs (the presets, with Loops on and off) grow bit for bit as in 1.3.0, as fast.
+
+### Fillets, smoothing and stubs (1.4.0)
+
+Fillets on every preset, Solid tubes at Normal detail, measured headless on 2026-11-30. Before 1.4.0's cell rule, the same fillets left open edges where thick trunks meet thin twigs: 262 on Tree (in 4 pieces), 192 on Organ vessels, 68 on Coral.
+
+| Design | Open edges | Pieces, as without fillets | More material | Grid |
+| --- | --- | --- | --- | --- |
+| Organ vessels | 0 | 1 | 6.4 % | 0.284 mm |
+| Tree | 0 | 1 | 6.2 % | 0.425 mm |
+| Tree, Min rise 45° | 0 | 1 | 6.9 % | 0.425 mm |
+| Coral, and Coral with Loops | 0, 0 | 1, 1 | 2.7 %, 5.7 % | 0.333 mm |
+| Surface vessels | 0 | 1 | 2.5 % | 0.261 mm |
+| Lattice | 0 | 1 | 6.0 % | 0.375 mm |
+| Roots round a pot | 0 | 6, one for each root | 2.3 % | 0.323 mm |
+| Inlet to outlet | 0 | 1 | 4.4 % | 0.250 mm |
+| Two interwoven | 0 and 0 | 1 and 1 | 4.7 % | 0.228 mm |
+
+- Fillets take the grid's budget down to 16 million points, so big networks at Normal can be a little coarser than without: on Organ vessels 0.284 mm, not 0.25 mm, and the status says the finest tips came out rounder.
+
+Smooth centre lines and Smooth taper together, on the presets. Zig-zag is the mean turn from one grown segment to the next; width change is the most a width changes along one segment.
+
+| Design | Zig-zag | Most a point moved | Width change along a segment | Under 45° | Smooth tubes |
+| --- | --- | --- | --- | --- | --- |
+| Organ vessels | 16.6° → 8.1° | 0.57 mm, half the clearance | 4.76 → 0.53 mm | 5,101 → 5,086 | closed, 1 piece |
+| Tree | 10.0° → 4.8° | 0.68 mm | 10.89 → 0.90 mm | 1,939 → 1,961 | closed, 1 piece |
+| Tree, Min rise 45° | 6.1° → 2.7° | 0.68 mm | 10.89 → 0.86 mm | 0 → 0 | closed, 1 piece |
+| Coral | 26.8° → 7.3° | 0.50 mm | 4.20 → 0.58 mm | 7,194 → 6,762 | closed, 1 piece |
+| Surface vessels | 6.5° → 4.1° | 0.19 mm, a quarter of the tip width | 4.02 → 0.53 mm | 5,067 → 5,068 | closed, 1 piece |
+| Lattice | 13.8° → 9.3° | 0.30 mm | 6.30 → 1.13 mm | 6,838 → 6,849 | closed, 1 piece |
+| Roots round a pot | 6.6° → 3.5° | 0.24 mm | 4.90 → 0.65 mm | 5,570 → 5,570 | closed, 6 pieces |
+| Inlet to outlet | 12.6° → 9.1° | 0.50 mm | 2.85 → 0.41 mm | 2,056 → 2,052 | closed, 2 pieces |
+
+- Without Min rise, smoothing may make a few segments flatter, as on Tree (1,939 → 1,961 under 45°). With it, none: the contest's own smoothing, without that check, made 366 of Tree's 4,515 segments flatter than 45°, the flattest 36.3°.
+- Inlet to outlet's two Smooth pieces: with Smooth taper, a branch that finds no face free on its tube starts inside it (8 such branches, not 5), and one of them has no other join. Your slicer joins it; Solid tubes are one piece.
+- Two interwoven isn't smoothed: smoothing could undo the Gap.
+- All together in the app, as a Tree mode would use them: Tree at Min rise 45°, both smoothing switches, then Solid tubes with Fillets and Flat base: 642,056 triangles, watertight, one piece, a 141.5 mm² flat foot, made in 6.6 s; Smooth tubes with Flat base: 459,968 triangles, closed, one piece, 98.1 mm². To print still read 45° and 0 of 4,515 under 45°.
+
+Leave out stubs with Loops off leaves out twigs of one or two segments: on Organ vessels 1,192 vein ends become 432, on Tree 719 become 299, on Coral 1,736 become 884, on Surface vessels 575 become 156, on Roots round a pot 637 become 168, and on Two interwoven 2,077 become 800.
 
 ### Gil's models
 
@@ -429,9 +472,9 @@ npm run build     # type-check and build to dist/
 
 | Folder | What's in it |
 | --- | --- |
-| `src/veins/` | The engine, plain TypeScript: `engine.ts` (growth, Join and Interweave), `inside.ts` (the inside of a model: distance grid, sight lines, attractors, roots), `surface.ts` (the skin: steps along it, folds over edges, rims, attractors, roots), `network.ts` (widths, trimming, gaps between systems, counts), `kdtree.ts`, `grid.ts`, `domain.ts`, `random.ts`, with tests, including `review.test.ts` for problems found in review and QA |
+| `src/veins/` | The engine, plain TypeScript: `engine.ts` (growth, Join, Interweave and Min rise), `inside.ts` (the inside of a model: distance grid, sight lines, attractors, roots), `surface.ts` (the skin: steps along it, folds over edges, rims, attractors, roots), `network.ts` (widths, trimming, gaps between systems, counts), `kdtree.ts`, `grid.ts`, `domain.ts`, `random.ts`, with tests, including `review.test.ts` for problems found in review and QA |
 | `src/worker/` | The growth worker and its frame protocol (`runner.ts`), and the export worker that builds the tubes, with a test |
-| `src/lib/` | Settings and presets, the design, project files, the built-in models, STL in and out, the tubes (`tubes.ts`, `voxel.ts`), the STL, 3MF and OBJ exports, a small zip writer, and undo |
+| `src/lib/` | Settings and presets, the design, project files, the built-in models, STL in and out, the view (`view.ts`) and its smoothing (`shape.ts`), the To print readout (`print.ts`), the tubes to print (`skin.ts`, with `tubes.ts` and `voxel.ts` for Solid tubes and fillets, `subd.ts` for Smooth), the STL, 3MF and OBJ exports, a small zip writer, and undo |
 | `src/components/` | The 3D view (React Three Fiber, with the tubes drawn as copies of one shape), the panels, bars, tooltips, dialogs and tabs |
 | `src/useVeins.ts` | The page's model: the design, the worker, undo and saving state |
 | `docs/` | The pictures in this README |
@@ -441,6 +484,8 @@ npm run build     # type-check and build to dist/
 ## Sources and credits
 
 - The method is from Runions, Lane and Prusinkiewicz (2007), *Modeling trees with a space colonization algorithm*, and, for loops, Runions, Fuhrer, Lane, Federl, Rolland-Lagan and Prusinkiewicz (2005), *Modeling and visualization of leaf venation patterns*.
+- Min rise borrows the gravitropic set-point angle of Digby and Firn (1995), *The gravitropic set-point angle (GSA): the identification of an important developmentally controlled variable governing plant architecture*, Plant, Cell & Environment 18, 1434–1440.
+- Fillets use Inigo Quilez's polynomial smooth minimum, and the Solid tubes' round cones his exact distance.
 - Join follows Kinstlinger et al. (2020), *Generation of model tissues with dendritic vascular networks via sacrificial laser-sintered carbohydrate templates*, Nature Biomedical Engineering 4, 916–932, and Nervous System's interpenetrating networks.
 - Interweave's gap follows Hohl, Ebrahem, Jessen, ten Eikelder and Schillinger (2025), *A multi-compartment homogenized perfusion model for deforming hierarchical vasculature*, Biomechanics and Modeling in Mechanobiology 25, 10. Guy et al. (2020), IEEE Transactions on Biomedical Engineering 67, 1650, move colliding vessels apart instead.
 - The engine's core, its loops and its nearest-point cache come from Gil's [Vessel Studio](https://github.com/gil336699/vessel-studio) (MIT). The voxel tools, surface nets and STL reading come from Gil's [Growth Studio](https://github.com/gil336699/growth-studio) (MIT). Both were copied in, not imported.

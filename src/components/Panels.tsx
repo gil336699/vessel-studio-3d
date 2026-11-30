@@ -148,6 +148,14 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
       <RangeField label="Widest" value={s.maxWidth} min={LIMITS.maxWidth[0]} max={Math.min(LIMITS.maxWidth[1], 30)} step={0.05} digits={2} suffix="mm" unavailable={s.widthRule === 'even' && 'Even widths use the tip width everywhere.'} tip="The widest a vein can be, near the roots." onChange={maxWidth => change({ maxWidth }, 'maxWidth')} />
       <RangeField label="Murray exponent" value={s.exponent} min={LIMITS.exponent[0]} max={LIMITS.exponent[1]} step={0.05} digits={2} unavailable={s.widthRule === 'even' && 'Even widths don’t use it.'} tip="Lower thickens veins faster toward the roots; 3 is blood vessels’ value." onChange={exponent => change({ exponent }, 'exponent')} />
     </Section>
+    <Section title="Smoothing" tip="Smoother veins for the view and every export, once growth pauses.">
+      <SwitchField label="Smooth centre lines" checked={s.smoothLines && !interweaving(s)} unavailable={interweaving(s) && 'Interwoven systems keep the Gap by narrowing where they pass close; smoothing could undo it.'}
+        tip="Smooth the small zig-zag along each vein, as it runs on through its forks. Tips, roots and joins stay put, a point moves at most half the edge clearance, and with Min rise no vein grows flatter than it. The view smooths once growth pauses, and the exports hold what it shows."
+        onChange={smoothLines => change({ smoothLines })} />
+      <SwitchField label="Smooth taper" checked={s.taper && !interweaving(s)} unavailable={interweaving(s) && 'Interwoven systems keep the Gap by narrowing where they pass close; a smooth taper could undo it.'}
+        tip="Veins narrow evenly along their length instead of stepping down at each fork, and a side branch starts at its own width, so a fork is a clean Y. The view tapers once growth pauses, and the exports hold what it shows."
+        onChange={taper => change({ taper })} />
+    </Section>
     <Section title="Colours" tip="Colours for the view, the picture and the 3MF file.">
       {colours.slice(0, s.systems).map(([key, label]) => <ColorField key={key} label={s.systems > 1 ? label : 'Veins'} value={s[key] as string} tip={`The colour of ${s.systems > 1 ? label : 'the veins'}.`} onChange={v => change({ [key]: v } as Partial<Settings>, key)} />)}
       {joining(s) && <ColorField label="Joins" value={s.linkColor} tip="The colour of the joins where the two trees met." onChange={linkColor => change({ linkColor }, 'linkColor')} />}
@@ -162,10 +170,10 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillets, setFillets, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
   s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
   detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
-  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false
+  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillets: boolean; setFillets: (on: boolean) => void
   transparent: boolean; setTransparent: (on: boolean) => void
   exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
 }) {
@@ -189,6 +197,9 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
         { value: 'normal', label: 'Normal', tip: 'Smooth tubes for most prints.' },
         { value: 'fine', label: 'Fine', tip: 'The smoothest tubes, and the largest file.' },
       ]} />
+      <SwitchField label="Fillets" checked={fillets && tubes === 'voxel'} unavailable={tubes === 'subd' && 'Smooth tubes blend their forks already. Fillets are for Solid tubes.'}
+        tip="Round the joints where veins meet, as a branch swells into a collar where it leaves its trunk, instead of meeting it at a crease. Each fillet is 0.6 of the thinner vein’s radius. A trunk runs on through its forks, so only its branches get a collar."
+        onChange={setFillets} />
       <SwitchField label="Flat base" checked={flat} unavailable={flatOff}
         tip={tubes === 'subd' ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
         onChange={setFlat} />
