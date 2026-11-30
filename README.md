@@ -8,7 +8,7 @@ Vessel Studio 3D is a browser app that grows blood vessels, roots, coral and tre
 - Veins thicken toward their roots by Murray's law.
 - **Min rise** makes every vein climb at least a set angle, as a plant holds its branches at an angle to gravity, so the veins print with no supports. Measurements shows how a design prints: its flattest rise, its balance, its footprint and its height.
 - **Smooth centre lines, Smooth taper and Fillets** give a grown tree clean joints, like Rhino's MultiPipe: veins without zig-zag, an even taper, and collars where branches leave their trunks.
-- Use one of seven built-in models, or open your own STL.
+- Use one of seven built-in models, or open your own STL, or shape a tree in **Tree mode**: a Fir, Goblet or Round crown from a few measurements, with roots across the bed, set up to print with no supports.
 - Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, or 3MF with a coloured part for each system). Export the tubes' SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
 
 It is the 3D companion of [Vessel Studio](https://github.com/gil336699/vessel-studio), which grows veins inside 2D shapes.
@@ -59,7 +59,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 
 ## Workflow
 
-1. **Choose where veins grow** on the Model tab: Inside or On the surface. Pick a built-in model, or open your own STL.
+1. **Choose where veins grow** on the Model tab: Inside, On the surface or Tree. Pick a built-in model, or open your own STL; in Tree mode, shape the crown and the roots instead.
 2. **Pick a preset** on the Grow tab. Each sets the growth and a look, with its lengths fitted to the model's size from a 100 mm reference. A preset brings its own model, unless you've opened an STL of your own: then it keeps yours. On your STL, the roots go where it suits best: the deepest point inside, the point farthest from an open rim, or the top of a closed model. Lattice and Roots round a pot put six roots along the rim, or round the top of a closed model.
 3. **Place roots** if you like: press O for the Roots tool and click the model. Inside, a root enters where you click, as an artery enters an organ. Choose **In the middle** (or Shift-click) to start it deep inside instead. With two or three systems, pick A, B or C first.
 4. **Grow:** press Space, or Grow. Growth settings change live while veins grow. Settings that place the attractors again start the veins over: the attractor settings, Where veins grow, the systems, and a new model or size.
@@ -81,6 +81,20 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 - **Tip width:** about 0.8 mm for a filament printer with a 0.4 mm nozzle, about 0.3 mm for resin.
 - **Edge clearance** keeps vein centre lines that far from the wall. To keep whole tubes inside the skin, make it more than half the widest vein near the wall.
 - **Interwoven systems** keep at least the Gap between their tube surfaces with Solid tubes: tubes narrow where they pass closer. Smooth tubes can come a little nearer at a few spots, where the smooth surface rounds a bend: with a 0.6 mm Gap, the closest was 0.50 mm. Use Solid when the systems must never come nearer than the Gap.
+
+### Tree mode
+
+Choose **Tree** under Where veins grow, then press Grow. The tree grows up its trunk into a crown made from its measurements, climbing at 45° or more, and roots grow across the bed and climb to the trunk's side.
+
+| Control | What it sets | Default |
+| --- | --- | --- |
+| Shape | Fir (a cone over a rising underside), Goblet (a cone opening up, rounded over the top) or Round | Fir |
+| Height, Width | The crown's top above the bed, and its widest | 160 mm, 104 mm |
+| Crown base | How far the underside rises from the trunk to its widest. Rising at least as far as it reaches out lets every branch grow at 45° | 45 mm |
+| Trunk height, Trunk width | Bare trunk below the crown, and the room it grows up through | 8 mm, 14 mm |
+| Roots, Spread, Count | Roots across the bed from the trunk's foot, how far they reach, and their attractors | on, 84 mm, 800 |
+
+Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment 3 mm, Keep heading 0.55, Pull 0.15 up, Wiggle 0.02, Min rise 45°, tips 3 mm, widest 12 mm, Murray's exponent 2, scaled to the crown's height), smooth centre lines and taper, and, on the Export tab, Solid tubes with Fillets and Flat base. These are the values of the contest's jewelry tree. Each root climbs to the trunk at 48–66°, each at its own height, and the trunk's foot widens by half into a collar. **Fit to height** (Export tab) scales the print to your printer's height.
 
 ### Editing the tubes in another app
 
@@ -159,7 +173,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
 | OBJ centre lines | Every vein point, and each segment as a line, in groups named for the system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
 | PNG | The view as shown, at 1×, 2× or 4× the screen's size, with or without the background. | px |
-| Project | The settings, the model (a built-in one by name, your STL in full), the roots, the attractors and every vein point at full precision, with the random generator's state, as `.vessel3d.json` (schema `vessel-studio-3d`, version 2, with Min rise). Version 1 files open with Min rise off. Growth carries on exactly where it stopped. | mm |
+| Project | The settings, the model (a built-in one by name, your STL in full), the roots, the attractors and every vein point at full precision, with the random generator's state, as `.vessel3d.json` (schema `vessel-studio-3d`, version 3, with Min rise and Tree mode; a Tree mode crown is made again from its measurements). Older files open as they grew. Growth carries on exactly where it stopped. | mm |
 
 STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says so when they're hidden.
 
@@ -188,6 +202,7 @@ STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says
 | Model looks | Glass, see-through to watch veins grow inside, or Solid. |
 | Detail | Draft, Normal or Fine: 1.1, 1.6 or 2.4 grid points across the finest tip's radius. |
 | Flat base | Off by default. Cuts the STL and 3MF tubes flat at the middle of the lowest vein's centre line. Off, and saying why, when surface veins print with the model. |
+| Fit to height | Off by default. Scales the STL and 3MF about their footprint's middle and the bed, so the print stands as tall as the Print height (5–1,000 mm). |
 | Fillets | Solid tubes, off by default. Rounds the joints where veins meet with a smooth minimum 0.6 of the thinner tube's radius wide. Each limb (a chain of segments from fork to fork, with a trunk running on through its forks along its straightest branch within 32° and at least 0.6 of its width) is worked out on its own and then joined to the rest. |
 
 ## Keyboard shortcuts
@@ -348,6 +363,20 @@ Smooth centre lines and Smooth taper together, on the presets. Zig-zag is the me
 - All together in the app, as a Tree mode would use them: Tree at Min rise 45°, both smoothing switches, then Solid tubes with Fillets and Flat base: 642,056 triangles, watertight, one piece, a 141.5 mm² flat foot, made in 6.6 s; Smooth tubes with Flat base: 459,968 triangles, closed, one piece, 98.1 mm². To print still read 45° and 0 of 4,515 under 45°.
 
 Leave out stubs with Loops off leaves out twigs of one or two segments: on Organ vessels 1,192 vein ends become 432, on Tree 719 become 299, on Coral 1,736 become 884, on Surface vessels 575 become 156, on Roots round a pot 637 become 168, and on Two interwoven 2,077 become 800.
+
+### Tree mode (1.5.0)
+
+The default tree of each shape, grown headless on 2026-11-30, with its roots: Smooth tubes at Normal detail, Solid tubes with Fillets and Flat base.
+
+| Shape | Vein points | Attractors left | Under 45° | Balance | Height | Solid | Smooth |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Fir | 277 | 35 of 220 | 0 of 261 | 0.5 mm | 136.2 mm | watertight, 1 piece | closed, 3 pieces |
+| Goblet | 413 | 25 of 220 | 0 | 0.1 mm | 148.5 mm | watertight, 1 piece | closed, 3 pieces |
+| Round | 450 | 34 of 220 | 0 | 1.0 mm | 148.4 mm | watertight, 1 piece | closed, 1 piece |
+
+- Roots: 636 points grown in under 0.1 s, the same every time.
+- In the app, the Fir exported with Fit to height at 179.5 mm: 143,528 triangles, watertight, one piece, 179.5 mm tall, on 2,744 mm² of flat roots.
+- The attractors left are above the 45° cone from the trunk, where no vein can climb: the crown's tip.
 
 ### Gil's models
 

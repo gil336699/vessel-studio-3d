@@ -2,33 +2,35 @@
 // colours) and Export (files to print and for other apps).
 import { count, mm } from '../lib/format'
 import { MODELS, type ModelId } from '../lib/models'
-import { interweaving, joining, LIMITS, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from '../lib/settings'
+import { inTreeMode, interweaving, joining, LIMITS, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from '../lib/settings'
 import type { DomainInfo } from '../worker/runner'
 import { Button, ColorField, NumberField, RangeField, Section, Segmented, SwitchField } from './Controls'
 import { Icon } from './Icon'
 
 type Change = (patch: Partial<Settings>, key?: string | null) => void
 
-export function ModelPanel({ s, change, modelName, triangles, open, info, size, onSize, onModel, onOpenStl, onDefaultRoots, onRimRoots, onClearRoots, roots, busy, rootPlace, setRootPlace }: {
+export function ModelPanel({ s, change, modelName, triangles, open, info, size, onSize, onModel, onOpenStl, onDefaultRoots, onRimRoots, onClearRoots, roots, busy, rootPlace, setRootPlace, onMode, onTree }: {
   s: Settings; change: Change; modelName: string; triangles: number; open: boolean; info: DomainInfo | null; size: number
+  onMode: (mode: 'inside' | 'surface' | 'tree') => void; onTree: (patch: Partial<Settings>) => void
   onSize: (mm: number) => void; onModel: (id: ModelId) => void; onOpenStl: () => void
   onDefaultRoots: () => void; onRimRoots: () => void; onClearRoots: () => void; roots: number; busy: string | false
   rootPlace: 'skin' | 'middle'; setRootPlace: (place: 'skin' | 'middle') => void
 }) {
-  const inside = s.mode === 'inside'
+  const inside = s.mode === 'inside', tree = inTreeMode(s)
   return <>
-    <Section title="Where veins grow" tip="Through the inside of the model, or across its surface.">
-      <Segmented label="Where veins grow" hideLabel value={s.mode} onChange={mode => change({ mode, modelLook: mode === 'inside' ? 'glass' : 'solid' })} options={[
+    <Section title="Where veins grow" tip="Through the inside of the model, across its surface, or as a tree you shape here.">
+      <Segmented label="Where veins grow" hideLabel value={tree ? 'tree' : s.mode} onChange={onMode} options={[
         { value: 'inside', label: 'Inside', tip: 'Veins grow through the inside of a closed model and fill its volume, like vessels in an organ.' },
         { value: 'surface', label: 'On the surface', tip: 'Veins grow across the model’s skin and stay on it, like vessels over a heart or roots round a pot.' },
+        { value: 'tree', label: 'Tree', tip: 'Grow a tree you shape here: a crown on a trunk, with roots across the bed, set up to print with no supports.' },
       ]} />
-      {inside && open && <p className="hint">This model is open, so its {info?.openings && info.openings > 1 ? `${info.openings} openings are` : 'opening is'} closed with a flat cap to find its inside.</p>}
+      {inside && open && !tree && <p className="hint">This model is open, so its {info?.openings && info.openings > 1 ? `${info.openings} openings are` : 'opening is'} closed with a flat cap to find its inside.</p>}
     </Section>
-    <Section title="Model" tip="The shape veins grow in or on: a built-in one, or your own STL.">
+    {tree ? <TreeSections s={s} onTree={onTree} /> : <Section title="Model" tip="The shape veins grow in or on: a built-in one, or your own STL.">
       <label className="field" data-tip="A built-in model to grow in or on.">
         <span className="field-label">Shape</span>
         <select value={s.model} onChange={e => { const id = e.currentTarget.value; if (id !== 'imported') onModel(id as ModelId) }} aria-label="Shape">
-          {MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+          {MODELS.filter(m => m.id !== 'crown').map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
           {s.model === 'imported' && <option value="imported">{modelName}</option>}
         </select>
       </label>
@@ -36,7 +38,7 @@ export function ModelPanel({ s, change, modelName, triangles, open, info, size, 
       <p className="hint">{modelName}: {count(triangles)} triangles, {open ? 'open (a sheet with rims)' : 'closed'}.</p>
       <NumberField label="Longest side" value={Math.round(size * 10) / 10} min={10} max={2000} step={1} digits={1} suffix="mm"
         tip="The model’s size: its longest side, in millimetres. Veins start again for a new size." onChange={onSize} />
-    </Section>
+    </Section>}
     <Section title="Attractors" tip="Points scattered in or on the model; veins grow toward them until every one is reached.">
       <RangeField label="Count" value={s.count} min={LIMITS.count[0]} max={LIMITS.count[1]} step={1} digits={0} log onRelease
         tip={interweaving(s) ? 'How many attractors each system gets. More means finer, denser veins.' : 'How many attractors to scatter. More means finer, denser veins.'} onChange={v => change({ count: Math.round(v) })} />
@@ -71,6 +73,34 @@ export function ModelPanel({ s, change, modelName, triangles, open, info, size, 
         <Button unavailable={busy || (inside && 'Roots along the rim are for growing On the surface.')} tip={open ? 'Six roots spread along the model’s open rim, as for roots round a pot.' : 'Six roots round the model’s top lip, as for roots round a pot.'} onClick={onRimRoots}>{open ? 'Along the rim' : 'Round the top'}</Button>
       </div>
       <Button className="wide" unavailable={busy || (!roots && 'There are no roots to clear.')} tip="Remove every root, to place your own." onClick={onClearRoots}>Clear roots</Button>
+    </Section>
+  </>
+}
+
+// Tree mode's own controls: the crown's shape and size, which grow the tree again, and the roots across the bed, which
+// are worked out again once growth pauses.
+function TreeSections({ s, onTree }: { s: Settings; onTree: (patch: Partial<Settings>) => void }) {
+  const mmField = (key: 'crownHeight' | 'crownWidth' | 'crownBase' | 'trunkHeight' | 'trunkWidth', label: string, tip: string) =>
+    <RangeField label={label} value={s[key]} min={LIMITS[key][0]} max={LIMITS[key][1]} step={1} digits={0} suffix="mm" onRelease tip={tip} onChange={v => onTree({ [key]: Math.round(v) })} />
+  return <>
+    <Section title="Crown" tip="The space the tree grows into. A new shape or size grows the tree again.">
+      <Segmented label="Shape" value={s.treeShape} onChange={treeShape => onTree({ treeShape })} options={[
+        { value: 'fir', label: 'Fir', tip: 'A straight cone over a gently rising underside, like a fir or a spruce.' },
+        { value: 'goblet', label: 'Goblet', tip: 'A cone opening up from the trunk, rounded over the top, like an elm or a vase-shaped tree.' },
+        { value: 'round', label: 'Round', tip: 'A rounded crown, like an oak or a lime.' },
+      ]} />
+      {mmField('crownHeight', 'Height', 'How tall the crown’s top stands above the bed.')}
+      {mmField('crownWidth', 'Width', 'The crown at its widest.')}
+      {mmField('crownBase', 'Crown base', 'How far the crown’s underside rises from the trunk to its widest. Rising at least as far as it reaches out lets every branch grow with Min rise at 45°.')}
+      {mmField('trunkHeight', 'Trunk height', 'Bare trunk below the crown.')}
+      {mmField('trunkWidth', 'Trunk width', 'The room the trunk grows up through. Its width comes from Murray’s law (Look tab).')}
+    </Section>
+    <Section title="Roots on the bed" tip="Roots grown across the bed from the trunk's foot, each climbing to the trunk's side at its own height, with a flared collar at the foot.">
+      <SwitchField label="Roots" checked={s.roots} tip="Grow roots across the bed and join them to the trunk. They lie on the bed, so they print with no supports, and they widen the tree's footing." onChange={roots => onTree({ roots })} />
+      <RangeField label="Spread" value={s.rootSpread} min={LIMITS.rootSpread[0]} max={LIMITS.rootSpread[1]} step={1} digits={0} suffix="mm" onRelease unavailable={!s.roots && 'Switch Roots on first.'}
+        tip="How far across the bed the roots reach, edge to edge." onChange={v => onTree({ rootSpread: Math.round(v) })} />
+      <RangeField label="Count" value={s.rootCount} min={LIMITS.rootCount[0]} max={LIMITS.rootCount[1]} step={1} digits={0} log onRelease unavailable={!s.roots && 'Switch Roots on first.'}
+        tip="Attractors across the bed for the roots: more makes finer, denser roots." onChange={v => onTree({ rootCount: Math.round(v) })} />
     </Section>
   </>
 }
@@ -170,10 +200,11 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillets, setFillets, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillets, setFillets, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
   s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
   detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
   flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillets: boolean; setFillets: (on: boolean) => void
+  fit: boolean; setFit: (on: boolean) => void; fitTo: number; setFitTo: (mm: number) => void
   transparent: boolean; setTransparent: (on: boolean) => void
   exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
 }) {
@@ -203,6 +234,8 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
       <SwitchField label="Flat base" checked={flat} unavailable={flatOff}
         tip={tubes === 'subd' ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
         onChange={setFlat} />
+      <SwitchField label="Fit to height" checked={fit} tip="Scale the STL and 3MF so the whole print stands this tall, as for your printer's build height: 180 mm for a Bambu A1 mini, 250 for an A1. The design itself keeps its size." onChange={setFit} />
+      {fit && <NumberField label="Print height" value={fitTo} min={5} max={1000} step={1} digits={1} suffix="mm" tip="How tall the print stands, from the bed to its top." onChange={v => setFitTo(Math.min(1000, Math.max(5, v)))} />}
       <p className="hint">{estimate}</p>
       <div className="button-row">
         <Button unavailable={busy || nothing} tip={tubes === 'subd' ? 'An STL of the closed tubes, in millimetres, for any slicer.' : 'A watertight STL of the tubes, in millimetres, for any slicer.'} onClick={onStl}><Icon name="export" />STL</Button>

@@ -5,12 +5,13 @@
 import { builtInModel, modelDoc, type Design, type Growth } from './design'
 import type { MeshData } from './mesh'
 import { MODELS, type ModelId } from './models'
-import { sanitizeSettings } from './settings'
+import { sanitizeSettings, treeSpec } from './settings'
 import type { RootRequest } from '../worker/runner'
 
 export const SCHEMA = 'vessel-studio-3d'
 // 2 (1.4.0): settings gained Min rise. Version 1 files open with it off, as they grew.
-export const VERSION = 2
+// 3 (1.5.0): Tree mode, its crown made again from the settings' measurements.
+export const VERSION = 3
 export const EXTENSION = '.vessel3d.json'
 
 export class ProjectError extends Error {}
@@ -88,7 +89,7 @@ export function parseProject(text: string): Design {
   let model
   if (m && typeof m.builtIn === 'string') {
     if (!MODELS.some(x => x.id === m.builtIn)) throw new ProjectError('This project uses a built-in model this version doesn’t have.')
-    model = builtInModel(m.builtIn as ModelId)
+    model = builtInModel(m.builtIn as ModelId, m.builtIn === 'crown' ? treeSpec(settings) : undefined)
   } else if (m && typeof m.name === 'string') {
     const mesh: MeshData = { positions: unpack(m.positions, 'f32', 'model') as Float32Array<ArrayBuffer>, indices: unpack(m.indices, 'u32', 'model') as Uint32Array<ArrayBuffer> }
     if (mesh.positions.length % 3 || mesh.indices.length % 3 || mesh.indices.some(i => i * 3 >= mesh.positions.length)) throw new ProjectError('This project file is damaged: its model doesn’t hold together.')

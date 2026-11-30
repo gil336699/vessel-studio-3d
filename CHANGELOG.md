@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 2026-11-30
+
+Tree mode: grow a tree you shape with a few sliders, ready to print with no supports, as the contest's jewelry tree was.
+
+- **Tree,** a third choice under Where veins grow, next to Inside and On the surface. The crown is made from its measurements, with no model file: Fir, Goblet or Round, its height, width, crown base and trunk. A new shape or size grows the tree again. Choosing Tree sets the contest tree's growth, scaled to the crown's height: 220 attractors, Min rise 45°, Murray's exponent 2, smooth centre lines and taper, twigs left out. On the Export tab it picks Solid tubes with Fillets and Flat base.
+- **Roots on the bed,** on by default in Tree mode: roots grown across the bed from the trunk's foot (Spread, 84 mm; Count, 800 attractors), each climbing to the trunk's side at its own height, 48–66° from the bed, with a collar that widens the trunk's foot by half. They lie flat, so they print with no supports and give the tree a broad footing: the default tree stands on 2,744 mm² of roots, 0.5 mm off balance.
+- **Fit to height,** a new switch on the Export tab, off by default: it scales the STL and 3MF so the whole print stands as tall as you ask, about its footprint and the bed (179.5 mm for a Bambu A1 mini's build height). The design keeps its own size. The contest did this with a script, and Bambu Studio's own scaling moved the print off the bed.
+- The default tree, exported in the app with Fit to height at 179.5 mm: 143,528 triangles, watertight, one piece, made in 2 s. Every grown segment of the crown climbs 45° or more, on all three shapes.
+- With Smooth tubes, a Tree mode print is closed but in up to 3 pieces, where several roots climb to the same point of the trunk; your slicer joins them. Solid tubes, Tree mode's choice, make one piece.
+- Project files are version 3, with Tree mode's settings; the crown is made again from them. Older files open as before.
+
 ## 1.4.0 2026-11-30
 
 What the MakerWorld Biomimicry contest's grown jewelry tree needed scripts and Blender for, now in the app: veins that print with no supports, a readout of how a design prints, a flat base, filleted joints, smooth centre lines and a smooth taper.

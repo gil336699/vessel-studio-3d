@@ -12,12 +12,13 @@ import { centreLines, stlFile, subdNetObj, threeMf } from './lib/exports'
 import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
 import { floorOf } from './lib/print'
-import { FILLET } from './lib/skin'
+import { FILLET, fitHeight } from './lib/skin'
+import { rootsFor, withRoots } from './lib/tree'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
 import { jobRunner } from './lib/jobs'
-import { applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
+import { inTreeMode, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { countSamples } from './lib/tubes'
 import { LINK, veinView } from './lib/view'
@@ -94,6 +95,9 @@ export function App() {
   const [flat, setFlat] = useState(false)
   // Solid tubes: round the joints where limbs meet.
   const [fillets, setFillets] = useState(false)
+  // Scale the print to stand this tall, as for a printer's build height.
+  const [fit, setFit] = useState(false)
+  const [fitTo, setFitTo] = useState(180)
   const [transparent, setTransparent] = useState(false)
   const [exporting, setExporting] = useState<string | false>(false)
   const handle = useRef<ViewHandle | null>(null)
@@ -107,8 +111,18 @@ export function App() {
   const modelName = design.model.source.kind === 'file' ? design.model.source.name : modelLabel(design.model.source.id)
   const attractorCount = model.attractors ? model.attractors.p.length / 3 : 0
 
+  // Tree mode's roots, grown across the bed once growth pauses, and kept while their settings stay the same.
+  const tree = inTreeMode(s)
+
+  // What the exports hold: the veins as the view draws them once settled, with Tree mode's roots joined on.
+  const printView = useCallback((now: typeof net, opts: { separate?: boolean; settled?: boolean } = {}) => {
+    const v = veinView(now, s, opts)
+    const roots = opts.settled === false || !now.points || !inTreeMode(s) || !s.roots ? null
+      : rootsFor({ spread: s.rootSpread, count: s.rootCount, seed: s.seed, tip: (1.6 * s.rootSpread) / 84, exponent: 2.5, widest: s.trunkWidth })
+    return roots ? withRoots(v, now, roots, s.crownHeight / 160) : v
+  }, [s])
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
-  const view = useMemo(() => veinView(net, s, { separate: !running, settled: !running }), [net, s, running])
+  const view = useMemo(() => printView(net, { separate: !running, settled: !running }), [net, running, printView])
   // Printed with the model, the veins sit on it and the model's own base stands on the bed.
   const withModel = s.mode === 'surface' && joined && !open
   const flatOff: string | false = withModel ? 'Printed with the model, the model’s own base stands on the bed, and the veins sit above it.' : false
@@ -134,6 +148,28 @@ export function App() {
   }, [model])
 
   const pickModel = (id: ModelId) => setModel(builtInModel(id), id)
+
+  // Tree mode: the crown made from its measurements, the contest's growth values for its size, and the print set up as
+  // the contest's tree was: Solid tubes with fillets, on a flat base.
+  const setMode = (mode: 'inside' | 'surface' | 'tree') => {
+    if (mode === 'tree') {
+      if (tree) return
+      const next = treeValues(s)
+      void model.change(next, null, { model: builtInModel('crown', treeSpec(next)) })
+      setTubes('voxel'); setFillets(true); setFlat(true)
+      setStatus({ text: 'Tree mode: shape the crown and the roots on the Model tab, then press Grow. It grows with Min rise 45°, to print with no supports.' })
+      return
+    }
+    const look = mode === 'inside' ? 'glass' as const : 'solid' as const
+    if (tree) { const id = mode === 'inside' ? 'bean' : 'heart'; void model.change({ mode, model: id, modelLook: look }, null, { model: builtInModel(id) }); return }
+    change({ mode, modelLook: look })
+  }
+  const shapeTree = (patch: Partial<Settings>) => {
+    const next = { ...s, ...patch }
+    const crown = (['treeShape', 'crownHeight', 'crownWidth', 'crownBase', 'trunkHeight', 'trunkWidth'] as const).some(k => k in patch && patch[k] !== s[k])
+    if (crown) void model.change(patch, null, { model: builtInModel('crown', treeSpec(next)) })
+    else change(patch)
+  }
 
   const resize = (mm: number) => {
     const target = Math.min(2000, Math.max(10, mm))
@@ -249,16 +285,20 @@ export function App() {
       setStatus({ text: tubes === 'subd' ? 'Building the smooth SubD tubes…' : 'Building the watertight tube skin… This can take a few seconds for many veins.' })
       // The veins as they are now growth has stopped, with every width settled: the view drawn while growing can be a
       // few steps behind, and interwoven systems are only narrowed apart once growth pauses.
-      const skin = await buildSkin(veinView(model.mirror.view(), s, { separate: true }))
+      const skin = await buildSkin(printView(model.mirror.view(), { separate: true }))
       const problems = skin.parts.reduce((n, p) => n + p.problems, 0)
       // Joined: the model goes in as well, as another part of the same object; the slicer joins them into one solid.
       const parts = withModel ? [...skin.parts, { name: 'Model', color: s.modelColor, positions: design.model.mesh.positions, indices: design.model.mesh.indices, problems: 0 }] : skin.parts
       const tris = parts.reduce((n, p) => n + p.indices.length / 3, 0)
+      // Fit to height: copies, so the model's own mesh is never scaled.
+      const scaled = fit ? parts.map(p => ({ ...p, positions: Float32Array.from(p.positions) })) : parts
+      const factor = fit ? fitHeight(scaled, fitTo) : 1
+      parts.splice(0, parts.length, ...scaled)
       const data = kind === 'stl' ? stlFile(parts, 'Vessel Studio 3D') : await threeMf(parts, baseName, withModel)
       const size = data instanceof Blob ? data.size : data.byteLength
       const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : 'model/3mf', kind === 'stl' ? 'STL model' : '3MF model')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${skin.style === 'voxel' && fillets ? ' Joints filleted.' : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
+        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${fit ? ` Scaled ×${factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${skin.style === 'voxel' && fillets ? ' Joints filleted.' : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
         warning: problems > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
@@ -270,7 +310,7 @@ export function App() {
     if (nothing) return
     await model.halt()
     const now = model.mirror.view()
-    const text = centreLines(now, veinView(now, s, { separate: true }), SYSTEM_NAMES)
+    const text = centreLines(now, printView(now, { separate: true }), SYSTEM_NAMES)
     const result = await saveFile(`${baseName}-centre-lines.obj`, text, 'model/obj', 'OBJ centre lines')
     if (result === 'saved' || result === 'downloaded') setStatus({ text: `OBJ ${result}: ${count(now.points)} points, grouped by system and width.` })
   }
@@ -280,7 +320,7 @@ export function App() {
     setExporting('Building the SubD net…')
     try {
       await model.halt()
-      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(veinView(model.mirror.view(), s, { separate: true })) })
+      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(printView(model.mirror.view(), { separate: true })) })
       if (done.kind !== 'net') throw new Error('The export worker sent the wrong result.')
       const text = subdNetObj(done.nets)
       const quads = done.nets.reduce((n, p) => n + p.quads.length / 4, 0)
@@ -401,7 +441,7 @@ export function App() {
         { id: 'export', label: 'Export', title: 'STL and 3MF to print, OBJ centre lines, pictures, and project files.', badge: atRisk ? 'unsaved changes' : undefined },
       ]} />
       <TabPanel idBase="design" id="model" value={tab}>
-        <ModelPanel s={s} change={change} modelName={modelName} triangles={design.model.mesh.indices.length / 3} open={open} info={model.info} size={size}
+        <ModelPanel s={s} change={change} onMode={setMode} onTree={shapeTree} modelName={modelName} triangles={design.model.mesh.indices.length / 3} open={open} info={model.info} size={size}
           onSize={resize} onModel={pickModel} onOpenStl={() => stlInput.current?.click()} roots={roots} busy={running && 'Pause the growth first.'}
           rootPlace={rootPlace} setRootPlace={place => { setRootPlace(place); setRooting(true) }}
           onDefaultRoots={() => void model.setRoots(defaultRequests(design), 'Roots are back on the model’s own spots.')}
@@ -411,7 +451,7 @@ export function App() {
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillets={fillets} setFillets={setFillets} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillets={fillets} setFillets={setFillets} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
           joined={joined} setJoined={setJoined} open={open}
           onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />

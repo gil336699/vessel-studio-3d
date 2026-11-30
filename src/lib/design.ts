@@ -3,6 +3,7 @@
 import type { MeshData, Vec3 } from './mesh'
 import { meshBounds, vertexNormals } from './mesh'
 import { buildModel, type ModelId } from './models'
+import type { TreeSpec } from './tree'
 import { defaultRootRule, scatterKey, type Mode, type RootRule, type Settings } from './settings'
 import type { Attractors } from '../veins/domain'
 import type { EngineState, StopReason } from '../veins/engine'
@@ -34,7 +35,7 @@ export function modelDoc(source: ModelDoc['source'], mesh: MeshData): ModelDoc {
   return { source, mesh, key: `${source.kind === 'built-in' ? source.id : source.name}#${++keys}` }
 }
 
-export const builtInModel = (id: ModelId): ModelDoc => modelDoc({ kind: 'built-in', id }, buildModel(id))
+export const builtInModel = (id: ModelId, tree?: TreeSpec): ModelDoc => modelDoc({ kind: 'built-in', id }, buildModel(id, tree))
 
 export function engineState(g: Growth | null): EngineState | null {
   if (!g) return null

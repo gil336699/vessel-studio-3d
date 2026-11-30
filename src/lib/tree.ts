@@ -1,0 +1,142 @@
+// Tree mode (from the contest QA's jewelry tree): a crown made from a few measurements instead of a model file, grown
+// into from its trunk, and roots grown across the bed that climb to the trunk's side, each at its own height, with a
+// flared collar at the trunk's foot.
+import type { MeshData } from './mesh'
+import { Engine, type GrowthParams } from '../veins/engine'
+import { scatterSurface, SurfaceDomain } from '../veins/surface'
+import { veinWidths } from '../veins/network'
+import type { VeinNet, VeinView } from './view'
+
+export type TreeShape = 'fir' | 'goblet' | 'round'
+export type TreeSpec = {
+  shape: TreeShape
+  height: number // mm, the crown's top above the bed
+  width: number // mm, the crown at its widest
+  base: number // mm the crown's underside rises from the trunk to its widest
+  trunkHeight: number // mm of bare trunk below the crown
+  trunkWidth: number // mm across the trunk's room
+}
+
+// The crown as a closed, outward-facing mesh: a profile of radius against height, turned about Z, standing on z = 0.
+export function crownMesh(t: TreeSpec, around = 96): MeshData {
+  const rs = Math.max(0.5, t.trunkWidth / 2), R = Math.max(rs + 1, t.width / 2), H = Math.max(t.trunkHeight + t.base + 5, t.height)
+  const ht = Math.max(0, t.trunkHeight), zb = Math.min(H - 2, ht + Math.max(0.5, t.base))
+  const prof: [number, number][] = [[rs, 0], [rs, ht]]
+  if (t.shape === 'round') {
+    // A quarter ellipse out to the widest, then one in to the top.
+    for (let k = 1; k <= 12; k++) { const a = (k / 12) * Math.PI / 2; prof.push([rs + (R - rs) * Math.sin(a), ht + (zb - ht) * (1 - Math.cos(a))]) }
+  } else for (let k = 1; k <= 10; k++) prof.push([rs + ((R - rs) * k) / 10, ht + ((zb - ht) * k) / 10])
+  if (t.shape === 'fir') for (let k = 1; k < 24; k++) prof.push([R * (1 - k / 24), zb + ((H - zb) * k) / 24])
+  else for (let k = 1; k < 18; k++) { const a = (k / 18) * Math.PI / 2; prof.push([R * Math.cos(a), zb + (H - zb) * Math.sin(a)]) }
+  const P: number[] = [0, 0, 0], I: number[] = []
+  for (const [r, z] of prof) for (let j = 0; j < around; j++) { const a = (j / around) * 2 * Math.PI; P.push(r * Math.cos(a), r * Math.sin(a), z) }
+  const top = P.length / 3
+  P.push(0, 0, H)
+  const at = (i: number, j: number) => 1 + i * around + (j % around)
+  for (let j = 0; j < around; j++) I.push(0, at(0, j + 1), at(0, j))
+  for (let i = 0; i + 1 < prof.length; i++) for (let j = 0; j < around; j++) I.push(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i + 1, j))
+  for (let j = 0; j < around; j++) I.push(at(prof.length - 1, j), at(prof.length - 1, j + 1), top)
+  return { positions: Float32Array.from(P), indices: Uint32Array.from(I) }
+}
+
+// A flat open disc of radius r at z = 0, facing up: the bed the roots grow across.
+function disc(r: number, rings = 24, around = 96): MeshData {
+  const P: number[] = [0, 0, 0], I: number[] = []
+  for (let k = 1; k <= rings; k++) for (let j = 0; j < around; j++) { const a = (j / around) * 2 * Math.PI; P.push((r * k / rings) * Math.cos(a), (r * k / rings) * Math.sin(a), 0) }
+  const at = (k: number, j: number) => 1 + (k - 1) * around + (j % around)
+  for (let j = 0; j < around; j++) I.push(0, at(1, j), at(1, j + 1))
+  for (let k = 1; k < rings; k++) for (let j = 0; j < around; j++) I.push(at(k, j), at(k + 1, j), at(k + 1, j + 1), at(k, j), at(k + 1, j + 1), at(k, j + 1))
+  return { positions: Float32Array.from(P), indices: Uint32Array.from(I) }
+}
+
+export type RootSpec = { spread: number; count: number; seed: number; tip: number; exponent: number; widest: number }
+export type RootNet = { x: Float64Array; y: Float64Array; parent: Int32Array; widths: Float64Array; points: number }
+
+// Roots grown across a disc `spread` mm wide from its middle, by the same space colonization, pulled outward: the
+// contest's roots were 800 attractors on an 84 mm disc, 4.2 mm kill distance, 1.6 mm tips by Murray's law at 2.5.
+export function growRoots(r: RootSpec): RootNet {
+  const k = r.spread / 84, dom = new SurfaceDomain(disc(r.spread / 2))
+  const clearance = 1 * k
+  const placed = scatterSurface(dom, { count: r.count, placement: 'even', seed: r.seed, clearance })
+  const p: GrowthParams = {
+    segment: 1.2 * k, kill: 4.2 * k, attraction: 0, topology: 'open', inertia: 0.3, wiggle: 0.1, pull: 0.2, pullMode: 'out', crowd: 0.45,
+    clearance, minLoop: 8, maxPoints: 60_000, seed: r.seed,
+  }
+  const root = dom.root([0, 0, 0], clearance)
+  const e = new Engine(dom, placed, p, { roots: root ? [root] : [] })
+  for (let s = 0; s < 4000 && e.stepOnce() && !e.done; s++) { /* grow */ }
+  const widths = veinWidths(e.parent, e.points, { rule: 'murray', tip: r.tip, max: r.widest, exponent: r.exponent })
+  return { x: e.x.slice(), y: e.y.slice(), parent: e.parent.slice(), widths, points: e.points }
+}
+
+// The roots for a spec, grown once and kept while it stays the same: growth is deterministic, and the view asks often.
+let last: { key: string; roots: RootNet } | null = null
+export function rootsFor(r: RootSpec): RootNet {
+  const key = JSON.stringify(r)
+  if (last?.key !== key) last = { key, roots: growRoots(r) }
+  return last.roots
+}
+
+// How the roots join the crown's trunk: the collar widens the trunk by this share at its foot, fading over collarLen;
+// roots widen by `flare` where they leave the trunk, fading over flareLen; each root climbs to the trunk at an angle
+// between angLo and angHi from the bed, by the golden angle round the trunk so neighbours differ.
+export const ROOT_JOIN = { collar: 0.55, flare: 0.7, reach: 1.05, angLo: 48, angHi: 66 }
+
+// The crown's view with the roots joined on: its trunk flared into a collar at its foot, the roots lying on the bed
+// at the foot's height, and each root climbing from just outside the collar to a point on the trunk. Roots come after
+// the crown's own segments, so To print counts the crown's climb alone: roots on the bed need no support, and every
+// climb rises at least 48°. `scale` is the tree's size against the contest's 160 mm.
+export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: number): VeinView {
+  const n = net.points, fixed = net.fixed
+  // The trunk: from the root (the point an entry leads into) up through points with one child, to the first fork.
+  const kids: number[][] = Array.from({ length: n }, () => [])
+  for (let v = 0; v < n; v++) if (net.parent[v] >= 0) kids[net.parent[v]].push(v)
+  let foot = -1
+  for (let v = 0; v < n && foot < 0; v++) if (!(fixed && fixed[v]) && (net.parent[v] < 0 || (fixed && fixed[net.parent[v]]))) foot = v
+  if (foot < 0 || !roots.points) return view
+  const entry = fixed && net.parent[foot] >= 0 ? net.parent[foot] : foot
+  const hx = view.x[entry], hy = view.y[entry], z0 = view.z[entry]
+  const trunk: number[] = [entry, foot]
+  for (let v = foot; kids[v].length === 1;) { v = kids[v][0]; trunk.push(v) }
+  const trunkTop = view.z[trunk[trunk.length - 1]]
+  // The collar: every crown segment widened by its height above the foot.
+  const segs = Float64Array.from(view.segs), collarLen = 9 * scale
+  const widen = (z: number) => 1 + ROOT_JOIN.collar * Math.exp(-Math.max(0, z - z0) / collarLen)
+  let rFoot = 0
+  for (let o = 0; o < segs.length; o += 8) {
+    segs[o + 6] *= widen(segs[o + 2]); segs[o + 7] *= widen(segs[o + 5])
+    if (Math.hypot(segs[o] - hx, segs[o + 1] - hy) < 1e-6 && Math.abs(segs[o + 2] - z0) < 1e-6) rFoot = Math.max(rFoot, segs[o + 6])
+  }
+  if (!(rFoot > 0)) rFoot = view.widths[entry] / 2 * (1 + ROOT_JOIN.collar)
+  // Roots on the bed, about the trunk's foot; segments inside the collar give way to a climb from their outer end.
+  const rc = ROOT_JOIN.reach * rFoot, flareLen = 10 * scale
+  const rho = (v: number) => Math.hypot(roots.x[v], roots.y[v])
+  const rad = (v: number) => (roots.widths[v] / 2) * (1 + ROOT_JOIN.flare * Math.exp(-Math.max(0, rho(v) - rc) / flareLen))
+  const out: number[] = [], entries: { x: number; y: number; r: number }[] = []
+  for (let v = 0; v < roots.points; v++) {
+    const p = roots.parent[v]
+    if (p < 0) continue
+    const pa = rho(p), pb = rho(v)
+    if (pa < rc && pb < rc) continue
+    if (pa < rc || pb < rc) { const o = pa < rc ? v : p; entries.push({ x: roots.x[o], y: roots.y[o], r: rad(o) }); continue }
+    out.push(hx + roots.x[p], hy + roots.y[p], z0, hx + roots.x[v], hy + roots.y[v], z0, rad(p), rad(v))
+  }
+  // Each climb: straight from its entry to the trunk point at or above the height its angle reaches, in short runs.
+  entries.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x))
+  const step = 2.5 * scale
+  entries.forEach((e, i) => {
+    const t = (i * 0.618034) % 1, ang = ((ROOT_JOIN.angLo + (ROOT_JOIN.angHi - ROOT_JOIN.angLo) * t) * Math.PI) / 180
+    const p = Math.hypot(e.x, e.y), want = Math.min(trunkTop, z0 + p * Math.tan(ang))
+    const to = trunk.find(v => view.z[v] >= want - 1e-9) ?? trunk[trunk.length - 1]
+    const ax = hx + e.x, ay = hy + e.y, bx = view.x[to], by = view.y[to], bz = view.z[to]
+    const m = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay, bz - z0) / step))
+    // Points along the run; its last is exactly the trunk's point, so the two weld together.
+    const at = (k: number): number[] => (k === m ? [bx, by, bz] : [ax + ((bx - ax) * k) / m, ay + ((by - ay) * k) / m, z0 + ((bz - z0) * k) / m])
+    for (let k = 0; k < m; k++) out.push(...at(k), ...at(k + 1), e.r * (1 + (0.35 * k) / m), e.r * (1 + (0.35 * (k + 1)) / m))
+  })
+  const all = new Float64Array(segs.length + out.length)
+  all.set(segs); all.set(out, segs.length)
+  const system = new Uint8Array(all.length / 8)
+  system.set(view.system)
+  return { ...view, segs: all, system, count: all.length / 8, roots: Float64Array.from(out) }
+}

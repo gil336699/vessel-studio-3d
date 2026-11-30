@@ -42,3 +42,19 @@ export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number
   })
   return { parts, voxel, tipLimited, levels: 0 }
 }
+
+// Scales every part about the middle of its footprint and the bed, so the whole print stands `height` mm tall, as for a
+// printer's build height. Returns the factor.
+export function fitHeight(parts: { positions: Float32Array }[], height: number): number {
+  let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+  for (const p of parts) for (let i = 0; i < p.positions.length; i += 3) {
+    x0 = Math.min(x0, p.positions[i]); x1 = Math.max(x1, p.positions[i]); y0 = Math.min(y0, p.positions[i + 1]); y1 = Math.max(y1, p.positions[i + 1])
+    lo = Math.min(lo, p.positions[i + 2]); hi = Math.max(hi, p.positions[i + 2])
+  }
+  if (!(hi > lo) || !(height > 0)) return 1
+  const k = height / (hi - lo), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+  for (const p of parts) for (let i = 0; i < p.positions.length; i += 3) {
+    p.positions[i] = cx + (p.positions[i] - cx) * k; p.positions[i + 1] = cy + (p.positions[i + 1] - cy) * k; p.positions[i + 2] = lo + (p.positions[i + 2] - lo) * k
+  }
+  return k
+}

@@ -22,6 +22,8 @@ export type VeinView = {
   segs: Float64Array; system: Uint8Array; count: number; grown: number
   // Where each vein point is drawn: where it grew, or smoothed with Smooth centre lines.
   x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number>
+  // Tree mode: the roots, as round cones after everything else in segs (lib/tree).
+  roots?: Float64Array
   // The width at each point, and which points are drawn.
   widths: Float64Array; keep: Uint8Array | null
   narrowed: number; closest: number

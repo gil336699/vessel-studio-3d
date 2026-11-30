@@ -2,9 +2,10 @@
 // a pot) to grow across. Sizes are millimetres and Z is up. The sphere, kidney and lens are centred on the origin, so
 // their roots go at known spots; the others stand on the floor (z = 0).
 import type { MeshData } from './mesh'
+import { crownMesh, type TreeSpec } from './tree'
 import { surfaceNets, taubin, meshNeighbors, makeManifold, type Grid } from './voxel'
 
-export type ModelId = 'sphere' | 'bean' | 'lens' | 'heart' | 'tree' | 'vase' | 'pot'
+export type ModelId = 'sphere' | 'bean' | 'lens' | 'heart' | 'tree' | 'vase' | 'pot' | 'crown'
 
 export type ModelInfo = { id: ModelId; label: string; tip: string; closed: boolean }
 
@@ -16,6 +17,8 @@ export const MODELS: ModelInfo[] = [
   { id: 'tree', label: 'Tree', tip: 'A tree outline 140 mm tall: a crown on a trunk, to grow a tree up from the ground.', closed: true },
   { id: 'vase', label: 'Vase', tip: 'An open vase 150 mm tall, a single sheet, for lamp shades and vases.', closed: false },
   { id: 'pot', label: 'Pot', tip: 'An open plant pot 110 mm tall, for roots round a pot.', closed: false },
+  // Tree mode's crown, made from its measurements (Model tab); not in the Shape list.
+  { id: 'crown', label: 'Grown tree', tip: 'Tree mode’s crown, made from its shape and size.', closed: true },
 ]
 
 // An icosphere of unit radius, subdivided `level` times.
@@ -159,8 +162,12 @@ function onFloor(mesh: MeshData): MeshData {
   return mesh
 }
 
-export function buildModel(id: ModelId): MeshData {
+// The contest tree's crown, for a built-in 'crown' made without its measurements.
+const CROWN: TreeSpec = { shape: 'fir', height: 160, width: 104, base: 45, trunkHeight: 8, trunkWidth: 14 }
+
+export function buildModel(id: ModelId, spec: TreeSpec = CROWN): MeshData {
   switch (id) {
+    case 'crown': return crownMesh(spec)
     case 'sphere': return sphere()
     case 'bean': return bean()
     case 'lens': return lens()

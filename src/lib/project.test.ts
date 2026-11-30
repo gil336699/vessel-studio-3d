@@ -4,7 +4,7 @@ import { Engine } from '../veins/engine'
 import { buildSdf, InsideDomain } from '../veins/inside'
 import { builtInModel, defaultRequests, engineState, modelDoc, type Design } from './design'
 import { sphere } from './models'
-import { parseProject, ProjectError, projectJson, SCHEMA } from './project'
+import { parseProject, ProjectError, projectJson, SCHEMA, VERSION } from './project'
 import { DEFAULTS, growthParams } from './settings'
 
 function design(): Design {
@@ -63,10 +63,10 @@ describe('project files with mismatched arrays', () => {
 })
 
 describe('project files and Min rise', () => {
-  it('are version 2 and keep Min rise', () => {
+  it('are the current version and keep Min rise', () => {
     const d = { ...design(), settings: { ...design().settings, minRise: 45 } }
     const text = projectJson(d, 'test')
-    expect(JSON.parse(text).version).toBe(2)
+    expect(JSON.parse(text).version).toBe(VERSION)
     expect(parseProject(text).settings.minRise).toBe(45)
   })
 

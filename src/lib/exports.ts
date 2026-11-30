@@ -73,6 +73,18 @@ export function centreLines(net: VeinNet, view: VeinView, names: string[]): stri
   for (let v = 0; v < net.points; v++) if (net.parent[v] >= 0 && (!view.keep || view.keep[v])) add(net.parent[v], v, net.sys[v], view.widths[v])
   for (let i = 0; i + 1 < net.joins.length; i += 2) add(net.joins[i], net.joins[i + 1], net.sys[net.joins[i]], Math.min(view.widths[net.joins[i]], view.widths[net.joins[i + 1]]))
   for (let i = 0; i + 1 < net.links.length; i += 2) add(net.links[i], net.links[i + 1], LINK, Math.min(view.widths[net.links[i]], view.widths[net.links[i + 1]]))
+  // Tree mode's roots: their own points and lines, each segment at its narrower end's width.
+  const R = view.roots
+  if (R) {
+    let next = net.points + 1
+    for (let o = 0; o + 7 < R.length; o += 8) {
+      lines.push(`v ${R[o].toFixed(4)} ${R[o + 1].toFixed(4)} ${R[o + 2].toFixed(4)}`, `v ${R[o + 3].toFixed(4)} ${R[o + 4].toFixed(4)} ${R[o + 5].toFixed(4)}`)
+      const name = `roots_w${(2 * Math.min(R[o + 6], R[o + 7])).toFixed(2)}mm`, line = `l ${next} ${next + 1}`
+      next += 2
+      const list = groups.get(name)
+      if (list) list.push(line); else groups.set(name, [line])
+    }
+  }
   for (const [name, list] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) lines.push(`g ${name}`, ...list)
   return `${lines.join('\n')}\n`
 }

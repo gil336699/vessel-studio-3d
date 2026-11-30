@@ -4,6 +4,7 @@ import type { InsidePlacement } from '../veins/inside'
 import type { WidthRule, WidthSettings } from '../veins/network'
 import type { SurfacePlacement } from '../veins/surface'
 import type { ModelId } from './models'
+import type { TreeShape, TreeSpec } from './tree'
 
 export type Mode = 'inside' | 'surface'
 export type ModelLook = 'glass' | 'solid'
@@ -32,6 +33,9 @@ export type Settings = {
   smoothLines: boolean; taper: boolean
   colorA: string; colorB: string; colorC: string; linkColor: string; modelColor: string
   modelLook: ModelLook
+  // Tree mode (model 'crown'): the crown's shape and size in mm, and the roots grown across the bed.
+  treeShape: TreeShape; crownHeight: number; crownWidth: number; crownBase: number; trunkHeight: number; trunkWidth: number
+  roots: boolean; rootSpread: number; rootCount: number
   // What the view shows, which is also what the exports hold
   showVeins: boolean; showAttractors: boolean; showModel: boolean; showRoots: boolean
 }
@@ -46,6 +50,8 @@ export const DEFAULTS: Settings = {
   widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, smoothLines: false, taper: false,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
   modelLook: 'glass',
+  treeShape: 'fir', crownHeight: 160, crownWidth: 104, crownBase: 45, trunkHeight: 8, trunkWidth: 14,
+  roots: true, rootSpread: 84, rootCount: 800,
   showVeins: true, showAttractors: false, showModel: true, showRoots: true,
 }
 
@@ -55,17 +61,20 @@ export const LIMITS = {
   segment: [0.1, 20], kill: [0.1, 100], attraction: [0, 2000],
   inertia: [0, 0.95], wiggle: [0, 1.5], pull: [0, 1], speed: [1, 40], minRise: [0, 80],
   tipWidth: [0.05, 20], maxWidth: [0.05, 60], exponent: [1.5, 4],
+  crownHeight: [30, 400], crownWidth: [10, 400], crownBase: [1, 300], trunkHeight: [0, 300], trunkWidth: [2, 100],
+  rootSpread: [10, 600], rootCount: [50, 5000],
 } as const
 
 const CHOICES = {
   mode: ['inside', 'surface'],
-  model: ['sphere', 'bean', 'lens', 'heart', 'tree', 'vase', 'pot', 'imported'],
+  model: ['sphere', 'bean', 'lens', 'heart', 'tree', 'vase', 'pot', 'crown', 'imported'],
   insidePlacement: ['even', 'random', 'wall', 'shell'],
   surfacePlacement: ['even', 'random'],
   coupling: ['interweave', 'join'],
   pullMode: ['up', 'down', 'out', 'in'],
   widthRule: ['murray', 'even'],
   modelLook: ['glass', 'solid'],
+  treeShape: ['fir', 'goblet', 'round'],
 } as const
 
 const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v))
@@ -84,6 +93,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   }
   for (const [key, list] of Object.entries(CHOICES)) if (!(list as readonly string[]).includes(out[key] as string)) out[key] = DEFAULTS[key as keyof typeof CHOICES]
   for (const [key, range] of Object.entries(LIMITS)) out[key] = clamp(out[key] as number, range)
+  s.rootCount = Math.round(s.rootCount)
   s.count = Math.round(s.count); s.seed = Math.round(s.seed); s.speed = Math.round(s.speed); s.systems = Math.round(s.systems)
   for (const key of ['colorA', 'colorB', 'colorC', 'linkColor', 'modelColor'] as const) if (!/^#[0-9a-f]{6}$/i.test(s[key])) s[key] = DEFAULTS[key]
   return s
@@ -165,7 +175,7 @@ export function defaultRootRule(model: ModelId | 'imported', mode: Mode): RootRu
     case 'bean': return 'hilum'
     case 'lens': return 'ends'
     case 'heart': return 'top'
-    case 'tree': return 'trunk'
+    case 'tree': case 'crown': return 'trunk'
     case 'vase': case 'pot': return mode === 'surface' ? 'rim' : 'bottom'
     default: return 'bottom'
   }
@@ -188,4 +198,18 @@ export function subdLevels(quads: number, wanted: number, max = SUBD_MAX_TRIANGL
   let levels = wanted
   while (levels > 1 && quads * 4 ** levels * 2 > max) levels--
   return levels
+}
+
+export const treeSpec = (s: Settings): TreeSpec => ({ shape: s.treeShape, height: s.crownHeight, width: s.crownWidth, base: s.crownBase, trunkHeight: s.trunkHeight, trunkWidth: s.trunkWidth })
+export const inTreeMode = (s: Pick<Settings, 'model'>) => s.model === 'crown'
+
+// Tree mode's growth: the contest's jewelry tree (160 mm crown, printed with no supports), its lengths scaled to the
+// crown's height. Min rise 45°, smooth centre lines and taper, and twigs left out.
+export function treeValues(s: Settings): Settings {
+  const k = s.crownHeight / 160, r = (v: number) => Number((v * k).toFixed(2))
+  return sanitizeSettings({
+    ...s, mode: 'inside', model: 'crown', systems: 1, count: 220, insidePlacement: 'even', clearance: r(1.6), kill: r(14), segment: r(3),
+    attraction: 0, loops: false, tidyOpen: true, inertia: 0.55, wiggle: 0.02, pull: 0.15, pullMode: 'up', apart: true, minRise: 45,
+    widthRule: 'murray', tipWidth: r(3), maxWidth: r(12), exponent: 2, smoothLines: true, taper: true, colorA: '#6b4a2f', modelLook: 'glass',
+  })
 }
