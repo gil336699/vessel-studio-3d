@@ -252,7 +252,7 @@ These rules make it fast and repeatable:
 
 ## Known limits
 
-Measured on 2026-11-23, and the Smooth tubes on 2026-11-29, on this Mac (Apple M1 Max). In-app numbers come from the production build in headless Chrome, driven through the real buttons and file choosers.
+Measured on 2026-11-23, the Smooth tubes on 2026-11-29 and 1.4.0's tools on 2026-11-30, on this Mac (Apple M1 Max). In-app numbers come from the production build in headless Chrome, driven through the real buttons and file choosers.
 
 ### The presets
 
@@ -311,17 +311,21 @@ The presets grown headless on 2026-11-30, with Min rise off and at 45°, read by
 
 Fillets on every preset, Solid tubes at Normal detail, measured headless on 2026-11-30. Before 1.4.0's cell rule, the same fillets left open edges where thick trunks meet thin twigs: 262 on Tree (in 4 pieces), 192 on Organ vessels, 68 on Coral.
 
-| Design | Open edges | Pieces, as without fillets | More material | Grid |
+| Design | Open edges | Pieces, as without fillets | More material, same grid | Grid |
 | --- | --- | --- | --- | --- |
 | Organ vessels | 0 | 1 | 6.4 % | 0.284 mm |
 | Tree | 0 | 1 | 6.2 % | 0.425 mm |
 | Tree, Min rise 45° | 0 | 1 | 6.9 % | 0.425 mm |
-| Coral, and Coral with Loops | 0, 0 | 1, 1 | 2.7 %, 5.7 % | 0.333 mm |
-| Surface vessels | 0 | 1 | 2.5 % | 0.261 mm |
+| Coral, and Coral with Loops | 0, 0 | 1, 1 | 6.2 %, 8.3 % | 0.333 mm |
+| Surface vessels | 0 | 1 | 3.2 % | 0.261 mm |
 | Lattice | 0 | 1 | 6.0 % | 0.375 mm |
-| Roots round a pot | 0 | 6, one for each root | 2.3 % | 0.323 mm |
+| Roots round a pot | 0 | 6, one for each root | 2.9 % | 0.323 mm |
 | Inlet to outlet | 0 | 1 | 4.4 % | 0.250 mm |
 | Two interwoven | 0 and 0 | 1 and 1 | 4.7 % | 0.228 mm |
+| Organ vessels, Tree, Surface vessels, Roots round a pot, with Loops | 0 each | 1 each | | |
+| Lattice and Coral, smoothed and tapered | 0, 0 | 1, 1 | | |
+
+- Two interwoven with Loops is watertight with fillets too, but comes out in about 30 pieces with or without them (34 and 33 at a 0.25 mm grid; with fillets 34 and 35): narrowing to keep the Gap takes some tubes down to nothing, as in 1.3.0.
 
 - Fillets take the grid's budget down to 16 million points, so big networks at Normal can be a little coarser than without: on Organ vessels 0.284 mm, not 0.25 mm, and the status says the finest tips came out rounder.
 
