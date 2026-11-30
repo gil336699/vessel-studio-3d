@@ -1,0 +1,171 @@
+// SubD pipes: closed all-quad nets with the right number of holes through them, tubes as wide as their veins, the same
+// every time, and on real grown networks no open edges and no piece come loose.
+import { describe, expect, it } from 'vitest'
+import { edgeProblems, pieces, signedVolume } from './mesh'
+import { limitPositions, pipeNet, RING_LIMIT, subdivide, subdSkin, triangulate, type PipeTrace } from './subd'
+import { applyPreset, DEFAULTS, growthParams, scatterSpec, defaultRootRule, PRESETS, type PresetName } from './settings'
+import { builtInModel, longestSide, rootRequests } from './design'
+import { createRunner, type FromRunner } from '../worker/runner'
+import { Engine, type Root } from '../veins/engine'
+import { SurfaceDomain } from '../veins/surface'
+import { buildSdf, InsideDomain } from '../veins/inside'
+import { veinView } from './view'
+
+type P = [number, number, number]
+const line = (a: P, b: P, n: number): P[] => Array.from({ length: n + 1 }, (_, k) => [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, a[2] + (b[2] - a[2]) * k / n])
+// A vein along points, radius r: segments as the app makes them.
+const chain = (pts: P[], r: number) => pts.slice(1).flatMap((p, i) => [...pts[i], ...p, r, r])
+
+// Closed: every edge used once each way. Genus from Euler's formula, over the vertices the triangles use.
+function check(segs: number[], levels = 2) {
+  const skin = subdSkin(Float64Array.from(segs), levels)
+  const I = skin.mesh.indices
+  const V = new Set(I).size, F = I.length / 3
+  return {
+    skin, net: skin.net, problems: edgeProblems(I), netProblems: edgeProblems(triangulate(skin.net.quads, skin.net.positions).indices),
+    pieces: pieces(I, skin.mesh.positions.length / 3), genus: (2 - (V - 1.5 * F + F)) / 2, volume: signedVolume(skin.mesh.positions, I),
+  }
+}
+const loopSegs = (r: number) => [...chain(line([0, 0, 0], [10, 0, 0], 10), r), ...chain(line([10, 0, 0], [10, 10, 0], 10), r), ...chain(line([10, 10, 0], [0, 10, 0], 10), r), ...chain(line([0, 10, 0], [0, 0, 0], 10), r)]
+
+describe('SubD pipes', () => {
+  it('makes a straight vein a closed tube exactly as wide as the vein', () => {
+    const c = check(chain(line([-10, 0, 0], [10, 0, 0], 20), 1), 3)
+    expect(c.problems).toBe(0)
+    expect(c.genus).toBe(0)
+    const P = c.skin.mesh.positions
+    let lo = Infinity, hi = 0
+    for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i]) < 4) { const r = Math.hypot(P[i + 1], P[i + 2]); lo = Math.min(lo, r); hi = Math.max(hi, r) }
+    // Within 1.5 % either way of the vein's radius.
+    expect(lo).toBeGreaterThan(0.985)
+    expect(hi).toBeLessThan(1.015)
+    expect(RING_LIMIT).toBeGreaterThan(0.6)
+  })
+
+  it('grows a branch out of its trunk: one closed piece of quads, no hole through it', () => {
+    // A T, a Y with two wide children, and a trunk with twelve branches every two segments round about it.
+    const c = Math.cos(40 * Math.PI / 180), s = Math.sin(40 * Math.PI / 180)
+    const trunk = chain(line([0, 0, 0], [30, 0, 0], 30), 1.2)
+    for (let k = 4; k < 28; k += 2) { const a = k * 1.3; trunk.push(...chain(line([k, 0, 0], [k + 2, 6 * Math.cos(a), 6 * Math.sin(a)], 6), 0.4)) }
+    for (const segs of [
+      [...chain(line([-10, 0, 0], [10, 0, 0], 20), 1), ...chain(line([0, 0, 0], [0, 8, 0], 8), 0.5)],
+      [...chain(line([0, -10, 0], [0, 0, 0], 10), 1), ...chain(line([0, 0, 0], [8 * s, 8 * c, 0], 8), 0.8), ...chain(line([0, 0, 0], [-8 * s, 8 * c, 0], 8), 0.8)],
+      trunk,
+    ]) {
+      const r = check(segs)
+      expect(r.netProblems).toBe(0)
+      expect(r.problems).toBe(0)
+      expect(r.pieces).toBe(1)
+      expect(r.genus).toBe(0)
+      expect(r.volume).toBeGreaterThan(0)
+    }
+  })
+
+  it('closes a loop into a ring with one hole through it, with or without a tail', () => {
+    for (const segs of [loopSegs(0.7), [...loopSegs(0.7), ...chain(line([10, 10, 0], [16, 16, 0], 8), 0.5)]]) {
+      const r = check(segs)
+      expect(r.problems).toBe(0)
+      expect(r.pieces).toBe(1)
+      expect(r.genus).toBe(1)
+    }
+  })
+
+  it('keeps a short stem between two tubes, so the tube it holds stays joined on', () => {
+    // A stem from a trunk's side to the middle of a straight bar: the bar's two halves run through, and the stem, too
+    // short to clear either tube, is a bridge between them. Dropped, the bar would come loose as a second piece.
+    const segs = [...chain(line([-10, 0, 0], [10, 0, 0], 20), 1.5), ...chain(line([0, 0, 0], [0, 2, 0], 2), 1), ...chain(line([-6, 2, 0], [6, 2, 0], 12), 0.8)]
+    const r = check(segs)
+    expect(r.problems).toBe(0)
+    expect(r.pieces).toBe(1)
+  })
+
+  it('gives two twigs that leave a branch inside its tube faces of their own', () => {
+    // Both leave the branch before it clears the trunk, so both move to the branch's first stretch, on one side.
+    const segs = [...chain(line([-10, 0, 0], [10, 0, 0], 20), 1.5), ...chain(line([0, 0, 0], [0, 10, 0], 10), 0.8),
+      ...chain(line([0, 1, 0], [0, 1, 6], 6), 0.4), ...chain(line([0, 2, 0], [0.5, 2, 6], 6), 0.4)]
+    const r = check(segs)
+    expect(r.netProblems).toBe(0)
+    expect(r.problems).toBe(0)
+    expect(r.pieces).toBe(1)
+  })
+
+  it('caps a tube that would join its own last stretch once a twig inside it is dropped', () => {
+    // The tube runs along x, turns back in a hairpin and ends on a thick twig that leaves its own side. The twig is
+    // wholly inside the tube, so it's dropped, and the tube's end would move onto the tube itself, by its own end.
+    const segs = [...chain([...line([-10, 0, 0], [6, 0, 0], 16), [6, 1, 0], [5, 1, 0]], 1.5), ...chain(line([5, 0, 0], [5, 2, 0], 2), 1)]
+    const r = check(segs)
+    expect(r.netProblems).toBe(0)
+    expect(r.problems).toBe(0)
+  })
+
+  it('cuts a branch’s face beside its fork, also on a tube turned round to start at its other end', () => {
+    // The stem starts at a root and ends on a straight bar, so it's turned round to start at the bar: places along it
+    // then count from the bar. The twig leaves it 2 mm from the root, 28 mm from the bar.
+    const segs = [...chain(line([0, -30, 0], [0, 0, 0], 30), 1), ...chain(line([-6, 0, 0], [6, 0, 0], 12), 0.8), ...chain(line([0, -28, 0], [0, -28, 8], 8), 0.4)]
+    const trace: PipeTrace = { limb: [], part: [] }
+    const { net } = pipeNet(Float64Array.from(segs), trace)
+    const twig = trace.limbs!.findIndex(L => L.at.some(p => p[2] === 8))
+    let x = 0, y = 0, z = 0, n = 0
+    trace.part.forEach((part, f) => {
+      if (part !== 'start' || trace.limb[f] !== twig) return
+      for (let k = 0; k < 4; k++) { const v = net.quads[f * 4 + k]; x += net.positions[v * 3]; y += net.positions[v * 3 + 1]; z += net.positions[v * 3 + 2]; n++ }
+    })
+    expect(n).toBeGreaterThan(0)
+    expect(Math.hypot(x / n, y / n + 28, z / n)).toBeLessThan(2.5)
+  })
+
+  it('subdivides an all-quad net into four quads a quad, closed, its corners on the smooth surface', () => {
+    const { net } = pipeNet(Float64Array.from(chain(line([0, 0, 0], [10, 0, 0], 10), 1)))
+    const once = subdivide(net)
+    expect(once.quads.length).toBe(net.quads.length * 4)
+    expect(edgeProblems(triangulate(once.quads, once.positions).indices)).toBe(0)
+    // Corners of a regular part sit on the limit: subdividing again barely moves them.
+    const a = limitPositions(once), b = limitPositions(subdivide(once))
+    let worst = 0
+    for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]))
+    expect(worst).toBeLessThan(1e-9)
+  })
+
+  it('is the same every time', () => {
+    const segs = Float64Array.from([...chain(line([-10, 0, 0], [10, 0, 0], 20), 1), ...chain(line([0, 0, 0], [0, 8, 3], 8), 0.5)])
+    const a = pipeNet(segs).net, b = pipeNet(segs).net
+    expect(Array.from(a.positions)).toEqual(Array.from(b.positions))
+    expect(Array.from(a.quads)).toEqual(Array.from(b.quads))
+  })
+
+  // A preset grown as the app grows it, for `steps` steps, and its segments.
+  function grown(id: string, steps: number) {
+    const p = PRESETS.find(q => q.id === id)!
+    const model = builtInModel(p.model!)
+    const s = applyPreset({ ...DEFAULTS, model: p.model! }, p.id as PresetName, longestSide(model.mesh))
+    const params = growthParams(s)
+    const got: FromRunner[] = []
+    const runner = createRunner(m => { got.push(m) }, () => 0)
+    runner.handle({ kind: 'load', load: { gen: 1, meshKey: model.key, mesh: model.mesh, mode: s.mode, scatter: scatterSpec(s), attractors: null, params, state: null, requests: rootRequests(model.mesh, p.roots ?? defaultRootRule(p.model!, s.mode), s.mode, s.systems) } })
+    const ready = got.find(m => m.kind === 'ready') as Extract<FromRunner, { kind: 'ready' }>
+    const roots: Root[] = (got.find(m => m.kind === 'roots') as Extract<FromRunner, { kind: 'roots' }>).added
+    const dom = s.mode === 'inside' ? new InsideDomain(buildSdf(model.mesh).sdf) : new SurfaceDomain(model.mesh)
+    const e = new Engine(dom, ready.attractors, params, { roots })
+    for (let k = 0; k < steps && e.stepOnce() && !e.done; k++) { /* grow */ }
+    return veinView({ x: e.x, y: e.y, z: e.z, parent: e.parent, sys: e.sys, joins: e.joins, links: e.links, points: e.points }, s, { separate: true }).segs
+  }
+
+  it('makes a real grown network one closed piece with no open edges', () => {
+    // Surface vessels on the heart, 60 steps in.
+    const { mesh, stats } = subdSkin(grown('surface', 60), 1)
+    expect(stats.branches).toBeGreaterThan(20)
+    expect(edgeProblems(mesh.indices)).toBe(0)
+    expect(pieces(mesh.indices, mesh.positions.length / 3)).toBe(1)
+    expect(mesh.positions.every(Number.isFinite)).toBe(true)
+  })
+
+  it('makes a grown network of loops closed and whole, every corner a number', () => {
+    // Inlet to outlet: two trees joined tip to tip, grown to the end. Short bridges, lassos and bridges that end on
+    // each other's ends all happen here.
+    const { mesh, stats } = subdSkin(grown('join', 4000), 1)
+    expect(stats.branches).toBeGreaterThan(300)
+    expect(mesh.positions.every(Number.isFinite)).toBe(true)
+    expect(edgeProblems(mesh.indices)).toBe(0)
+    expect(pieces(mesh.indices, mesh.positions.length / 3)).toBe(1)
+  }, 60000)
+})

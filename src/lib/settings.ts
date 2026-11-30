@@ -170,3 +170,5 @@ export const SYSTEM_NAMES = ['A', 'B', 'C']
 // How fine the printable skin is: grid points across the thinnest tip's radius.
 export type Detail = 'draft' | 'normal' | 'fine'
 export const DETAIL_PER_TIP: Record<Detail, number> = { draft: 1.1, normal: 1.6, fine: 2.4 }
+// Smooth (SubD) tubes: how many times the net is subdivided. Each time makes four quads of one.
+export const SUBD_LEVELS: Record<Detail, number> = { draft: 1, normal: 2, fine: 3 }

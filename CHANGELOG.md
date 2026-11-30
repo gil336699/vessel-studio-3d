@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0 2026-11-29
+
+Smooth SubD tubes, like Rhino's MultiPipe.
+
+- **Tubes: Smooth or Solid,** on the Export tab. Smooth, now the default, builds the tubes as SubD: a clean net of quads round the veins, subdivided into a smooth surface. Trunks stay round through their forks, branches grow smoothly out of their sides, and wide branches meet in smooth Y crotches. Every vein keeps its exact Murray width (a long tube within 1.5 %), and files are lighter: the heart's veins are 608,448 triangles, made in 0.2 s, where the solid skin is 1,016,340 triangles, made in 3.1 s. Solid is the skin of 1.1: every tube built together on a fine grid, one watertight solid that never crosses itself.
+- **OBJ SubD net,** on the Export tab: the smooth tubes' control net, all quads, to keep editing in Rhino (ToSubD), Blender (a Subdivision Surface modifier) or Fusion (Quad Mesh to T-Splines). Subdivided in Blender, the heart's net holds the same volume as the app's own smooth STL, within 0.03 %.
+- **Detail** with Smooth tubes is how many times the net is subdivided: once, twice or three times.
+- Where two tubes pass through each other, the smooth surface crosses itself; your slicer joins them as it slices. On six of the presets that is 0.1 to 0.7 % of the surface, in 13 to 153 places; on the dense webs of loops of Lattice and Inlet to outlet, 6 % and 14 %, where Solid tubes suit better. The heart's smooth veins sliced for a Bambu A1 mini with no warnings, in 4 h 35 min with 45 g of PLA, as the solid ones do (4 h 34 min, 44 g).
+- Twigs too short to clear the tube they leave are left inside it in Smooth tubes; in Solid tubes a few show as small bumps.
+- The Export tab's estimate no longer says "about 0 triangles" for a few veins: it rounds to two figures.
+
 ## 1.1.2 2026-11-23
 
 Fixes from QA and an independent code review.

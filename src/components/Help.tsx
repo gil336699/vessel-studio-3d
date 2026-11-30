@@ -10,7 +10,7 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
     <ol>
       <li><b>Grow:</b> {touch ? 'tap Grow' : <>press <kbd>Space</kbd></>} and watch vessels grow from the root through the model, toward attractors scattered inside it.</li>
       <li><b>Model:</b> pick a shape or open your own STL, choose Inside or On the surface, and {touch ? 'tap' : 'click'} the model with the Roots tool to add roots.</li>
-      <li><b>Export:</b> save a watertight STL or 3MF of the tubes to print, OBJ centre lines for Blender or Rhino, or a picture.</li>
+      <li><b>Export:</b> save the tubes to print as an STL or 3MF, smooth (SubD) or solid; the SubD net or the centre lines as OBJ for Rhino, Blender or Fusion; or a picture.</li>
     </ol>
     <p>{touch ? 'Tap a greyed-out control to see why it can’t be used yet.' : 'Hover over any control to see what it does.'}</p>
     <button type="button" className="primary" data-tip="Hide this guide, which the ? button opens again." onClick={onClose}>Got it</button>

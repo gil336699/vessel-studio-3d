@@ -155,9 +155,10 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onPng, onSave, onOpen, detail, setDetail, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
-  s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
-  detail: Detail; setDetail: (d: Detail) => void; transparent: boolean; setTransparent: (on: boolean) => void
+export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+  s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
+  detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
+  transparent: boolean; setTransparent: (on: boolean) => void
   exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
 }) {
   const busy = exporting
@@ -167,7 +168,15 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onPng, onSave, onOpen, det
         { value: 'alone', label: 'Veins alone', tip: 'Just the veins, as one lattice where they join: a lamp shade or a vase of veins.' },
         { value: 'joined', label: 'With the model', unavailable: open && 'An open sheet has no thickness to join veins to. Print the veins alone, or close the model in your CAD app.', tip: 'The model and its raised veins together, as two parts of one object that your slicer joins as it slices.' },
       ]} />}
-      <Segmented label="Detail" value={detail} onChange={setDetail} options={[
+      <Segmented label="Tubes" value={tubes} onChange={setTubes} options={[
+        { value: 'subd', label: 'Smooth', tip: 'SubD tubes, like Rhino’s MultiPipe: clean quads, smooth forks, every vein its exact width. Where two tubes pass through each other they cross; your slicer joins them.' },
+        { value: 'voxel', label: 'Solid', tip: 'Every tube made together on a fine grid: one watertight solid that never crosses itself, in a larger file.' },
+      ]} />
+      <Segmented label="Detail" value={detail} onChange={setDetail} options={tubes === 'subd' ? [
+        { value: 'draft', label: 'Draft', tip: 'The net subdivided once: a small file.' },
+        { value: 'normal', label: 'Normal', tip: 'Subdivided twice: smooth tubes for most prints.' },
+        { value: 'fine', label: 'Fine', tip: 'Subdivided three times: the smoothest tubes, and a large file.' },
+      ] : [
         { value: 'draft', label: 'Draft', tip: 'A coarser surface and a smaller file, quick to make.' },
         { value: 'normal', label: 'Normal', tip: 'Smooth tubes for most prints.' },
         { value: 'fine', label: 'Fine', tip: 'The smoothest tubes, and the largest file.' },
@@ -179,7 +188,8 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onPng, onSave, onOpen, det
       </div>
       {s.tipWidth < FDM_MIN && <p className="hint">Tips are {mm(s.tipWidth, 2)} wide: fine on a resin printer; a filament printer needs about {FDM_MIN} mm (Look tab).</p>}
     </Section>
-    <Section title="For other apps" tip="Centre lines and pictures for Blender, Rhino, Houdini and illustration.">
+    <Section title="For other apps" tip="The SubD net, centre lines and pictures for Rhino, Blender, Fusion, Houdini and illustration.">
+      <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes’ SubD net as an OBJ, all quads: in Rhino run ToSubD, in Blender add a Subdivision Surface modifier, in Fusion convert the quad mesh to T-Splines." onClick={onNet}><Icon name="export" />OBJ SubD net</Button>
       <Button className="wide" unavailable={nothing} tip="An OBJ of the veins’ centre lines, each group named for its system and width, for Blender, Rhino and Houdini." onClick={onObj}><Icon name="export" />OBJ centre lines</Button>
       <div className="button-row three">
         {[1, 2, 4].map(scale => <Button key={scale} tip={`A PNG picture of the view at ${scale}× the screen’s size.`} onClick={() => onPng(scale)}>PNG {scale}×</Button>)}

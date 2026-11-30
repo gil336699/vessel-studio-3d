@@ -76,3 +76,18 @@ export function centreLines(net: VeinNet, view: VeinView, names: string[]): stri
   for (const [name, list] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) lines.push(`g ${name}`, ...list)
   return `${lines.join('\n')}\n`
 }
+
+// OBJ SubD net: the smooth tubes' control net, all quads, one object for each part, in millimetres with Z up. Rhino
+// (ToSubD), Blender (a Subdivision Surface modifier) and Fusion (Convert, Quad Mesh to T-Splines) make the same smooth
+// tubes from it, to keep editing.
+export function subdNetObj(nets: { name: string; positions: ArrayLike<number>; quads: ArrayLike<number> }[]): string {
+  const lines = ['# Vessel Studio 3D SubD net: Catmull–Clark control net of the tubes, all quads, millimetres, Z up']
+  let base = 1
+  for (const n of nets) {
+    lines.push(`o ${n.name.replace(/\s+/g, '_')}`)
+    for (let i = 0; i < n.positions.length; i += 3) lines.push(`v ${n.positions[i].toFixed(4)} ${n.positions[i + 1].toFixed(4)} ${n.positions[i + 2].toFixed(4)}`)
+    for (let f = 0; f < n.quads.length; f += 4) lines.push(`f ${n.quads[f] + base} ${n.quads[f + 1] + base} ${n.quads[f + 2] + base} ${n.quads[f + 3] + base}`)
+    base += n.positions.length / 3
+  }
+  return `${lines.join('\n')}\n`
+}

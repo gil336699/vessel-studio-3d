@@ -8,19 +8,19 @@ import { TabPanel, Tabs } from './components/Tabs'
 import { TooltipLayer } from './components/Tooltip'
 import { Viewport, type Pick, type ViewHandle } from './components/Viewport'
 import { builtInModel, defaultRequests, longestSide, modelDoc, rootRequests, scaleMesh, type Design } from './lib/design'
-import { centreLines, stlFile, threeMf } from './lib/exports'
-import { bytes, count } from './lib/format'
+import { centreLines, stlFile, subdNetObj, threeMf } from './lib/exports'
+import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
-import { applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
+import { applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { countSamples } from './lib/tubes'
 import { LINK, veinView } from './lib/view'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
-import type { SkinJob, SkinResult } from './worker/export.worker'
+import type { NetJob, SkinJob, SkinResult, TubeStyle } from './worker/export.worker'
 import { version } from '../package.json'
 
 // Written into project files; it comes from package.json, so it moves with every release.
@@ -80,6 +80,7 @@ export function App() {
   // The system the next root starts: the chosen one, while there are that many.
   const system = chosenSystem < s.systems ? chosenSystem : 0
   const [detail, setDetail] = useState<Detail>('normal')
+  const [tubes, setTubes] = useState<TubeStyle>('subd')
   const [transparent, setTransparent] = useState(false)
   const [exporting, setExporting] = useState<string | false>(false)
   const handle = useRef<ViewHandle | null>(null)
@@ -208,20 +209,23 @@ export function App() {
   }
   const skinWorker = useRef<Worker | null>(null)
   const jobs = useRef(0)
-  const buildSkin = (view: ReturnType<typeof veinView>): Promise<Extract<SkinResult, { ok: true }>> => new Promise((resolve, reject) => {
+  const runJob = (job: SkinJob | NetJob): Promise<Extract<SkinResult, { ok: true }>> => new Promise((resolve, reject) => {
     skinWorker.current ??= new Worker(new URL('./worker/export.worker.ts', import.meta.url), { type: 'module' })
-    const id = ++jobs.current
     const w = skinWorker.current
-    w.onmessage = (event: MessageEvent<SkinResult>) => { if (event.data.id !== id) return; if (event.data.ok) resolve(event.data); else reject(new Error(event.data.message)) }
+    w.onmessage = (event: MessageEvent<SkinResult>) => { if (event.data.id !== job.id) return; if (event.data.ok) resolve(event.data); else reject(new Error(event.data.message)) }
     w.onerror = event => reject(new Error(event.message || 'The export worker stopped.'))
-    const job: SkinJob = { id, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail] }
     w.postMessage(job, job.parts.map(p => p.segs.buffer))
   })
+  const buildSkin = async (view: ReturnType<typeof veinView>) => {
+    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail] })
+    if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
+    return done
+  }
   const exportSkin = async (kind: 'stl' | '3mf') => {
     if (nothing || exporting) return
     await model.halt()
     setExporting('Building the tube skin…')
-    setStatus({ text: 'Building the watertight tube skin… This can take a few seconds for many veins.' })
+    setStatus({ text: tubes === 'subd' ? 'Building the smooth SubD tubes…' : 'Building the watertight tube skin… This can take a few seconds for many veins.' })
     try {
       // The veins as they are now growth has stopped, with every width settled: the view drawn while growing can be a
       // few steps behind, and interwoven systems are only narrowed apart once growth pauses.
@@ -235,7 +239,7 @@ export function App() {
       const size = data instanceof Blob ? data.size : data.byteLength
       const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : 'model/3mf', kind === 'stl' ? 'STL model' : '3MF model')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${s.mode === 'surface' && joined && !open ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}`,
+        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${s.mode === 'surface' && joined && !open ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.style === 'subd' ? ' Where two tubes pass through each other, your slicer joins them; Solid tubes never cross.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}`,
         warning: problems > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
@@ -251,6 +255,22 @@ export function App() {
     const result = await saveFile(`${baseName}-centre-lines.obj`, text, 'model/obj', 'OBJ centre lines')
     if (result === 'saved' || result === 'downloaded') setStatus({ text: `OBJ ${result}: ${count(now.points)} points, grouped by system and width.` })
   }
+  const exportNet = async () => {
+    if (nothing || exporting) return
+    await model.halt()
+    setExporting('Building the SubD net…')
+    try {
+      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(veinView(model.mirror.view(), s, { separate: true })) })
+      if (done.kind !== 'net') throw new Error('The export worker sent the wrong result.')
+      const text = subdNetObj(done.nets)
+      const quads = done.nets.reduce((n, p) => n + p.quads.length / 4, 0)
+      const result = await saveFile(`${baseName}-subd-net.obj`, text, 'model/obj', 'OBJ SubD net')
+      if (result === 'saved' || result === 'downloaded') setStatus({ text: `OBJ SubD net ${result}: ${count(quads)} quads, ${bytes(text.length)}. In Rhino, run ToSubD on it; in Blender, add a Subdivision Surface modifier.` })
+      else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
+    } catch (error) {
+      setStatus({ text: `The SubD net couldn’t be made: ${error instanceof Error ? error.message : String(error)}`, warning: true })
+    } finally { setExporting(false) }
+  }
   const exportPng = async (scale: number) => {
     const blob = await handle.current?.capture(scale, transparent)
     if (!blob) { setStatus({ text: 'The picture couldn’t be made. Try again.', warning: true }); return }
@@ -260,6 +280,11 @@ export function App() {
 
   const estimate = useMemo(() => {
     if (tab !== 'export' || running || !view.count) return 'Grow some veins to see the file size.'
+    // Smooth tubes: about four quads of net for each vein segment, each subdivided into four, two triangles a quad.
+    if (tubes === 'subd') {
+      const tris = 4 * view.count * 4 ** SUBD_LEVELS[detail] * 2
+      return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.`
+    }
     // The tube surface over the grid spacing's square, about two triangles a square.
     let tip = Infinity, area = 0
     for (let o = 0; o < view.segs.length; o += 8) {
@@ -269,8 +294,8 @@ export function App() {
     const v = Math.max(1e-3, tip / DETAIL_PER_TIP[detail])
     const samples = countSamples(view.segs, v)
     const tris = Math.min(samples * 0.15, (2.2 * area) / (v * v))
-    return `About ${count(Math.round(tris / 1e4) * 1e4)} triangles, ${bytes(tris * 50)} as STL.`
-  }, [tab, running, view, detail])
+    return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.`
+  }, [tab, running, view, detail, tubes])
 
   const canGrow: string | false = !model.ready ? 'The model is still being prepared.' : model.placingRoots ? 'The roots are being placed.'
     : roots === 0 ? 'No roots yet: click the model with the Roots tool (O) to add one.'
@@ -364,7 +389,7 @@ export function App() {
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} detail={detail} setDetail={setDetail} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
           joined={joined} setJoined={setJoined} open={open}
           onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />

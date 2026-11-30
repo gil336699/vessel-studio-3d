@@ -17,6 +17,8 @@ export function long(valueMm: number): string {
 }
 
 export const count = (n: number) => Math.round(n).toLocaleString('en-US')
+// A rough number to two figures, for estimates: 128 is about 130, 608,448 about 610,000.
+export const about = (n: number) => { if (n < 100) return Math.round(n); const unit = 10 ** (Math.floor(Math.log10(n)) - 1); return Math.round(n / unit) * unit }
 
 // "1 vein" or "3 veins".
 export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`
