@@ -210,6 +210,10 @@ describe('SubD pipes', () => {
 
   // A preset grown as the app grows it, for `steps` steps, and its segments.
   function grown(id: string, steps: number, patch: Partial<Settings> = {}) {
+    const { net, s } = grownNet(id, steps, patch)
+    return veinView(net, s, { separate: true }).segs
+  }
+  function grownNet(id: string, steps: number, patch: Partial<Settings> = {}) {
     const p = PRESETS.find(q => q.id === id)!
     const model = builtInModel(p.model!)
     const s = { ...applyPreset({ ...DEFAULTS, model: p.model! }, p.id as PresetName, longestSide(model.mesh)), ...patch }
@@ -222,7 +226,7 @@ describe('SubD pipes', () => {
     const dom = s.mode === 'inside' ? new InsideDomain(buildSdf(model.mesh).sdf) : new SurfaceDomain(model.mesh)
     const e = new Engine(dom, ready.attractors, params, { roots })
     for (let k = 0; k < steps && e.stepOnce() && !e.done; k++) { /* grow */ }
-    return veinView({ x: e.x, y: e.y, z: e.z, parent: e.parent, sys: e.sys, joins: e.joins, links: e.links, points: e.points }, s, { separate: true }).segs
+    return { net: { x: e.x, y: e.y, z: e.z, parent: e.parent, sys: e.sys, joins: e.joins, links: e.links, points: e.points }, s }
   }
 
   it('makes a real grown network one closed piece with no open edges', () => {
@@ -236,12 +240,15 @@ describe('SubD pipes', () => {
 
   it('closes a tree grown with Loops on, every twig and bump in one piece', () => {
     // The Tree preset with Loops on, grown to the end: 1.2.0 left 40–88 open edges here, where short bridges landed
-    // back on their own tube.
-    const { mesh, stats } = subdSkin(grown('tree', 4000, { loops: true, seed: 2 }), 1)
-    expect(edgeProblems(mesh.indices)).toBe(0)
-    expect(pieces(mesh.indices, mesh.positions.length / 3)).toBe(1)
-    expect(signedVolume(mesh.positions, mesh.indices)).toBeGreaterThan(0)
-    expect(stats.bumps).toBeGreaterThan(20)
+    // back on their own tube. Its short twigs, the bumps, are kept here (Leave out stubs off), and left out after.
+    const { net, s } = grownNet('tree', 4000, { loops: true, seed: 2 })
+    for (const tidy of [false, true]) {
+      const { mesh, stats } = subdSkin(veinView(net, { ...s, tidy }, { separate: true }).segs, 1)
+      expect(edgeProblems(mesh.indices)).toBe(0)
+      expect(pieces(mesh.indices, mesh.positions.length / 3)).toBe(1)
+      expect(signedVolume(mesh.positions, mesh.indices)).toBeGreaterThan(0)
+      if (!tidy) expect(stats.bumps).toBeGreaterThan(20)
+    }
   }, 60000)
 
   it('makes a grown network of loops closed and whole, every corner a number', () => {

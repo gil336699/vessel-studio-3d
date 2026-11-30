@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 2026-11-30
+
+Cleaner loops, as in Vessel Studio 1.6.0. Only designs with Loops on change.
+
+- **Loops close where veins stop just short of each other.** When growth stops, a vein end within the kill distance of another vein of its own system, more than 8 segments away along the tree, joins it, so the loop closes. Before, a vein that set out toward an attractor another vein reached first stopped a hair short and left the loop open: 61 such ends on Lattice, now 3. With Loops on, Organ vessels, Coral, Surface vessels and Tree went from 72–156 to none. A join keeps the edge clearance from the wall or the rims, and interwoven systems keep the Gap, so a few near misses stay open where those rules refuse the join.
+- **Leave out stubs,** a new switch under Loops, on by default, leaves vein ends of one or two segments out of the view and every export (STL, 3MF, both OBJs). They were 76–93 % of the vein ends with Loops on: the short ticks poking into the loops. Longer free ends stay. The view tidies once growth pauses, as tips still growing are short too. Switching it doesn't grow the veins again.
+- Veins with Loops on don't zig-zag (their main veins turn 2–10° from one segment to the next), so Keep heading stays as it was.
+- Open veins, and Inlet to outlet, grow exactly as in 1.2.1.
+
 ## 1.2.1 2026-11-30
 
 Fixes to Smooth tubes from an independent code review.

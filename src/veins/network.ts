@@ -41,6 +41,29 @@ export function trimDeadEnds(parent: ArrayLike<number>, n: number, links: ArrayL
   return keep
 }
 
+// Loops: vein ends that are stubs of at most `max` segments back to a fork, a join or a root, left out. Closed growth
+// leaves many: a vein that set out toward an attractor another vein reached first stops a segment or two along. Longer
+// free ends stay, as real leaves have freely ending veinlets in their loops. `fixed` marks entry points (a point whose
+// parent is one is a root); `keep` already marks points left out (0). Returns 1 for each point kept (Vessel Studio 1.6.0).
+export function pruneStubs(parent: ArrayLike<number>, n: number, joins: ArrayLike<number>, max: number,
+  fixed?: ArrayLike<number> | null, keep?: Uint8Array | null): Uint8Array {
+  const out = keep ? keep.slice() : new Uint8Array(n).fill(1)
+  const kids = new Int32Array(n), joined = new Uint8Array(n)
+  for (let v = 0; v < n; v++) if (parent[v] >= 0 && out[v]) kids[parent[v]]++
+  for (let i = 0; i < joins.length; i++) joined[joins[i]] = 1
+  const root = (v: number) => parent[v] < 0 || !!(fixed && fixed[parent[v]])
+  const run: number[] = []
+  for (let v = 0; v < n; v++) {
+    if (!out[v] || kids[v] !== 0 || joined[v] || root(v) || (fixed && fixed[v])) continue
+    run.length = 0
+    run.push(v)
+    let a = parent[v]
+    while (!root(a) && kids[a] === 1 && !joined[a] && run.length <= max) { run.push(a); a = parent[a] }
+    if (run.length <= max) for (const r of run) out[r] = 0
+  }
+  return out
+}
+
 // Width (mm) of the vein arriving at each point. Murray's law: at each fork the parent's width^n is the sum of its
 // children's, starting from the tip width at every end, so a vein feeding m ends is tip × m^(1/n) wide, up to the
 // widest width. Even gives every vein the tip width.

@@ -1,15 +1,18 @@
 // What the view draws and the exports hold, from the grown veins: every segment as a round cone with its Murray widths,
-// coloured by system. Join trims the dead ends when Trim dead ends is on; Interweave narrows tubes where two systems
-// pass closer than the gap. One function for both, so an export always matches the view.
-import { separateWidths, trimDeadEnds, veinWidths } from '../veins/network'
+// coloured by system. Join trims the dead ends when Trim dead ends is on; Loops leave out stubs when Leave out stubs is
+// on; Interweave narrows tubes where two systems pass closer than the gap. One function for both, so an export always matches the view.
+import { pruneStubs, separateWidths, trimDeadEnds, veinWidths } from '../veins/network'
 import { interweaving, joining, widthSettings, type Settings } from './settings'
 
 export type VeinNet = {
   x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number>; parent: ArrayLike<number>; sys: ArrayLike<number>
   joins: ArrayLike<number>; links: ArrayLike<number>; points: number
+  fixed?: ArrayLike<number> // 1 for entry points
 }
 
 export const LINK = 255
+// The longest stub Leave out stubs leaves out, in segments.
+export const STUB_SEGMENTS = 2
 
 export type VeinView = {
   // Round cones, [ax, ay, az, bx, by, bz, ra, rb] each, and the system each belongs to (LINK for a join between trees).
@@ -19,10 +22,12 @@ export type VeinView = {
   narrowed: number; closest: number
 }
 
-export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean } = {}): VeinView {
+// settled: growth has paused. Stubs are left out only then, as tips still growing are stubs too.
+export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; settled?: boolean } = {}): VeinView {
   const n = net.points
   // Trimming needs joins to keep: before the trees meet, every end is a dead end, and trimming would leave nothing.
-  const keep = joining(s) && s.trim && net.links.length > 0 ? trimDeadEnds(net.parent, n, net.links) : null
+  let keep = joining(s) && s.trim && net.links.length > 0 ? trimDeadEnds(net.parent, n, net.links) : null
+  if (opts.settled !== false && s.loops && !joining(s) && s.tidy) keep = pruneStubs(net.parent, n, net.joins, STUB_SEGMENTS, net.fixed, keep)
   let widths = veinWidths(net.parent, n, widthSettings(s), keep)
   let narrowed = 0, closest = Infinity
   if (interweaving(s) && opts.separate !== false) {

@@ -165,7 +165,8 @@ STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says
 | Segment length | 0.1–20 mm. How far a vein grows each step. Shorter makes smoother, finer veins. |
 | Kill distance | 0.1–30 mm. An attractor this close to a vein that can see it is reached. Larger leaves more space between veins. |
 | Attraction distance | 0–200 mm. How far a vein senses attractors; 0 means no limit. A limit makes veins grow out from the roots in waves. |
-| Loops | Veins that reach the same attractor from two sides join there, closing loops into a net. Each attractor pulls every vein point of its relative neighbourhood (Runions et al. 2005). Veins less than 8 segments apart along the tree don't join. |
+| Loops | Veins that reach the same attractor from two sides join there, closing loops into a net. Each attractor pulls every vein point of its relative neighbourhood (Runions et al. 2005). Veins less than 8 segments apart along the tree don't join. When growth stops, a vein end within the kill distance of another vein of its own system joins it, if the join keeps the edge clearance (and, interwoven, the Gap). |
+| Leave out stubs | With Loops on, on by default: vein ends of one or two segments back to a fork, a join or a root are left out of the view and every export, once growth pauses. Longer free ends stay. |
 | Keep heading | 0–0.95. How much of its last direction a vein keeps. More makes long, smooth vessels. |
 | Wiggle | 0–1.5. A seeded wobble on each step. |
 | Pull, Pull toward | 0–1: a steady pull on every step, Up, Down, Out from the root, or In toward the model's middle. Up is +Z, as in CAD apps and slicers. |
@@ -213,6 +214,8 @@ Each step does three things.
    - With Loops off, a refused step uses up the attractors it would have reached, since a vein or the wall already fills that space.
 3. **Add.** The step's new points go in together, so the result never depends on the order points are visited.
 
+With Loops on, when growth stops, each vein end (no child, no join) joins its nearest vein point of its own system within the kill distance, if they are more than 8 segments apart along the tree and the straight join keeps the edge clearance from the wall or the rims, and, interwoven, the Gap from the other systems. Such an end lost the attractor it grew toward to another vein and stopped just short of it.
+
 **The model.** To grow inside, the model is sampled on a grid of about 200 points along its longest side, as a signed distance to its skin, using Growth Studio's voxel tools. A flood fill from the grid's edge finds the outside. An open model has its openings capped flat first, and sealed hollows are found by a vote of three rays. To grow on the surface, a bounding volume hierarchy (three-mesh-bvh) finds the nearest point of the skin. Normals are blended across each corner, but kept sharp where faces meet at more than 60°.
 
 **Two systems.** Join and Interweave are described under [Systems](#systems). Join follows the mutual tree attraction that Kinstlinger et al. (2020) designed with Nervous System. Interweave keeps two tubes apart by the sum of their radii plus the gap, as Hohl et al. (2025) do for supplying and draining trees.
@@ -248,10 +251,26 @@ Measured on 2026-11-23, and the Smooth tubes on 2026-11-29, on this Mac (Apple M
 | Tree | Tree, inside | 2,500, near the wall | 0.64 s | 4,967 | 5 | |
 | Coral | Sphere, inside | 4,000, random | 0.67 s | 12,292 | 0 | |
 | Surface vessels | Heart, surface | 3,000 | 0.76 s | 5,089 | 0 | |
-| Lattice | Vase, surface | 2,500 | 1.46 s | 7,094 | 1 | 1,089 loops |
+| Lattice | Vase, surface | 2,500 | 1.46 s | 7,094 | 1 | 1,137 loops, 48 of them near misses closed as growth stopped |
 | Roots round a pot | Pot, surface | 2,500 | 0.74 s | 5,629 | 2 | |
 | Inlet to outlet | Lens, inside, Join | 900, shared | 0.56 s | 3,427 | 6 | 467 joins, 311 dead ends trimmed |
 | Two interwoven | Lens, inside, Interweave | 3,000 each | 1.14 s | 9,982 | 234 of 6,000 | Closest gap 0.60 mm, as set |
+
+### Loops (1.3.0)
+
+The presets with Loops on, measured headless on 2026-11-30. Near misses are vein ends within the kill distance of their own system, more than 8 segments away along the tree. Stubs are vein ends of one or two segments, which Leave out stubs leaves out. Zig-zag is the mean turn from one segment to the next along veins that feed at least 64 ends.
+
+| Design | Near misses, 1.2.1 → 1.3.0 | Vein ends, 1.2.1 → 1.3.0 | Stubs of those ends, left out | Zig-zag |
+| --- | --- | --- | --- | --- |
+| Lattice | 61 → 3 | 163 → 105 | 98 | 2.0° |
+| Organ vessels, Loops on | 156 → 0 | 377 → 221 | 209 | 6.4° |
+| Coral, Loops on | 155 → 0 | 655 → 500 | 381 | 20.5°, as with Loops off: its Wiggle is 0.7 |
+| Surface vessels, Loops on | 105 → 0 | 232 → 127 | 119 | 3.1° |
+| Tree, Loops on | 141 → 0 | 237 → 96 | 86 | 5.4° |
+| Roots round a pot, Loops on | 72 → 2 | 186 → 116 | 104 | 2.9° |
+| Two interwoven, Loops on | 1,447 → 414 | 3,019 → 1,986 | 1,847 | 9.6° |
+
+The near misses left are joins the rims or the Gap refuse. Along every join, the veins keep at least the edge clearance from the wall or rims. With Loops off, every preset grows bit for bit as in 1.2.1.
 
 At the default Speed of 3 steps a frame, growth is held to the screen: about 170 steps a second (Coral grew 112 steps in 0.67 s). Surface vessels was timed again for 1.1.2 on a busy machine; the others grow exactly as with 1.1.0. Over six seeds, 1.1.0 left as many attractors as 1.0.0 on these models, give or take a few: 33 and 33 in all for Tree, 26 and 26 for Organ vessels, 10 and 12 for Surface vessels.
 

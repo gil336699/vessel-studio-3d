@@ -18,8 +18,9 @@ export type Settings = {
   clearance: number
   // Systems growing together: 1, 2 or 3, and how two couple.
   systems: number; coupling: Coupling; gap: number; repel: number; tipPull: number; trim: boolean
-  // Growth. attraction 0 means no limit.
-  segment: number; kill: number; attraction: number; loops: boolean
+  // Growth. attraction 0 means no limit. tidy: with loops, stubs of one or two segments are left out of the view and
+  // exports once growth pauses.
+  segment: number; kill: number; attraction: number; loops: boolean; tidy: boolean
   inertia: number; wiggle: number; pull: number; pullMode: PullMode; apart: boolean; speed: number
   // Look
   widthRule: WidthRule; tipWidth: number; maxWidth: number; exponent: number
@@ -34,7 +35,7 @@ export const DEFAULTS: Settings = {
   count: 3000, insidePlacement: 'even', surfacePlacement: 'even', shell: 6, seed: 1,
   clearance: 1,
   systems: 1, coupling: 'join', gap: 0.6, repel: 0.3, tipPull: 0.6, trim: true,
-  segment: 1, kill: 2, attraction: 0, loops: false,
+  segment: 1, kill: 2, attraction: 0, loops: false, tidy: true,
   inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3,
   widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
@@ -124,7 +125,7 @@ export const PRESETS: { id: PresetName; label: string; tip: string; values: Pres
   { id: 'surface', label: 'Surface vessels', tip: 'Vessels across a surface, like coronary arteries over a heart.', model: 'heart', roots: 'top',
     values: { mode: 'surface', systems: 1, count: 3000, surfacePlacement: 'even', inertia: 0.35, wiggle: 0.05, pull: 0, loops: false, exponent: 2.5, colorA: '#b3261e' } },
   { id: 'lattice', label: 'Lattice', tip: 'Veins that meet and join into one connected net over a vase: a lamp shade or vase to print as veins alone.', model: 'vase', roots: 'rim',
-    values: { mode: 'surface', systems: 1, count: 2500, surfacePlacement: 'even', inertia: 0.1, wiggle: 0.05, pull: 0, loops: true, exponent: 2.2, colorA: '#2f4a1f' } },
+    values: { mode: 'surface', systems: 1, count: 2500, surfacePlacement: 'even', inertia: 0.1, wiggle: 0.05, pull: 0, loops: true, tidy: true, exponent: 2.2, colorA: '#2f4a1f' } },
   { id: 'roots', label: 'Roots round a pot', tip: 'Roots that start at the rim and grow down and round a pot.', model: 'pot', roots: 'rim',
     values: { mode: 'surface', systems: 1, count: 2500, surfacePlacement: 'even', inertia: 0.4, wiggle: 0.2, pull: 0.25, pullMode: 'down', loops: false, exponent: 2.4, colorA: '#7a5230' } },
   { id: 'join', label: 'Inlet to outlet', tip: 'An inlet tree and an outlet tree grow from opposite ends and join where they meet, so flow can pass through (mutual tree attraction).', model: 'lens', roots: 'ends',

@@ -702,6 +702,8 @@ export class Engine {
     }
     // Join: when growth stops, loose tips join the other tree if it is within reach and the join keeps the rules.
     if (stop && this.joining) linkedNow += this.settleLinks()
+    // Loops: when growth stops, vein ends that stopped just short of another vein close the loop there.
+    if (stop && closed) joined += this.closeNearMisses()
     this.done = stop
     this.live -= usedNow.length
     return { grew, joined, linked: linkedNow, used: usedNow }
@@ -724,6 +726,53 @@ export class Engine {
       made++
     }
     return made
+  }
+
+  // Loops, at the end: a vein end (no child, no join) within the kill distance of another vein point of its own system
+  // and piece, more than minLoop segments away along the tree, joins its nearest such point, if the straight join keeps
+  // the domain's rules (clear of the wall inside, of the rims on the surface) and, interwoven, the gap from the other
+  // systems' tubes. Without it, a vein that lost the attractor it grew toward, as another vein reached it first, stops
+  // a hair short of its neighbour, leaving the loop open (Vessel Studio 1.6.0). Returns the number of joins.
+  private closeNearMisses(): number {
+    const P = this.params, n = this.xs.length, T = this.T, clear = Math.max(0, P.clearance)
+    const X = this.xs.data, Y = this.ys.data, Z = this.zs.data, NX = this.nxs.data, NY = this.nys.data, NZ = this.nzs.data
+    const SYS = this.sysOf.data, REG = this.regionOf.data
+    const joined = new Uint8Array(n), L = this.joinList.data
+    for (let i = 0; i < this.joinList.length; i++) joined[L[i]] = 1
+    let made = 0
+    for (let v = 0; v < n; v++) {
+      if (this.kids.data[v] !== 0 || joined[v] || this.fixedFlag.data[v] || this.parents.data[v] < 0) continue
+      let u = -1, near = P.kill * P.kill
+      this.grid.near(X[v], Y[v], Z[v], P.kill, X, Y, Z, (id, d2) => {
+        if (id === v || (T > 1 && SYS[id] !== SYS[v]) || REG[id] !== REG[v] || !(d2 < near || (d2 === near && id < u))) return
+        if (this.treeGap(v, id, P.minLoop) > P.minLoop) { near = d2; u = id }
+      })
+      if (u < 0 || !this.domain.joins(X[v], Y[v], Z[v], NX[v], NY[v], NZ[v], X[u], Y[u], Z[u], NX[u], NY[u], NZ[u], clear)) continue
+      if (this.interweaving && this.crossesOther(v, u)) continue
+      this.joinList.push(v); this.joinList.push(u)
+      joined[v] = 1; joined[u] = 1
+      made++
+    }
+    return made
+  }
+
+  // Interweave: whether a tip-wide tube from vein point a to b would come nearer another system's tube than the gap.
+  private crossesOther(a: number, b: number): boolean {
+    const P = this.params, X = this.xs.data, Y = this.ys.data, Z = this.zs.data, SYS = this.sysOf.data, own = SYS[a]
+    const gap = Math.max(0, P.gap ?? 0), mine = P.widths ? P.widths.tip / 2 : 0
+    const widest = P.widths ? Math.max(P.widths.tip, P.widths.max) / 2 : 0
+    const len = Math.hypot(X[b] - X[a], Y[b] - Y[a], Z[b] - Z[a]), k = Math.max(1, Math.ceil(len / (0.25 * Math.max(1e-9, P.segment))))
+    for (let i = 0; i <= k; i++) {
+      const t = i / k, px = X[a] + (X[b] - X[a]) * t, py = Y[a] + (Y[b] - Y[a]) * t, pz = Z[a] + (Z[b] - Z[a]) * t
+      let hit = false
+      this.grid.near(px, py, pz, gap + mine + widest, X, Y, Z, (id, d2) => {
+        if (SYS[id] === own) return
+        const need = gap + mine + this.radius(id)
+        if (d2 < need * need) { hit = true; return true }
+      })
+      if (hit) return true
+    }
+    return false
   }
 
   // A junction at source s, joined to the veins that arrived there and whose joins keep the domain's rules. Returns the

@@ -99,7 +99,7 @@ export function App() {
   const attractorCount = model.attractors ? model.attractors.p.length / 3 : 0
 
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
-  const view = useMemo(() => veinView(net, s, { separate: !running }), [net, s, running])
+  const view = useMemo(() => veinView(net, s, { separate: !running, settled: !running }), [net, s, running])
   // A handle for checking the app from the browser console while developing; the production build leaves it out.
   useEffect(() => { if (import.meta.env.DEV) (window as unknown as { vs3d: unknown }).vs3d = { net, view, design, stats } }, [net, view, design, stats])
 
