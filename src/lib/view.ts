@@ -16,7 +16,8 @@ export const STUB_SEGMENTS = 2
 
 export type VeinView = {
   // Round cones, [ax, ay, az, bx, by, bz, ra, rb] each, and the system each belongs to (LINK for a join between trees).
-  segs: Float64Array; system: Uint8Array; count: number
+  // The first `grown` run from a vein point's parent to it; the loop joins and the joins between trees come after.
+  segs: Float64Array; system: Uint8Array; count: number; grown: number
   // The width at each point, and which points are drawn.
   widths: Float64Array; keep: Uint8Array | null
   narrowed: number; closest: number
@@ -54,5 +55,5 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
     segs[o++] = r; segs[o++] = r
     system[k++] = LINK
   }
-  return { segs, system, count: k, widths, keep, narrowed, closest }
+  return { segs, system, count: k, grown: count, widths, keep, narrowed, closest }
 }

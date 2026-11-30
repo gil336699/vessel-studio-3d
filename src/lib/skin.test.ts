@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { Engine, type GrowthParams } from '../veins/engine'
+import { buildSdf, InsideDomain, scatterInside } from '../veins/inside'
+import { edgeProblems, meshBounds, signedVolume, type MeshData } from './mesh'
+import { sphere } from './models'
+import { floorOf } from './print'
+import { buildSkins, type TubeStyle } from './skin'
+import { DEFAULTS } from './settings'
+import { veinView } from './view'
+
+// A fork lying on the bed: a vein along x with a branch off to the side, every centre 0.5 mm up, 0.8 mm thick.
+const lying = Float64Array.from([-12, 0, 0.5, 0, 0, 0.5, 0.4, 0.4, 0, 0, 0.5, 12, 0, 0.5, 0.4, 0.4, 0, 0, 0.5, 8, 8, 0.5, 0.4, 0.4])
+
+// The area of the faces lying flat on the floor, facing down.
+function flatArea(m: MeshData, floor: number) {
+  const P = m.positions, I = m.indices
+  let area = 0
+  for (let f = 0; f < I.length; f += 3) {
+    const a = I[f] * 3, b = I[f + 1] * 3, c = I[f + 2] * 3
+    if (Math.max(Math.abs(P[a + 2] - floor), Math.abs(P[b + 2] - floor), Math.abs(P[c + 2] - floor)) > 1e-5) continue
+    // Seen from above, a face that looks down turns clockwise.
+    area -= ((P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[c] - P[a]) * (P[b + 1] - P[a + 1])) / 2
+  }
+  return area
+}
+
+const part = (segs: Float64Array) => [{ name: 'Vessels', color: '#000000', segs }]
+
+describe('a flat base', () => {
+  for (const style of ['subd', 'voxel'] as TubeStyle[]) {
+    it(`sits ${style === 'subd' ? 'Smooth' : 'Solid'} tubes lying lowest flat on the bed, closed, with their tops as they were`, () => {
+      const floor = floorOf(lying)!
+      expect(floor).toBe(0.5)
+      const round = buildSkins(style, part(lying), 2, 2).parts[0], cut = buildSkins(style, part(lying), 2, 2, floor).parts[0]
+      expect(cut.problems).toBe(0)
+      const b0 = meshBounds(round.positions), b1 = meshBounds(cut.positions)
+      expect(b0.lo[2]).toBeLessThan(floor - 0.3)
+      expect(b1.lo[2]).toBeGreaterThanOrEqual(floor - 1e-5)
+      expect(b1.hi[2]).toBeCloseTo(b0.hi[2], 3)
+      // A flat strip about the veins' width along their length (32 mm of vein, 0.8 mm wide) where they meet the bed.
+      expect(flatArea(cut, floor)).toBeGreaterThan(0.8 * 32 * 0.8)
+      expect(flatArea(round, floor)).toBeLessThan(1)
+      // Half of each vein is cut away.
+      const v0 = signedVolume(round.positions, round.indices), v1 = signedVolume(cut.positions, cut.indices)
+      expect(v1 / v0).toBeGreaterThan(0.4)
+      expect(v1 / v0).toBeLessThan(0.62)
+    })
+  }
+
+  it('stands a grown tree on a flat foot at its entry, closed, in both styles', () => {
+    const p: GrowthParams = {
+      segment: 1, kill: 2, attraction: 0, topology: 'open', inertia: 0.25, wiggle: 0.1, pull: 0.3, pullMode: 'up', crowd: 0.45,
+      clearance: 0.8, minLoop: 8, maxPoints: 200_000, seed: 3, minRise: Math.PI / 4,
+    }
+    const ball = new InsideDomain(buildSdf(sphere(15, 3), 70).sdf)
+    const a = { p: scatterInside(ball, { count: 600, placement: 'even', seed: 2, clearance: 0.8, shell: 3 }).p, n: null }
+    const e = new Engine(ball, a, p, { roots: [ball.rootFromSkin([0, 0, -15], [0, 0, -1], 0.8, 1)!] })
+    for (let s = 0; s < 3000 && e.stepOnce() && !e.done; s++) { /* grow */ }
+    const fixed = new Uint8Array(e.points)
+    for (const i of e.fixedPoints()) fixed[i] = 1
+    const view = veinView({ x: e.x, y: e.y, z: e.z, parent: e.parent, sys: e.sys, joins: e.joins, links: e.links, points: e.points, fixed }, DEFAULTS)
+    const floor = floorOf(view.segs)!
+    // The lowest centre is where the trunk enters, on the ball's skin.
+    expect(floor).toBeCloseTo(e.z[e.fixedPoints()[0]], 9)
+    for (const style of ['subd', 'voxel'] as TubeStyle[]) {
+      const cut = buildSkins(style, part(view.segs), 1.6, 1, floor).parts[0]
+      expect(edgeProblems(cut.indices)).toBe(0)
+      expect(meshBounds(cut.positions).lo[2]).toBeGreaterThanOrEqual(floor - 1e-5)
+      expect(flatArea(cut, floor)).toBeGreaterThan(0.5 * Math.PI * (view.widths[e.fixedPoints()[0]] / 2) ** 2)
+    }
+  })
+})

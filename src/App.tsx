@@ -11,6 +11,7 @@ import { builtInModel, defaultRequests, longestSide, modelDoc, rootRequests, sca
 import { centreLines, stlFile, subdNetObj, threeMf } from './lib/exports'
 import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
+import { floorOf } from './lib/print'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
@@ -45,13 +46,16 @@ function firstDesign(): { design: Design; saved: boolean } {
 const rootlessText = (left: number, rootless: number, several: boolean) =>
   `Stopped: ${rootless >= left ? `all ${count(left)}` : `${count(rootless)} of the ${count(left)}`} attractors left ${rootless === 1 && left > 1 ? 'is' : 'are'} on a part of the model with no root${several ? ' of their system' : ''}. Click it with the Roots tool (O) to grow there too.`
 
-const DONE_TEXT: Record<string, (left: number, total: number, rootless: number, several: boolean) => string> = {
+const DONE_TEXT: Record<string, (left: number, total: number, rootless: number, several: boolean, rise: number) => string> = {
   reached: () => 'Done: every attractor is reached.',
-  // A few left over is normal: no vein has a clear path to them. Most left over means the veins had no room.
-  stalled: (left, total, rootless, several) => rootless > 0
+  // A few left over is normal: no vein has a clear path to them. Most left over means the veins had no room, or, with Min
+  // rise, lie lower or flatter than the veins may climb to.
+  stalled: (left, total, rootless, several, rise) => rootless > 0
     ? rootlessText(left, rootless, several)
     : left <= Math.max(3, 0.02 * total)
     ? `Done: all but ${count(left)} of ${count(total)} attractors are reached; no vein has a clear path to the rest.`
+    : rise > 0
+    ? `Stopped: ${count(left)} of ${count(total)} attractors can’t be reached climbing at ${rise}° or steeper. A lower Min rise, or a root further down, reaches more.`
     : left > 0.5 * total
       ? `Stopped early: ${count(left)} of ${count(total)} attractors can’t be reached. The model may be too thin, or the roots boxed in: try a smaller edge clearance or segment, another root, or the other mode.`
       : `Stopped: ${count(left)} of ${count(total)} attractors can’t be reached from here. A longer segment, a shorter kill distance or another root may help.`,
@@ -85,6 +89,8 @@ export function App() {
   const system = chosenSystem < s.systems ? chosenSystem : 0
   const [detail, setDetail] = useState<Detail>('normal')
   const [tubes, setTubes] = useState<TubeStyle>('subd')
+  // Cut the tubes flat at the lowest vein, so they sit flat on the bed.
+  const [flat, setFlat] = useState(false)
   const [transparent, setTransparent] = useState(false)
   const [exporting, setExporting] = useState<string | false>(false)
   const handle = useRef<ViewHandle | null>(null)
@@ -100,6 +106,10 @@ export function App() {
 
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
   const view = useMemo(() => veinView(net, s, { separate: !running, settled: !running }), [net, s, running])
+  // Printed with the model, the veins sit on it and the model's own base stands on the bed.
+  const withModel = s.mode === 'surface' && joined && !open
+  const flatOff: string | false = withModel ? 'Printed with the model, the model’s own base stands on the bed, and the veins sit above it.' : false
+  const floor = useMemo(() => (flat && !flatOff ? floorOf(view.segs) : null), [flat, flatOff, view])
   // A handle for checking the app from the browser console while developing; the production build leaves it out.
   useEffect(() => { if (import.meta.env.DEV) (window as unknown as { vs3d: unknown }).vs3d = { net, view, design, stats } }, [net, view, design, stats])
 
@@ -223,7 +233,7 @@ export function App() {
     return reply
   }
   const buildSkin = async (view: ReturnType<typeof veinView>) => {
-    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail] })
+    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null })
     if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
     return done
   }
@@ -239,14 +249,13 @@ export function App() {
       const skin = await buildSkin(veinView(model.mirror.view(), s, { separate: true }))
       const problems = skin.parts.reduce((n, p) => n + p.problems, 0)
       // Joined: the model goes in as well, as another part of the same object; the slicer joins them into one solid.
-      const withModel = s.mode === 'surface' && joined && !open
       const parts = withModel ? [...skin.parts, { name: 'Model', color: s.modelColor, positions: design.model.mesh.positions, indices: design.model.mesh.indices, problems: 0 }] : skin.parts
       const tris = parts.reduce((n, p) => n + p.indices.length / 3, 0)
       const data = kind === 'stl' ? stlFile(parts, 'Vessel Studio 3D') : await threeMf(parts, baseName, withModel)
       const size = data instanceof Blob ? data.size : data.byteLength
       const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : 'model/3mf', kind === 'stl' ? 'STL model' : '3MF model')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${s.mode === 'surface' && joined && !open ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
+        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
         warning: problems > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
@@ -361,11 +370,11 @@ export function App() {
   }, [atRisk])
 
   const counts = `${count(stats.points)} vein ${stats.points === 1 ? 'point' : 'points'} · ${count(stats.live)} ${stats.live === 1 ? 'attractor' : 'attractors'} left · step ${count(stats.step)}`
-  const doneText = stats.done ? DONE_TEXT[stats.done](stats.live, attractorCount, stats.rootless, s.systems > 1) : ''
+  const doneText = stats.done ? DONE_TEXT[stats.done](stats.live, attractorCount, stats.rootless, s.systems > 1, s.minRise) : ''
   const statusText = status?.text ?? (model.stopping ? 'Stopping after the current step…'
     : running ? `Growing · ${counts}` : !model.ready ? 'Preparing the model…' : model.placingRoots ? 'Placing the roots…'
       : missingText ? missingText
-        : doneText ? (stats.done === 'reached' ? `${doneText} ${counts}${joining(s) ? ` · ${count(net.links.length / 2)} joins` : ''}` : doneText) : roots ? `Ready: press Grow. ${counts}` : DONE_TEXT.empty(0, 0, 0, false))
+        : doneText ? (stats.done === 'reached' ? `${doneText} ${counts}${joining(s) ? ` · ${count(net.links.length / 2)} joins` : ''}` : doneText) : roots ? `Ready: press Grow. ${counts}` : DONE_TEXT.empty(0, 0, 0, false, 0))
 
   return <main className="studio">
     <TooltipLayer />
@@ -399,7 +408,7 @@ export function App() {
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
           joined={joined} setJoined={setJoined} open={open}
           onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />
@@ -429,7 +438,7 @@ export function App() {
     {showQuickStart && phone && <QuickStart onClose={closeQuickStart} />}
 
     <aside className="inspector side-panel glass" aria-label="Measurements">
-      <Inspector s={s} stats={stats} net={net} view={view} mesh={design.model.mesh} modelName={modelName} info={model.info} attractors={attractorCount} running={running} />
+      <Inspector s={s} stats={stats} net={net} view={view} mesh={design.model.mesh} modelName={modelName} info={model.info} attractors={attractorCount} running={running} floor={floor} />
     </aside>
 
     {pending && <ConfirmDialog pending={pending} onCancel={() => setPending(null)} />}

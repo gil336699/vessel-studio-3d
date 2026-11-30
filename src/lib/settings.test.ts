@@ -29,6 +29,14 @@ describe('settings', () => {
     expect(77_000 * 4 ** subdLevels(77_000, 3) * 2).toBeLessThanOrEqual(SUBD_MAX_TRIANGLES)
   })
 
+  it('gives the engine Min rise in radians, from degrees kept between 0 and 80', () => {
+    expect(DEFAULTS.minRise).toBe(0)
+    expect(growthParams(DEFAULTS).minRise).toBe(0)
+    expect(growthParams({ ...DEFAULTS, minRise: 45 }).minRise).toBeCloseTo(Math.PI / 4, 12)
+    expect(sanitizeSettings({ minRise: 120 }).minRise).toBe(80)
+    expect(sanitizeSettings({ minRise: -5 }).minRise).toBe(0)
+  })
+
   it('Join never grows loops, which would close the network on its own', () => {
     const p = growthParams({ ...DEFAULTS, loops: true, systems: 2, coupling: 'join' })
     expect(p.topology).toBe('open')

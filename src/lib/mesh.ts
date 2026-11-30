@@ -173,6 +173,14 @@ export function edgeProblems(indices: ArrayLike<number>) {
   return problems
 }
 
+// A flat base for a closed mesh, such as Smooth tubes: every corner below the floor moves straight up onto it, so what
+// lay below is pressed flat into the base. Every triangle and edge stays, so a closed mesh stays closed.
+export function pressFlat(mesh: MeshData, floor: number): MeshData {
+  const P = mesh.positions.slice()
+  for (let i = 2; i < P.length; i += 3) if (P[i] < floor) P[i] = floor
+  return { positions: P, indices: mesh.indices }
+}
+
 // Volume enclosed by a closed mesh: positive when its triangles face outward.
 export function signedVolume(P: ArrayLike<number>, I: ArrayLike<number>) {
   let volume = 0

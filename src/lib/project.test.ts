@@ -62,10 +62,28 @@ describe('project files with mismatched arrays', () => {
   })
 })
 
+describe('project files and Min rise', () => {
+  it('are version 2 and keep Min rise', () => {
+    const d = { ...design(), settings: { ...design().settings, minRise: 45 } }
+    const text = projectJson(d, 'test')
+    expect(JSON.parse(text).version).toBe(2)
+    expect(parseProject(text).settings.minRise).toBe(45)
+  })
+
+  it('open version 1 files with Min rise off, as they grew', () => {
+    const v1 = JSON.parse(projectJson(design(), 'test'))
+    v1.version = 1
+    delete v1.settings.minRise
+    expect(parseProject(JSON.stringify(v1)).settings.minRise).toBe(0)
+  })
+})
+
 describe('project files saved by earlier versions', () => {
   it('open and carry on growing: a kidney saved by the app at step 25, before 1.0.0', () => {
     const text = readFileSync(new URL('../../test-fixtures/kidney-step-25.vessel3d.json', import.meta.url), 'utf8')
+    expect(JSON.parse(text).version).toBe(1)
     const d = parseProject(text)
+    expect(d.settings.minRise).toBe(0)
     expect(d.model.source).toEqual({ kind: 'built-in', id: 'bean' })
     expect(d.roots).toHaveLength(1)
     expect(d.attractors!.p.length / 3).toBe(3000)

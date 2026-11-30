@@ -22,6 +22,8 @@ export type Settings = {
   // exports once growth pauses.
   segment: number; kill: number; attraction: number; loops: boolean; tidy: boolean
   inertia: number; wiggle: number; pull: number; pullMode: PullMode; apart: boolean; speed: number
+  // Degrees: every grown step climbs at least this steeply from level, so the veins print without supports; 0 is off.
+  minRise: number
   // Look
   widthRule: WidthRule; tipWidth: number; maxWidth: number; exponent: number
   colorA: string; colorB: string; colorC: string; linkColor: string; modelColor: string
@@ -36,7 +38,7 @@ export const DEFAULTS: Settings = {
   clearance: 1,
   systems: 1, coupling: 'join', gap: 0.6, repel: 0.3, tipPull: 0.6, trim: true,
   segment: 1, kill: 2, attraction: 0, loops: false, tidy: true,
-  inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3,
+  inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0,
   widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
   modelLook: 'glass',
@@ -47,7 +49,7 @@ export const LIMITS = {
   count: [100, 60_000], shell: [0.5, 50], seed: [1, 999_999], clearance: [0, 20],
   systems: [1, 3], gap: [0, 20], repel: [0, 1], tipPull: [0, 1],
   segment: [0.1, 20], kill: [0.1, 100], attraction: [0, 2000],
-  inertia: [0, 0.95], wiggle: [0, 1.5], pull: [0, 1], speed: [1, 40],
+  inertia: [0, 0.95], wiggle: [0, 1.5], pull: [0, 1], speed: [1, 40], minRise: [0, 80],
   tipWidth: [0.05, 20], maxWidth: [0.05, 60], exponent: [1.5, 4],
 } as const
 
@@ -92,7 +94,7 @@ export const widthSettings = (s: Settings): WidthSettings => ({ rule: s.widthRul
 export function growthParams(s: Settings): GrowthParams {
   return {
     segment: s.segment, kill: s.kill, attraction: s.attraction, topology: s.loops && !joining(s) ? 'closed' : 'open',
-    inertia: s.inertia, wiggle: s.wiggle, pull: s.pull, pullMode: s.pullMode,
+    inertia: s.inertia, wiggle: s.wiggle, pull: s.pull, pullMode: s.pullMode, minRise: (s.minRise * Math.PI) / 180,
     crowd: s.apart ? 0.45 : 0, clearance: s.clearance, minLoop: 8, maxPoints: 400_000, seed: s.seed,
     systems: s.systems, coupling: s.coupling, gap: s.gap, repel: s.repel, tipPull: s.tipPull, widths: widthSettings(s),
   }

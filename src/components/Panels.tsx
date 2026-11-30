@@ -118,6 +118,9 @@ export function GrowPanel({ s, change, onPreset }: { s: Settings; change: Change
         { value: 'out', label: 'Out', tip: 'Pull veins away from their root.' },
         { value: 'in', label: 'In', tip: 'Pull veins toward the middle of the model.' },
       ]} />
+      <RangeField label="Min rise" value={s.minRise} min={LIMITS.minRise[0]} max={LIMITS.minRise[1]} step={1} digits={0} suffix="°"
+        tip="Every step climbs at least this steeply from level, as a plant holds each branch at a set angle to gravity (its gravitropic set-point angle). At 45° a printer builds the veins without supports. Veins can only climb, so put the roots at the bottom. 0 turns it off."
+        onChange={minRise => change({ minRise: Math.round(minRise) }, 'minRise')} />
       <SwitchField label="Keep veins apart" checked={s.apart} tip="A vein can’t grow onto another vein of its own system." onChange={apart => change({ apart })} />
       <RangeField label="Speed" value={s.speed} min={LIMITS.speed[0]} max={LIMITS.speed[1]} step={1} digits={0} suffix="/frame" tip="Growth steps per frame on screen. It changes how fast you see growth, not the result." onChange={speed => change({ speed: Math.round(speed) }, 'speed')} />
     </Section>
@@ -156,9 +159,10 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
   s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
   detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
+  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false
   transparent: boolean; setTransparent: (on: boolean) => void
   exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
 }) {
@@ -182,6 +186,9 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
         { value: 'normal', label: 'Normal', tip: 'Smooth tubes for most prints.' },
         { value: 'fine', label: 'Fine', tip: 'The smoothest tubes, and the largest file.' },
       ]} />
+      <SwitchField label="Flat base" checked={flat} unavailable={flatOff}
+        tip={tubes === 'subd' ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
+        onChange={setFlat} />
       <p className="hint">{estimate}</p>
       <div className="button-row">
         <Button unavailable={busy || nothing} tip={tubes === 'subd' ? 'An STL of the closed tubes, in millimetres, for any slicer.' : 'A watertight STL of the tubes, in millimetres, for any slicer.'} onClick={onStl}><Icon name="export" />STL</Button>

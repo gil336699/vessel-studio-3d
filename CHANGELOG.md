@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 2026-11-30
+
+What the MakerWorld Biomimicry contest's grown jewelry tree needed scripts for, now in the app: veins that print with no supports, a readout of how a design prints, and a flat base.
+
+- **Min rise,** a new setting on the Grow tab, 0–80°, off at 0. Every step a vein grows climbs at least this steeply from level, as a plant holds each branch at a set angle to gravity (its gravitropic set-point angle). At 45° a printer builds the veins with no supports: the contest tree sliced with none. A vein pulled flatter climbs at the angle itself, still heading toward its attractor. On the surface, a step stays on the skin and is refused where the skin is too flat to climb, as on a flat top. With Loops, a junction grows only from a vein below it, so none hangs over nothing. Veins can only climb, so roots go at the bottom: Surface vessels, Lattice and Roots round a pot start at the top or the rim, and grow nothing at 45° until you add roots lower down. When growth stops short, the status says Min rise is why. Before, the contest grew its tree with a private copy of the engine.
+- **To print,** a new group in Measurements, once growth pauses: the flattest rise of any vein from the vein before it, how many segments climb less than 45°, how far the centre of mass sits from the roots (each tube weighing its length × its radius²), and the tubes' footprint and height. With Min rise at 45°, Tree reads 0 of 4,515 segments under 45°; with it off, 1,939 of 4,966. The contest measured these by hand, and its listing had three numbers wrong.
+- **Flat base,** a new switch on the Export tab, off by default. It cuts the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Tree's trunk stood on a round cap 3.7 mm below the bed; now it stands on a flat face of 98 mm² (Smooth) or 114 mm² (Solid). Solid tubes are cut on their grid. Smooth tubes have what lies below pressed flat onto the base, so they stay closed. With Solid tubes, 90 % of a 0.8 mm vein's width lies flat on the bed at Normal and Fine detail; at Draft, veins that thin keep a rounded edge. Printed with the model, the model's own base stands on the bed, so Flat base is off there and says why. The contest needed a Blender voxel remesh and a cut for this.
+- Project files are version 2: they keep Min rise. Version 1 files open with it off, as they grew.
+- With Min rise at 0, every preset grows exactly as in 1.3.0: 14 designs, with Loops on and off, have the same fingerprints.
+
 ## 1.3.0 2026-11-30
 
 Cleaner loops, as in Vessel Studio 1.6.0. Only designs with Loops on change.

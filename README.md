@@ -6,6 +6,7 @@ Vessel Studio 3D is a browser app that grows blood vessels, roots, coral and tre
 - **Inside**, veins fill a closed model, like vessels in an organ or a tree in its crown. **On the surface**, they grow across the skin and stay on it, like vessels over a heart or roots round a pot.
 - Grow one system, or two or three together. Two can **join**: an inlet tree and an outlet tree grow toward each other and meet, so the network runs from inlet to outlet (mutual tree attraction, Kinstlinger et al. 2020). Two or three can **interweave**: they fill the same space and never touch.
 - Veins thicken toward their roots by Murray's law.
+- **Min rise** makes every vein climb at least a set angle, as a plant holds its branches at an angle to gravity, so the veins print with no supports. Measurements shows how a design prints: its flattest rise, its balance, its footprint and its height.
 - Use one of seven built-in models, or open your own STL.
 - Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, or 3MF with a coloured part for each system). Export the tubes' SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
 
@@ -39,10 +40,10 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
   - **Model:** Inside or On the surface, the model and its size, the attractors and the roots.
   - **Grow:** presets, systems and growth.
   - **Look:** widths, colours and how the model is drawn.
-  - **Export:** STL and 3MF to print, with Smooth or Solid tubes; the OBJ SubD net; OBJ centre lines; pictures and projects.
+  - **Export:** STL and 3MF to print, with Smooth or Solid tubes and an optional flat base; the OBJ SubD net; OBJ centre lines; pictures and projects.
 - **Top:** the Roots tool, with a button for each system when there are two or three. Then switches for what's shown (Veins, Attractors, Model, Roots), Fit, and the Front, Side and Top views.
 - **Bottom:** the dock, with Grow or Pause, Step, Reset, the status, and Undo and Redo.
-- **Right:** measurements: the model's size and volume or area, vein points, forks, ends or joins, loops or dead ends, the closest gap between systems, roots, attractors left, total length, the widest vein, steps and speed.
+- **Right:** measurements: the model's size and volume or area, vein points, forks, ends or joins, loops or dead ends, the closest gap between systems, roots, attractors left, total length, the widest vein, steps and speed. Once growth pauses, **To print** adds the flattest rise, the segments under 45°, the balance, and the tubes' footprint and height.
 - On a tablet the panels sit side by side below the model. On a phone everything is in one column, with the model first.
 
 ## Help in the app
@@ -50,7 +51,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 - Hover over any control, or focus it with the keyboard, to see what it does, with its shortcut. Each measurement explains itself the same way.
 - A control that can't be used says why. Grow with no root says "No roots yet: click the model with the Roots tool (O) to add one", and Pull toward says to set Pull above 0 first.
 - A three-step quick start shows on the first visit. The **?** button lists every shortcut and brings the quick start back.
-- When growth stops, the status says why and what to try. A few attractors left is normal ("all but 10 of 3,000 attractors are reached; no vein has a clear path to the rest"). When most are left, it says the model may be too thin or the roots boxed in, and what to change.
+- When growth stops, the status says why and what to try. A few attractors left is normal ("all but 10 of 3,000 attractors are reached; no vein has a clear path to the rest"). When most are left, it says the model may be too thin or the roots boxed in, and what to change. With Min rise on, it says the rest can't be reached climbing that steeply, and that a lower Min rise or a root further down reaches more.
 - Opening a project over grown veins that aren't saved asks first, in the app's own dialog. Closing or reloading the page asks too, in the browser's. A dot by the title shows unsaved changes. Undo brings the veins back after Reset.
 - Tips too thin to print are flagged on the Look and Export tabs. Under 0.8 mm suits only resin printers, and under 0.3 mm is too thin for most printers.
 - Opening an STL reports its triangles, its size and whether it is closed or open. An open model grown Inside has its openings capped flat, and the status says so. A model under 20 mm or over 1 m asks you to check its size, as STL files carry no units.
@@ -66,6 +67,9 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 
 ### Printing
 
+- **Print with no supports:** set **Min rise** (Grow tab) to 45°, and put the roots at the bottom, since veins can only climb. Every step then climbs at least 45° from level, the angle most printers build without supports. **To print** in Measurements checks it once growth pauses: Under 45° reads 0. The MakerWorld contest's grown jewelry tree was made this way and sliced with no supports.
+- **To print** also gives the **balance**: how far the veins' centre of mass sits from the upright line through the middle of the roots, each tube weighing its length × its radius². Near 0, a tree stands steady on its trunk. **Footprint** and **height** are the tubes' own, as they print.
+- **Flat base** (Export tab) cuts the tubes flat at the middle of the lowest vein, so the veins lying lowest, such as a trunk's foot, sit flat on the bed instead of on a round edge. Solid tubes are cut on their grid. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed. It's off when surface veins print with the model, whose own base stands on the bed.
 - **Tubes: Smooth or Solid.** Smooth, the default, builds SubD tubes, like Rhino's MultiPipe: a clean net of quads round the veins, subdivided into a smooth surface. Each vein keeps its width along straight and tapered runs (within 1.5 %), forks blend smoothly, and files are lighter (the heart's veins: 737,728 triangles, made in 0.1 s). Where two tubes pass through each other, the smooth surface crosses itself there; your slicer joins them as it slices, and the heart's veins sliced with no warnings. Solid builds every tube together on a fine grid, as before 1.2: one watertight solid that never crosses itself, in a larger file (1,016,340 triangles, 3.1 s).
 - **STL** holds the tubes, in millimetres, closed.
 - **3MF** holds the same tubes with their colours. Interwoven systems are each their own part, for multi-colour printers.
@@ -148,12 +152,12 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 
 | Export | Contents | Units |
 | --- | --- | --- |
-| STL | Binary STL of the tubes, at their Murray widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed. Solid: each segment a round cone, all joined into one watertight solid. With the model (on the surface), the model's triangles too. | mm |
+| STL | Binary STL of the tubes, at their Murray widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed. Solid: each segment a round cone, all joined into one watertight solid. With Flat base, cut flat at the middle of the lowest vein. With the model (on the surface), the model's triangles too. | mm |
 | 3MF | The same tubes with their colours: one part, or one for each interwoven system. With the model, the model is a second part of the same object. | mm |
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
 | OBJ centre lines | Every vein point, and each segment as a line, in groups named for the system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
 | PNG | The view as shown, at 1×, 2× or 4× the screen's size, with or without the background. | px |
-| Project | The settings, the model (a built-in one by name, your STL in full), the roots, the attractors and every vein point at full precision, with the random generator's state, as `.vessel3d.json` (schema `vessel-studio-3d`, version 1). Growth carries on exactly where it stopped. | mm |
+| Project | The settings, the model (a built-in one by name, your STL in full), the roots, the attractors and every vein point at full precision, with the random generator's state, as `.vessel3d.json` (schema `vessel-studio-3d`, version 2, with Min rise). Version 1 files open with Min rise off. Growth carries on exactly where it stopped. | mm |
 
 STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says so when they're hidden.
 
@@ -170,6 +174,7 @@ STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says
 | Keep heading | 0–0.95. How much of its last direction a vein keeps. More makes long, smooth vessels. |
 | Wiggle | 0–1.5. A seeded wobble on each step. |
 | Pull, Pull toward | 0–1: a steady pull on every step, Up, Down, Out from the root, or In toward the model's middle. Up is +Z, as in CAD apps and slicers. |
+| Min rise | 0–80°, off at 0. Every grown step climbs at least this steeply from level (Up is +Z), so at 45° the veins print with no supports. A heading that climbs less turns up to the angle, keeping its compass direction. On the surface it stays in the skin's tangent plane, and a step is refused where the skin is too flat to climb, or lands flatter than the angle even when aimed once more, steeper. With Loops, a junction grows only from a vein it climbs from at the angle. Veins can only climb, so roots go at the bottom. |
 | Keep veins apart | Refuses a new point within 0.45 segments of another vein of its own system. |
 | Speed | 1–40 steps per frame. It changes how fast you see growth, not the result. |
 | Width rule | Murray's law, from the tip width at every end, or Even. |
@@ -178,6 +183,7 @@ STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says
 | Colours | System A, B and C (or Veins), Joins and Model, for the view, the picture and the 3MF. |
 | Model looks | Glass, see-through to watch veins grow inside, or Solid. |
 | Detail | Draft, Normal or Fine: 1.1, 1.6 or 2.4 grid points across the finest tip's radius. |
+| Flat base | Off by default. Cuts the STL and 3MF tubes flat at the middle of the lowest vein's centre line. Off, and saying why, when surface veins print with the model. |
 
 ## Keyboard shortcuts
 
@@ -207,7 +213,7 @@ Each step does three things.
 1. **Pair.** Every live attractor finds the nearest vein point that can see it, in the system it feeds. If that point is closer than the kill distance, the attractor is used up. Otherwise the attractor pulls it, if it is within the attraction distance. In a folded model the nearest vein is often just across a wall, where it can't grow to the attractor, so a vein on the attractor's own side grows to it instead. With Loops on, an attractor pulls every vein point of its relative neighbourhood among those that see it.
    - **Inside**, a point sees an attractor when the straight line between them stays inside the model, clear of the wall by the edge clearance. Only a point at most one kill distance farther away than the nearest vein point counts. Testing every vein would make a step in the brain about ten times slower, and a vein just round the fold is the one that matters.
    - **On the surface**, a point sees an attractor when both are on the same piece of the model and their surface normals are less than 120° apart, so veins never pair across a thin wall, a narrow gap or a gap between parts. Seeing is a quick test here, so any vein that sees an attractor counts, however far: a pot's inside walls reach its floor.
-2. **Grow.** Every pulled point grows one new point a segment length away, toward the average direction of its attractors, blended with Keep heading, Wiggle and Pull.
+2. **Grow.** Every pulled point grows one new point a segment length away, toward the average direction of its attractors, blended with Keep heading, Wiggle and Pull. With Min rise, a heading that climbs less than the angle then turns up to it, keeping its compass direction (on the surface, within the skin's tangent plane), so every grown segment climbs at least that steeply.
    - **Inside**, a step that would leave the model, or come nearer the wall than the edge clearance anywhere along it, is refused.
    - **On the surface**, a step is laid along the skin. It lands on the nearest point of the surface, and at an edge it turns over the edge as the surface does, up to four times a step. A step that would jump to another sheet or another piece of the model, or come nearer an open rim than the edge clearance, is refused. Pieces are told apart by the corners their triangles share, so a vein never crosses the gap between a pot and its saucer, which a print would join.
    - **On each closed piece, veins stay off the underside it stands on:** skin that doesn't face more than 30° above level, so a vein's tube on it hangs below its centre line, with less room below it than 2.5 % of the model's size, the radius of the widest vein the presets grow. The room is measured straight down, to the bed (the model's lowest point) or to another piece of the model: a pot's bottom is underside, and so is its side just above the floor of its saucer. Veins also keep the edge clearance from the bed. No attractors go there, and roots and steps there are refused; a model's own root asked for there moves to the nearest skin where veins can start. A vein there would lift the model off the bed, or fill the gap to the part below and join the two in a print. A piece counts as closed with a small hole or a missing triangle or two, and its triangles may face in or out: its signed volume tells. Open sheets, which have no thickness to print with, aren't affected. The underside is 7.4 % of the kidney's skin, 7.6 % of the lens's, 2.5 % of the sphere's and 0.3 % of the heart's.
@@ -273,6 +279,28 @@ The presets with Loops on, measured headless on 2026-11-30. Near misses are vein
 The near misses left are joins the rims or the Gap refuse. Along every join, the veins keep at least the edge clearance from the wall or rims. With Loops off, every preset grows bit for bit as in 1.2.1.
 
 At the default Speed of 3 steps a frame, growth is held to the screen: about 170 steps a second (Coral grew 112 steps in 0.67 s). Surface vessels was timed again for 1.1.2 on a busy machine; the others grow exactly as with 1.1.0. Over six seeds, 1.1.0 left as many attractors as 1.0.0 on these models, give or take a few: 33 and 33 in all for Tree, 26 and 26 for Organ vessels, 10 and 12 for Surface vessels.
+
+### Min rise and Flat base (1.4.0)
+
+The presets grown headless on 2026-11-30, with Min rise off and at 45°, read by To print. A segment's rise is measured from the vein before it; joins that close loops are short bridges between veins and don't count. Balance is how far the centre of mass sits from the upright line through the middle of the roots.
+
+| Design | Off: under 45° | Off: balance | 45°: attractors left | 45°: under 45° | 45°: height, with Flat base |
+| --- | --- | --- | --- | --- | --- |
+| Tree | 1,939 of 4,966 | 0.5 mm | 814 of 2,500 | 0 of 4,515 | 141.1 mm, 135.0 mm |
+| Coral | 7,194 of 12,291 | 0.1 mm | 1,625 of 4,000 | 0 of 12,736 | 100.4 mm, 97.9 mm |
+| Lattice, 6 roots low on the vase | 3,912 of 6,801 | 0.7 mm | 741 of 2,500 | 0 of 4,098 | 125.7 mm, 121.9 mm |
+| Roots round a pot, 6 roots low on the pot | 3,148 of 5,847 | 1.7 mm | 817 of 2,500 | 0 of 4,024 | 95.2 mm, 92.6 mm |
+| Organ vessels | 5,101 of 5,744 | 9.6 mm | 2,884 of 3,000 | 1 of 302: the level entry | 24.2 mm, 22.5 mm |
+| Inlet to outlet, Two interwoven | 2,056 of 2,240; 8,997 of 9,980 | 1.3 mm, 0.4 mm | 888 of 900; 5,977 of 6,000 | 2: the level entries | |
+| Surface vessels, Lattice, Roots round a pot | 5,067 of 5,088; 6,838 of 6,983; 5,570 of 5,623 | 3.0, 0.4, 1.1 mm | all but 3 to 7: no vein can climb from their roots at the top or the rim | | |
+
+- Veins can only climb, so presets rooted at the top, the rim or the side of a model reach little at 45°. The kidney's vessels enter at its dent, on its side: from there, veins climbing at 45° reach 116 of its 3,000 attractors. Put roots at the bottom, with the Roots tool.
+- An entry from the skin into the model runs along the skin's normal, so a root entering from the side starts with one level segment, which To print counts.
+- In the app, Tree with Min rise 45° typed into its box read the same as headless: 0 of 4,515 under 45°, 0.5 mm off the roots, 94 × 93 mm, 141.1 mm. The project saved with ⌘S and opened again came back at 45°.
+- Flat base on Tree at 45°, exported in the app: Smooth, 462,016 triangles, closed, one piece, standing on a flat face of 98 mm² at its lowest vein; Solid, 654,836 triangles, watertight, 114 mm². The trunk is 6.1 mm in radius, 117 mm² across. Without Flat base, the trunk stood on a round cap 3.7 mm below its lowest vein.
+- With Solid tubes, 90 % of the width of a vein 0.8 mm wide lies flat on the bed at Normal and Fine detail. At Draft, veins that thin touch the bed but keep a rounded edge: the grid is only 1.1 points across their radius.
+- To print measures round tubes, as Solid tubes print. Smooth tubes' round ends are a little shorter: without Flat base, Tree's Smooth STL is 138.7 mm tall, not 141.1 mm. With Flat base the two agree within 0.1 mm.
+- With Min rise off, all 14 designs (the presets, with Loops on and off) grow bit for bit as in 1.3.0, as fast.
 
 ### Gil's models
 

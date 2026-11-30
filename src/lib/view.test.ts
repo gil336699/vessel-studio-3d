@@ -20,6 +20,17 @@ describe('veinView', () => {
     expect(untrimmed.count).toBe(5)
   })
 
+  it('puts the grown segments first and counts them, then the loop joins and the joins between trees', () => {
+    // A third point grown off 2 closes a loop back to 0.
+    const looped = { ...net, joins: [2, 0], parent: [-1, 0, 1, 1, -1, 4] }
+    const v = veinView(looped, { ...DEFAULTS, systems: 2, coupling: 'join' as const, trim: false })
+    expect(v.grown).toBe(4)
+    expect(v.count).toBe(6)
+    // Each grown segment ends at its own vein point and starts at that point's parent.
+    expect(Array.from(v.segs.subarray(3, 6))).toEqual([1, 0, 0])
+    expect(Array.from(v.segs.subarray(v.grown * 8, v.grown * 8 + 6))).toEqual([2, 0, 0, 0, 0, 0])
+  })
+
   it('makes a link as wide as the narrower end it joins', () => {
     const s = { ...DEFAULTS, systems: 2, coupling: 'join' as const, trim: false, tipWidth: 0.5 }
     const v = veinView(net, s)

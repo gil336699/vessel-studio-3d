@@ -9,7 +9,8 @@ import { sanitizeSettings } from './settings'
 import type { RootRequest } from '../worker/runner'
 
 export const SCHEMA = 'vessel-studio-3d'
-export const VERSION = 1
+// 2 (1.4.0): settings gained Min rise. Version 1 files open with it off, as they grew.
+export const VERSION = 2
 export const EXTENSION = '.vessel3d.json'
 
 export class ProjectError extends Error {}

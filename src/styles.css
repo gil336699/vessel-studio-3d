@@ -310,6 +310,7 @@ details[open] > summary::after { transform: rotate(45deg); }
 .measurements dd { margin: 0 0 0 auto; padding-bottom: 1px; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .measurements dd .then { white-space: nowrap; }
 .measurements dd:has(.then) { white-space: normal; }
+.measurements h3 { margin: 14px 0 0; font: 600 13px var(--font-display); cursor: help; }
 
 /* Floating bars over the sheet. */
 .viewport-bars { display: grid; justify-items: start; gap: 8px; pointer-events: none; }

@@ -1,0 +1,40 @@
+// The tubes to print, as the export worker builds them off the page. Smooth tubes are SubD pipes (lib/subd): a quad net
+// round the veins, subdivided. Solid tubes are the voxel skin (lib/tubes): every tube's distance field, one level of it,
+// so it never crosses itself. A flat base cuts the tubes at a height so the veins lying lowest sit flat on the bed:
+// Solid tubes are cut on the grid; Smooth tubes have what lies below pressed flat onto the base, so they stay closed.
+import { edgeProblems, pressFlat } from './mesh'
+import { subdLevels } from './settings'
+import { pipeNet, skinNet } from './subd'
+import { tubeSkin, tubeVoxel } from './tubes'
+
+export type TubeStyle = 'subd' | 'voxel'
+export type SkinInput = { name: string; color: string; segs: Float64Array }
+export type SkinPart = { name: string; color: string; positions: Float32Array<ArrayBuffer>; indices: Uint32Array<ArrayBuffer>; problems: number }
+// levels: how many times Smooth tubes were subdivided, fewer than asked if that would pass the triangle budget. voxel:
+// the Solid skin's grid spacing, and whether the thinnest tips made it coarser than wanted.
+export type Skins = { parts: SkinPart[]; voxel: number; tipLimited: boolean; levels: number }
+
+// perTip: Solid tubes' grid points across the thinnest tip's radius; levels: Smooth tubes' subdivisions; floor: the flat
+// base's height, or null for none.
+export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null): Skins {
+  if (style === 'subd') {
+    // Every part's net first: together they set how many subdivisions the budget allows.
+    const nets = inputs.map(p => pipeNet(p.segs).net)
+    const used = subdLevels(nets.reduce((n, net) => n + net.quads.length / 4, 0), levels)
+    const parts = inputs.map((p, i) => {
+      const mesh = floor === null ? skinNet(nets[i], used) : pressFlat(skinNet(nets[i], used), floor)
+      return { name: p.name, color: p.color, positions: mesh.positions, indices: mesh.indices, problems: edgeProblems(mesh.indices) }
+    })
+    return { parts, voxel: 0, tipLimited: false, levels: used }
+  }
+  // One grid spacing for every part, fine enough for the thinnest tip of all of them.
+  const all = new Float64Array(inputs.reduce((n, p) => n + p.segs.length, 0))
+  let o = 0
+  for (const p of inputs) { all.set(p.segs, o); o += p.segs.length }
+  const { voxel, tipLimited } = tubeVoxel(all, perTip)
+  const parts = inputs.map(p => {
+    const skin = tubeSkin(p.segs, { voxel, floor: floor ?? undefined })
+    return { name: p.name, color: p.color, positions: skin.mesh.positions, indices: skin.mesh.indices, problems: skin.problems }
+  })
+  return { parts, voxel, tipLimited, levels: 0 }
+}

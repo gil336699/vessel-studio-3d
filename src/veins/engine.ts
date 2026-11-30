@@ -11,7 +11,8 @@
 //    point in its relative neighbourhood among those that see it, and stays until all of them have arrived; then they
 //    join there.
 // 2. Grow. Every vein point that was pulled adds one point, a segment length away, toward the average of its pulls,
-//    optionally blended with its last heading (Keep heading), a seeded wobble (Wiggle) and a steady Pull. The domain
+//    optionally blended with its last heading (Keep heading), a seeded wobble (Wiggle) and a steady Pull. With Min rise,
+//    the heading then turns up to climb at least that steeply, so the veins print without supports. The domain
 //    places the point and may refuse it: inside, when it leaves the volume or comes nearer the wall than the edge
 //    clearance; on the surface, when it can't stay on the skin or comes nearer an open rim than the clearance. A point
 //    that would land on another vein is refused too (Keep veins apart).
@@ -55,6 +56,9 @@ export type GrowthParams = {
   wiggle: number // 0–1.5: seeded wobble added to each step's heading
   pull: number // 0–1: steady pull added to each step's heading
   pullMode: PullMode
+  // Radians: every grown step climbs at least this far above level (Up is +Z), so the veins print without supports;
+  // 0 or missing: no limit.
+  minRise?: number
   crowd: number // 0–0.9 of a segment: a new point this close to another vein point is refused; 0 turns it off
   clearance: number // mm: veins stay this far from the walls (inside) or the open rims (surface)
   minLoop: number // loops: veins this many segments apart along the tree don't join, so no tiny bulbs
@@ -112,6 +116,36 @@ const TIP_REACH = 3
 // How far the vein point that sees an attractor may be and still count, squared: the attraction distance, or the kill
 // distance where that is longer, so a vein that reaches an attractor still uses it up; no limit by default.
 const reach2 = (p: GrowthParams) => (p.attraction > 0 ? Math.max(p.attraction, p.kill) ** 2 : Infinity)
+// Min rise as the sine of the angle, at most that of 89°; 0 when off.
+const riseSine = (p: GrowthParams) => Math.sin(Math.min(1.553, Math.max(0, p.minRise ?? 0)))
+
+// Min rise: the unit heading h turned up, where it climbs less, to climb at sine `sin` from level, keeping its compass
+// direction, as a plant holds each branch at a set angle to gravity (its gravitropic set-point angle, Digby and Firn
+// 1995). Inside it turns freely; on the surface (n, the skin's unit normal, not zero) it stays in the skin's tangent
+// plane, keeping the side it heads across the slope. False where no heading on the skin climbs that steeply, as on a
+// flat top.
+export function climb(h: Float64Array, nx: number, ny: number, nz: number, sin: number): boolean {
+  const cos = Math.sqrt(Math.max(0, 1 - sin * sin))
+  if (nx === 0 && ny === 0 && nz === 0) {
+    if (h[2] >= sin) return true
+    const flat = Math.hypot(h[0], h[1])
+    if (!(flat > 1e-12)) { h[0] = 0; h[1] = 0; h[2] = 1; return true }
+    h[0] = (h[0] / flat) * cos; h[1] = (h[1] / flat) * cos; h[2] = sin
+    return true
+  }
+  // Straight up the slope (u) and level across it (w), both in the tangent plane; m is the steepest climb's sine.
+  const m = Math.hypot(nx, ny)
+  if (m < sin) return false
+  const ux = (-nz * nx) / m, uy = (-nz * ny) / m, uz = m, wx = ny / m, wy = -nx / m
+  const along = h[0] * nx + h[1] * ny + h[2] * nz
+  const tx = h[0] - along * nx, ty = h[1] - along * ny, tz = h[2] - along * nz, T = Math.hypot(tx, ty, tz)
+  if (!(T > 1e-9)) return false
+  const a = (tx * ux + ty * uy + tz * uz) / T, b = (tx * wx + ty * wy) / T
+  if (a * m >= sin) return true
+  const a2 = Math.min(1, sin / m), b2 = (b < 0 ? -1 : 1) * Math.sqrt(Math.max(0, 1 - a2 * a2))
+  h[0] = a2 * ux + b2 * wx; h[1] = a2 * uy + b2 * wy; h[2] = a2 * uz
+  return true
+}
 
 class Grow {
   data: Float64Array | Int32Array
@@ -194,6 +228,7 @@ export class Engine {
   private pullN = new Float64Array(0)
   private head = new Int32Array(0)
   private out = new Float64Array(6)
+  private heading = new Float64Array(3)
 
   constructor(domain: Domain, attractors: Attractors, params: GrowthParams, from: { roots: Root[] } | { state: EngineState }) {
     this.domain = domain
@@ -576,7 +611,7 @@ export class Engine {
     touched.sort((a, b) => a - b)
 
     // Grow the pulled points, all from the positions before this step.
-    const D = P.segment, crowd2 = (P.crowd * D) ** 2, clear = Math.max(0, P.clearance)
+    const D = P.segment, crowd2 = (P.crowd * D) ** 2, clear = Math.max(0, P.clearance), sinRise = riseSine(P), H = this.heading
     const gap = this.interweaving ? Math.max(0, P.gap ?? 0) : 0
     const repel = this.interweaving ? Math.max(0, Math.min(1, P.repel ?? 0)) : 0
     // The widest tube anywhere, to bound how far the gap test must look.
@@ -638,7 +673,10 @@ export class Engine {
       // round each other's vessels. It uses up no attractors: they can still be reached the long way round.
       const tries = this.interweaving ? 4 : 1
       for (let attempt = 0; attempt < tries; attempt++) {
-        if (!this.domain.step(X[v], Y[v], Z[v], this.nxs.data[v], this.nys.data[v], this.nzs.data[v], hx, hy, hz, D, clear, out, this.regionOf.data[v])) {
+        const placed = this.place(v, hx, hy, hz, D, clear, out, sinRise)
+        // Where it aimed, turned up for Min rise.
+        hx = H[0]; hy = H[1]; hz = H[2]
+        if (!placed) {
           if (attempt === 0) refuse(list, X[v] + hx * D, Y[v] + hy * D, Z[v] + hz * D)
           break
         }
@@ -707,6 +745,32 @@ export class Engine {
     this.done = stop
     this.live -= usedNow.length
     return { grew, joined, linked: linkedNow, used: usedNow }
+  }
+
+  // A growth step from vein point v along the unit heading h, placed by the domain; false when it refuses. It leaves the
+  // heading it aimed along in `heading`. With Min rise (`sin`, its sine) the heading first turns up to climb at least
+  // that steeply, and the step is refused where the skin is too flat to. A step that still lands climbing less, as a
+  // curved skin can bend it flatter than it set out, aims once more, steeper by twice the shortfall, and is refused if it
+  // falls short again. Inside, a step lands where it aims.
+  private place(v: number, hx: number, hy: number, hz: number, D: number, clear: number, out: Float64Array, sin: number): boolean {
+    const x = this.xs.data[v], y = this.ys.data[v], z = this.zs.data[v], nx = this.nxs.data[v], ny = this.nys.data[v], nz = this.nzs.data[v]
+    const region = this.regionOf.data[v], H = this.heading
+    H[0] = hx; H[1] = hy; H[2] = hz
+    if (sin > 0 && !climb(H, nx, ny, nz, sin)) return false
+    if (!this.domain.step(x, y, z, nx, ny, nz, H[0], H[1], H[2], D, clear, out, region)) return false
+    if (!(sin > 0)) return true
+    const rise = () => { const d = Math.hypot(out[0] - x, out[1] - y, out[2] - z); return d > 0 ? (out[2] - z) / d : -1 }
+    const got = rise()
+    if (got >= sin - 1e-9) return true
+    const ax = H[0], ay = H[1], az = H[2]
+    if (!climb(H, nx, ny, nz, Math.min(1, sin + 2 * (sin - got)))) { H[0] = ax; H[1] = ay; H[2] = az; return false }
+    return this.domain.step(x, y, z, nx, ny, nz, H[0], H[1], H[2], D, clear, out, region) && rise() >= sin - 1e-9
+  }
+
+  // Whether the straight line from vein point v to (x, y, z) climbs at sine `sin` or more.
+  private climbsTo(v: number, x: number, y: number, z: number, sin: number): boolean {
+    const dz = z - this.zs.data[v], d = Math.hypot(x - this.xs.data[v], y - this.ys.data[v], dz)
+    return d > 0 && dz / d >= sin - 1e-9
   }
 
   // Join, at the end: each loose tip within two kill distances of the other tree joins its nearest point there, if the
@@ -778,11 +842,14 @@ export class Engine {
   // A junction at source s, joined to the veins that arrived there and whose joins keep the domain's rules. Returns the
   // number of joins made.
   private junction(s: number, all: number[]): number {
-    const P = this.params
+    const P = this.params, sin = riseSine(P)
     const arrived = this.clearArrivals(s, all)
     if (arrived.length < 2) return 0
-    const first = arrived[0]
-    const others = arrived.slice(1).filter(v => this.treeGap(v, first, P.minLoop) > P.minLoop)
+    // Min rise: the junction grows from the nearest arrival it climbs from steeply enough, so it is never a low point
+    // printed over nothing; the others join it as short bridges. With none, no loop closes there.
+    const first = sin > 0 ? arrived.find(v => this.climbsTo(v, this.ax[s], this.ay[s], this.az[s], sin)) : arrived[0]
+    if (first === undefined) return 0
+    const others = arrived.filter(v => v !== first && this.treeGap(v, first, P.minLoop) > P.minLoop)
     if (!others.length) return 0
     const j = this.addPoint(this.ax[s], this.ay[s], this.az[s], this.anx[s], this.any[s], this.anz[s], first, false, this.sysOf.data[first])
     for (const v of others) { this.joinList.push(v); this.joinList.push(j) }

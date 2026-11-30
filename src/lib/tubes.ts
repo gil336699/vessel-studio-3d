@@ -354,8 +354,19 @@ export function tubeSkin(segs: Float64Array, options: TubeOptions): TubeSkin {
     }
   }
   let mesh: MeshData = makeManifold({ positions: positions.slice(0, count * 3), indices: tri.slice(0, t) })
+  // The flat base: a corner of a cell the floor passes through sits up to a cell above it, as each corner is the average
+  // of where its cell crosses the surface, so the base would be flat only well inside its edge, and not at all under a
+  // vein a few cells wide. Corners within half a cell of the floor go onto it. Moving corners only up and down keeps
+  // every face that looks down looking down.
+  const zf = options.floor
+  let onBase: Uint8Array | null = null
+  if (zf !== undefined) {
+    const P = mesh.positions
+    onBase = new Uint8Array(P.length / 3)
+    for (let i = 0; i < onBase.length; i++) if (P[i * 3 + 2] < zf + 0.5 * v) { P[i * 3 + 2] = zf; onBase[i] = 1 }
+  }
   if (smooth > 0) mesh = { positions: taubin(mesh.positions, meshNeighbors(mesh.indices, mesh.positions.length / 3), smooth), indices: mesh.indices }
-  // Smoothing can move the base a hair off its plane: put it back.
-  if (options.floor !== undefined) for (let i = 2; i < mesh.positions.length; i += 3) if (mesh.positions[i] < options.floor) mesh.positions[i] = options.floor
+  // Smoothing moves the base a hair off its plane: put it back, and nothing below it.
+  if (zf !== undefined) for (let i = 0; i * 3 < mesh.positions.length; i++) if (onBase![i] || mesh.positions[i * 3 + 2] < zf) mesh.positions[i * 3 + 2] = zf
   return { mesh, voxel: v, bricks: slots, samples: slots * B3, cavities, pinches, problems: edgeProblems(mesh.indices) }
 }

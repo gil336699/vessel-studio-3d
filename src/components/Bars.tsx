@@ -1,7 +1,8 @@
 import { memo, type ReactNode } from 'react'
-import { count, long, mm } from '../lib/format'
+import { count, long, mm, trimZeros } from '../lib/format'
 import type { MeshData } from '../lib/mesh'
 import { meshBounds } from '../lib/mesh'
+import { OVERHANG, printReport } from '../lib/print'
 import { interweaving, joining, SYSTEM_NAMES, type Settings } from '../lib/settings'
 import { touchFirst } from '../lib/touch'
 import type { VeinView } from '../lib/view'
@@ -84,16 +85,20 @@ export function Dock({ running, stopping, canGrow, onGrow, onPause, onStep, onRe
   </div>
 }
 
-// Memoised on the frame counter, so it measures the veins once per frame.
-export const Inspector = memo(function Inspector({ s, stats, net, view, mesh, modelName, info, attractors, running }: {
+// Memoised on the frame counter, so it measures the veins once per frame. floor: the flat base's height, when it's on.
+export const Inspector = memo(function Inspector({ s, stats, net, view, mesh, modelName, info, attractors, running, floor }: {
   s: Settings; stats: Stats; net: Net; view: VeinView; mesh: MeshData; modelName: string; info: DomainInfo | null; attractors: number; running: boolean
+  floor: number | null
 }) {
   const n = networkStats(net.x, net.y, net.z, net.parent, net.joins, net.points)
   const { lo, hi } = meshBounds(mesh.positions)
   let widest = 0
   for (let v = 0; v < net.points; v++) if (net.parent[v] >= 0 && view.widths[v] > widest) widest = view.widths[v]
   let roots = 0
-  for (let v = 0; v < net.points; v++) if (!net.fixed[v] && (net.parent[v] < 0 || net.fixed[net.parent[v]])) roots++
+  const rootXY: number[] = []
+  for (let v = 0; v < net.points; v++) if (!net.fixed[v] && (net.parent[v] < 0 || net.fixed[net.parent[v]])) { roots++; rootXY.push(net.x[v], net.y[v]) }
+  // How it prints, measured once growth pauses, on what the exports hold.
+  const print = !running && stats.step > 0 && view.count ? printReport(view.segs, view.grown, rootXY, floor) : null
   const size = `${Math.round(hi[0] - lo[0])} × ${Math.round(hi[1] - lo[1])} × ${Math.round(hi[2] - lo[2])} mm`
   const rows: [string, ReactNode, string][] = [
     ['Model', modelName, 'The model the veins grow in or on.'],
@@ -115,8 +120,20 @@ export const Inspector = memo(function Inspector({ s, stats, net, view, mesh, mo
     ['Steps', count(stats.step), 'Growth steps since the roots.'],
     ['Speed', stats.rate ? `${count(stats.rate)} steps/s` : '—', 'Steps per second while growing.'],
   ]
+  const later = running && stats.step > 0 ? 'after growing' : null
+  const printing: [string, ReactNode, string][] = print || later ? [
+    ['Flattest rise', later ?? `${trimZeros(print!.flattest.toFixed(1))}°`, `The flattest any vein grows from the vein before it, in degrees from level; below 0 it grows downward. Most printers build ${OVERHANG}° or steeper without supports. Joins that close loops are short bridges between veins, so they don’t count.`],
+    [`Under ${OVERHANG}°`, later ?? `${count(print!.under)} of ${count(print!.steps)}`, `Vein segments that climb less than ${OVERHANG}°: each may need a support. Min rise (Grow tab) at ${OVERHANG}° makes this 0.`],
+    ['Balance', later ?? `${mm(print!.offset)} off the roots`, 'How far the veins’ centre of mass sits from the upright line through the middle of the roots, each tube weighing its length × its radius². Near 0, a tree stands steady on its trunk.'],
+    ['Footprint', later ?? `${Math.round(print!.width)} × ${Math.round(print!.depth)} mm`, 'Width × depth of the tubes, as they print.'],
+    ['Height', later ?? mm(print!.height), floor !== null ? 'Height of the tubes, from the flat base up.' : 'Height of the tubes, as they print.'],
+  ] : []
   return <section className="measurements" aria-labelledby="measure-title">
     <h2 id="measure-title">Measurements</h2>
     <dl>{rows.map(([term, value, tip]) => <div key={term}><dt data-tip={tip} tabIndex={0}>{term}</dt><dd>{value}</dd></div>)}</dl>
+    {printing.length > 0 && <>
+      <h3 className="measure-group" data-tip="Whether the veins print without supports, how they stand, and how big they are.">To print</h3>
+      <dl>{printing.map(([term, value, tip]) => <div key={term}><dt data-tip={tip} tabIndex={0}>{term}</dt><dd>{value}</dd></div>)}</dl>
+    </>}
   </section>
-}, (a, b) => a.stats.revision === b.stats.revision && a.s === b.s && a.view === b.view && a.attractors === b.attractors && a.info === b.info && a.running === b.running && a.mesh === b.mesh)
+}, (a, b) => a.stats.revision === b.stats.revision && a.s === b.s && a.view === b.view && a.attractors === b.attractors && a.info === b.info && a.running === b.running && a.mesh === b.mesh && a.floor === b.floor)
