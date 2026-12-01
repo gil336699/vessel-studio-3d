@@ -21,10 +21,11 @@ export type Skins = { parts: SkinPart[]; voxel: number; tipLimited: boolean; lev
 // perTip: Solid tubes' grid points across the thinnest tip's radius; levels: Smooth tubes' subdivisions; floor: the flat
 // base's height, or null for none; blend: Solid tubes' fillets, as a share of the thinner tube's radius, or 0.
 // smooth: Solid tubes' smoothing passes (Taubin, which keeps the volume), 2 unless set.
-export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null, blend = 0, smooth = 2): Skins {
+// joint: Smooth tubes' Joint size (lib/subd), 0 to 1.
+export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null, blend = 0, smooth = 2, joint = 0): Skins {
   if (style === 'subd') {
     // Every part's net first: together they set how many subdivisions the budget allows.
-    const nets = inputs.map(p => pipeNet(p.segs).net)
+    const nets = inputs.map(p => pipeNet(p.segs, undefined, { joint }).net)
     const used = subdLevels(nets.reduce((n, net) => n + net.quads.length / 4, 0), levels)
     const parts = inputs.map((p, i) => {
       const mesh = floor === null ? skinNet(nets[i], used) : pressFlat(skinNet(nets[i], used), floor)

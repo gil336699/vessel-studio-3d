@@ -3,7 +3,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { edgeProblems, pieces, signedVolume } from './mesh'
-import { limitPositions, pipeNet, RING_LIMIT, subdivide, subdSkin, triangulate, type PipeTrace } from './subd'
+import { limitPositions, pipeNet, RING_LIMIT, skinNet, subdivide, subdSkin, triangulate, type PipeTrace } from './subd'
+import { selfCrossings } from './crossings'
 import { applyPreset, DEFAULTS, growthParams, scatterSpec, defaultRootRule, PRESETS, type PresetName, type Settings } from './settings'
 import { builtInModel, longestSide, rootRequests } from './design'
 import { createRunner, type FromRunner } from '../worker/runner'
@@ -260,4 +261,32 @@ describe('SubD pipes', () => {
     expect(edgeProblems(mesh.indices)).toBe(0)
     expect(pieces(mesh.indices, mesh.positions.length / 3)).toBe(1)
   }, 60000)
+})
+
+describe('Joint size', () => {
+  // A trunk with two arms, and a node with three, as in MultiPipe's examples.
+  const veins = (lines: [number[], number[], number][], n = 8) => {
+    const s: number[] = []
+    for (const [a, b, r] of lines) for (let i = 0; i < n; i++) {
+      const p = a.map((x, d) => x + ((b[d] - x) * i) / n), q = a.map((x, d) => x + ((b[d] - x) * (i + 1)) / n)
+      s.push(...p, ...q, r, r)
+    }
+    return Float64Array.from(s)
+  }
+  const arms = (deg: number[]) => deg.map(d => [[0, 0, 120], [86 * Math.cos((d * Math.PI) / 180), 86 * Math.sin((d * Math.PI) / 180), 195], 4] as [number[], number[], number])
+  const cases = { y: veins([[[0, 0, 0], [0, 0, 60], 6], [[0, 0, 60], [-40, 0, 100], 4.8], [[0, 0, 60], [40, 5, 105], 4.8]]), node: veins([[[0, 0, 0], [0, 0, 120], 4], ...arms([90, 210, 330])]) }
+  for (const [name, segs] of Object.entries(cases)) it(`fills out the crotch of a ${name} as it grows, closed and never crossing itself`, () => {
+    const volume = (joint: number) => {
+      const m = skinNet(pipeNet(segs, undefined, { joint }).net, 2)
+      expect(edgeProblems(m.indices)).toBe(0)
+      expect(pieces(m.indices, m.positions.length / 3)).toBe(1)
+      expect(selfCrossings(m).pairs).toBe(0)
+      return signedVolume(m.positions, m.indices)
+    }
+    const [v0, v5, v1] = [0, 0.5, 1].map(volume)
+    expect(v5).toBeGreaterThan(v0 * 1.002)
+    expect(v1).toBeGreaterThan(v5 * 1.002)
+    // 0 is the tube as before Joint size.
+    expect(Array.from(pipeNet(segs, undefined, { joint: 0 }).net.positions)).toEqual(Array.from(pipeNet(segs).net.positions))
+  })
 })

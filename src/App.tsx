@@ -97,6 +97,8 @@ export function App() {
   // Solid tubes: fillet size (a share of the thinner vein's radius, 0 for none) and smoothing passes.
   const [fillet, setFillet] = useState(0)
   const [smoothing, setSmoothing] = useState(2)
+  // Smooth tubes: Joint size, how soft the forks are (lib/subd), 0 to 1.
+  const [joint, setJoint] = useState(0)
   // Solid tubes: rebuild the triangles evenly (Remesh Studio's engine).
   const [even, setEven] = useState(false)
   // Preview print: the printable tubes in the view, built in the export worker at Draft detail.
@@ -122,12 +124,15 @@ export function App() {
   const tree = inTreeMode(s)
 
   // What the exports hold: the veins as the view draws them once settled, with Tree mode's roots joined on.
-  const printView = useCallback((now: typeof net, opts: { separate?: boolean; settled?: boolean } = {}) => {
+  // join: how the roots meet the trunk. Solid tubes climb it in a fluted flare; Smooth tubes, and the SubD net and STEP
+  // made from them, run each root along the bed into its foot as a tube of its own, as SubD pipes can't join tubes that
+  // run alongside each other without crossing.
+  const printView = useCallback((now: typeof net, opts: { separate?: boolean; settled?: boolean; join?: 'climb' | 'bed' } = {}) => {
     const v = veinView(now, s, opts)
     const roots = opts.settled === false || !now.points || !inTreeMode(s) || !s.roots ? null
       : rootsFor({ spread: s.rootSpread, count: s.rootCount, seed: s.seed, tip: (1.6 * s.rootSpread) / 84, exponent: 2.5, widest: s.trunkWidth, tidy: s.loops ? s.tidy : s.tidyOpen })
-    return roots ? withRoots(v, now, roots, s.crownHeight / 160, { low: s.rootClimbLow, high: s.rootClimbHigh, collar: s.collar }) : v
-  }, [s])
+    return roots ? withRoots(v, now, roots, s.crownHeight / 160, { low: s.rootClimbLow, high: s.rootClimbHigh, collar: s.collar, mode: opts.join ?? (tubes === 'subd' ? 'bed' : 'climb') }) : v
+  }, [s, tubes])
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
   const view = useMemo(() => printView(net, { separate: !running, settled: !running }), [net, running, printView])
   // Printed with the model, the veins sit on it and the model's own base stands on the bed.
@@ -279,7 +284,7 @@ export function App() {
     return reply
   }
   const buildSkin = async (view: ReturnType<typeof veinView>) => {
-    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even })
+    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, joint: tubes === 'subd' ? joint : 0 })
     if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
     return done
   }
@@ -327,7 +332,7 @@ export function App() {
     setExporting('Building the SubD net…')
     try {
       await model.halt()
-      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(printView(model.mirror.view(), { separate: true })) })
+      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), joint })
       if (done.kind !== 'net') throw new Error('The export worker sent the wrong result.')
       const text = subdNetObj(done.nets)
       const quads = done.nets.reduce((n, p) => n + p.quads.length / 4, 0)
@@ -345,12 +350,12 @@ export function App() {
     setExporting('Building the NURBS tubes…')
     try {
       await model.halt()
-      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(printView(model.mirror.view(), { separate: true })), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, product: baseName })
+      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, product: baseName, joint })
       if (done.kind !== 'step') throw new Error('The export worker sent the wrong result.')
       const result = await saveFile(`${baseName}.step`, done.text, 'model/step', 'STEP model')
       const { faces, solids, surfaces } = done.stats
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `STEP ${result}: ${count(faces)} NURBS faces in ${solids} closed solid${solids === 1 ? '' : 's'}, ${bytes(done.text.length)}, made in ${(done.ms / 1000).toFixed(1)} s.${surfaces ? ` ${surfaces} open piece${surfaces === 1 ? ' is a surface' : 's are surfaces'}, not solid.` : ''}${fit ? ` Scaled ×${done.factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${flat && !flatOff ? ' Flat base isn’t in the STEP yet: its undersides stay round.' : ''}${withModel ? ' The STEP has the veins only, not the model.' : ''} Its shape is the Smooth tubes’ shape.`,
+        text: `STEP ${result}: ${count(faces)} NURBS faces in ${solids} closed solid${solids === 1 ? '' : 's'}, ${bytes(done.text.length)}, made in ${(done.ms / 1000).toFixed(1)} s.${solids > 1 ? ' Where they overlap, join them in your CAD app (Fusion: Combine; Rhino: BooleanUnion).' : ''}${surfaces ? ` ${surfaces} open piece${surfaces === 1 ? ' is a surface' : 's are surfaces'}, not solid.` : ''}${fit ? ` Scaled ×${done.factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${flat && !flatOff ? ' Flat base isn’t in the STEP yet: its undersides stay round.' : ''}${withModel ? ' The STEP has the veins only, not the model.' : ''} Its shape is the Smooth tubes’ shape.`,
         warning: surfaces > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
@@ -390,14 +395,14 @@ export function App() {
   // Preview print: built at Draft detail whenever the veins or an export setting change and growth has paused; only the
   // newest build is shown. Over PREVIEW_MAX triangles it isn't drawn, and the veins stay.
   const PREVIEW_MAX = 1_500_000
-  const previewKey = preview && !running && view.count && s.showVeins ? JSON.stringify([tubes, detail, fillet, smoothing, even, flat && !flatOff, view.count, view.segs.length, view.segs[0], view.segs[view.segs.length - 1], view.segs[view.segs.length >> 1]]) : ''
+  const previewKey = preview && !running && view.count && s.showVeins ? JSON.stringify([tubes, detail, fillet, smoothing, even, joint, flat && !flatOff, view.count, view.segs.length, view.segs[0], view.segs[view.segs.length - 1], view.segs[view.segs.length >> 1]]) : ''
   const [previewNote, setPreviewNote] = useState('')
   useEffect(() => {
     if (!previewKey) return
     const id = ++jobs.current, t0 = performance.now()
     const timer = window.setTimeout(() => {
       setPreviewNote('Building the preview…')
-      runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even })
+      runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, joint: tubes === 'subd' ? joint : 0 })
         .then(done => {
           if (id !== jobs.current || done.kind !== 'skin') return
           const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
@@ -496,7 +501,7 @@ export function App() {
         { id: 'export', label: 'Export', title: 'STL and 3MF to print, OBJ centre lines, pictures, and project files.', badge: atRisk ? 'unsaved changes' : undefined },
       ]} />
       <TabPanel idBase="design" id="model" value={tab}>
-        <ModelPanel s={s} change={change} onMode={setMode} onTree={shapeTree} modelName={modelName} triangles={design.model.mesh.indices.length / 3} open={open} info={model.info} size={size}
+        <ModelPanel s={s} change={change} onMode={setMode} onTree={shapeTree} smoothTubes={tubes === 'subd'} modelName={modelName} triangles={design.model.mesh.indices.length / 3} open={open} info={model.info} size={size}
           onSize={resize} onModel={pickModel} onOpenStl={() => stlInput.current?.click()} roots={roots} busy={running && 'Pause the growth first.'}
           rootPlace={rootPlace} setRootPlace={place => { setRootPlace(place); setRooting(true) }}
           onDefaultRoots={() => void model.setRoots(defaultRequests(design), 'Roots are back on the model’s own spots.')}
@@ -506,7 +511,7 @@ export function App() {
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillet={fillet} setFillet={setFillet} smoothing={smoothing} setSmoothing={setSmoothing} even={even} setEven={setEven} preview={preview} setPreview={setPreview} previewNote={previewNote} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} onStep={() => void exportStep()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillet={fillet} setFillet={setFillet} joint={joint} setJoint={setJoint} smoothing={smoothing} setSmoothing={setSmoothing} even={even} setEven={setEven} preview={preview} setPreview={setPreview} previewNote={previewNote} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} onStep={() => void exportStep()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
           joined={joined} setJoined={setJoined} open={open}
           onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />

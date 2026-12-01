@@ -8,6 +8,8 @@ import { DEFAULTS, growthParams, treeSpec, treeValues, type Settings } from './s
 import { buildSkins, FILLET, fitHeight } from './skin'
 import { crownMesh, growRoots, ROOT_JOIN, tidyRoots, withRoots, type TreeShape } from './tree'
 import { veinView } from './view'
+import { pipeNet, skinNet } from './subd'
+import { selfCrossings } from './crossings'
 
 // Tree mode: a crown made from measurements, grown at the contest tree's values, with roots joined to its trunk.
 describe('the crown', () => {
@@ -58,6 +60,20 @@ describe('roots', () => {
   const crown = veinView(net, s)
   const roots = growRoots({ spread: 84, count: 800, seed: 1, tip: 1.6, exponent: 2.5, widest: 14 })
   const v = withRoots(crown, net, roots, 1)
+
+  it('run along the bed into the trunk’s foot for Smooth tubes, each its own tube, so no piece of the tubes crosses itself', () => {
+    // Tree mode leaves out the roots' stubs (Leave out stubs), as the app grows them.
+    const tidy = growRoots({ spread: 84, count: 800, seed: 1, tip: 1.6, exponent: 2.5, widest: 14, tidy: true })
+    const z0 = e.z[e.fixedPoints()[0]], bed = withRoots(crown, net, tidy, 1, { low: 15, high: 30, collar: ROOT_JOIN.collar, mode: 'bed' }), R = bed.roots!
+    for (let o = 0; o < R.length; o += 8) { expect(R[o + 2]).toBeCloseTo(z0, 9); expect(R[o + 5]).toBeCloseTo(z0, 9) }
+    const smooth = (w: typeof v) => skinNet(pipeNet(w.segs).net, 2)
+    // Climbing roots run alongside the trunk, which SubD pipes can't join without crossing; on the bed they can't cross.
+    expect(selfCrossings(smooth(withRoots(crown, net, tidy, 1)), { withinPieces: true }).pairs).toBeGreaterThan(0)
+    const m = smooth(bed)
+    expect(selfCrossings(m, { withinPieces: true }).pairs).toBe(0)
+    expect(edgeProblems(m.indices)).toBe(0)
+    expect(pieces(m.indices, m.positions.length / 3)).toBeGreaterThan(1)
+  }, 60000)
 
   it('grow across the bed from its middle, within the spread, the same every time', () => {
     expect(roots.points).toBeGreaterThan(300)

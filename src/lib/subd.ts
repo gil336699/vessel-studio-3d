@@ -117,8 +117,13 @@ type Limb = {
 
 // For tests and probes: which limb, and which part of it, made each quad.
 export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?: { closed: boolean; start: number; end: number; verts: number; at: number[][] }[] }
+// joint: Joint size, 0 to 1: how far out a branch's first ring sits past where it clears its tube, as MultiPipe's
+// EndOffset sets its first loop. 0, the tightest, leaves 0.4 of the branch's radius; 1 leaves 2, for a long soft blend.
+export type PipeOptions = { joint?: number }
+export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
 
-export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; stats: PipeStats } {
+export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
+  const jointGap = jointRoom(options.joint)
   // The graph: segment ends welded where they meet exactly, as the veins share their points.
   const ids = new Map<string, number>()
   const X: number[] = [], Y: number[] = [], Z: number[] = []
@@ -258,7 +263,7 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace): { net: QuadNet; 
       for (let q = 0; q < 8 && ok; q++) {
         const p = addS(addS(c, b1, Rs * Math.cos(q * Math.PI / 4)), b2, Rs * Math.sin(q * Math.PI / 4))
         const n = H.path.near(p, a.s - W, a.s + W)
-        if (n.d < n.r + 0.4 * a.rs) ok = false
+        if (n.d < n.r + jointGap * a.rs) ok = false
       }
       if (ok) {
         // The branch grows out of the tube where it leaves it: opposite its first clear ring, facing it. A branch that

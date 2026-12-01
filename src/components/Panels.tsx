@@ -9,7 +9,11 @@ import { Icon } from './Icon'
 
 type Change = (patch: Partial<Settings>, key?: string | null) => void
 
-export function ModelPanel({ s, change, modelName, triangles, open, info, size, onSize, onModel, onOpenStl, onDefaultRoots, onRimRoots, onClearRoots, roots, busy, rootPlace, setRootPlace, onMode, onTree }: {
+// Why the climbs are off with Smooth tubes (lib/tree's bed join).
+const CLIMB_SOLID = 'With Smooth tubes, each root runs along the bed into the trunk’s foot as a tube of its own. Climbs are for Solid tubes (Export tab).'
+
+export function ModelPanel({ s, change, modelName, triangles, open, info, size, onSize, onModel, onOpenStl, onDefaultRoots, onRimRoots, onClearRoots, roots, busy, rootPlace, setRootPlace, onMode, onTree, smoothTubes = false }: {
+  smoothTubes?: boolean
   s: Settings; change: Change; modelName: string; triangles: number; open: boolean; info: DomainInfo | null; size: number
   onMode: (mode: 'inside' | 'surface' | 'tree') => void; onTree: (patch: Partial<Settings>) => void
   onSize: (mm: number) => void; onModel: (id: ModelId) => void; onOpenStl: () => void
@@ -26,7 +30,7 @@ export function ModelPanel({ s, change, modelName, triangles, open, info, size, 
       ]} />
       {inside && open && !tree && <p className="hint">This model is open, so its {info?.openings && info.openings > 1 ? `${info.openings} openings are` : 'opening is'} closed with a flat cap to find its inside.</p>}
     </Section>
-    {tree ? <TreeSections s={s} onTree={onTree} /> : <Section title="Model" tip="The shape veins grow in or on: a built-in one, or your own STL.">
+    {tree ? <TreeSections s={s} onTree={onTree} smoothTubes={smoothTubes} /> : <Section title="Model" tip="The shape veins grow in or on: a built-in one, or your own STL.">
       <label className="field" data-tip="A built-in model to grow in or on.">
         <span className="field-label">Shape</span>
         <select value={s.model} onChange={e => { const id = e.currentTarget.value; if (id !== 'imported') onModel(id as ModelId) }} aria-label="Shape">
@@ -79,7 +83,7 @@ export function ModelPanel({ s, change, modelName, triangles, open, info, size, 
 
 // Tree mode's own controls: the crown's shape and size, which grow the tree again, and the roots across the bed, which
 // are worked out again once growth pauses.
-function TreeSections({ s, onTree }: { s: Settings; onTree: (patch: Partial<Settings>) => void }) {
+function TreeSections({ s, onTree, smoothTubes }: { s: Settings; onTree: (patch: Partial<Settings>) => void; smoothTubes: boolean }) {
   const mmField = (key: 'crownHeight' | 'crownWidth' | 'crownBase' | 'trunkHeight' | 'trunkWidth', label: string, tip: string) =>
     <RangeField label={label} value={s[key]} min={LIMITS[key][0]} max={LIMITS[key][1]} step={1} digits={0} suffix="mm" onRelease tip={tip} onChange={v => onTree({ [key]: Math.round(v) })} />
   return <>
@@ -101,9 +105,9 @@ function TreeSections({ s, onTree }: { s: Settings; onTree: (patch: Partial<Sett
         tip="How far across the bed the roots reach, edge to edge." onChange={v => onTree({ rootSpread: Math.round(v) })} />
       <RangeField label="Count" value={s.rootCount} min={LIMITS.rootCount[0]} max={LIMITS.rootCount[1]} step={1} digits={0} log onRelease unavailable={!s.roots && 'Switch Roots on first.'}
         tip="Attractors across the bed for the roots: more makes finer, denser roots." onChange={v => onTree({ rootCount: Math.round(v) })} />
-      <RangeField label="Climb from" value={s.rootClimbLow} min={0} max={Math.max(1, s.crownHeight / 2)} step={0.5} digits={1} suffix="mm" onRelease unavailable={!s.roots && 'Switch Roots on first.'}
+      <RangeField label="Climb from" value={s.rootClimbLow} min={0} max={Math.max(1, s.crownHeight / 2)} step={0.5} digits={1} suffix="mm" onRelease unavailable={!s.roots ? 'Switch Roots on first.' : smoothTubes && CLIMB_SOLID}
         tip="The lowest point up the trunk a root climbs to. Roots spread between this and Climb to, so they meet the trunk all the way up a fluted flare, not in one ring. None climbs flatter than 48°." onChange={v => onTree({ rootClimbLow: v, rootClimbHigh: Math.max(v, s.rootClimbHigh) })} />
-      <RangeField label="Climb to" value={s.rootClimbHigh} min={0} max={Math.max(1, s.crownHeight / 2)} step={0.5} digits={1} suffix="mm" onRelease unavailable={!s.roots && 'Switch Roots on first.'}
+      <RangeField label="Climb to" value={s.rootClimbHigh} min={0} max={Math.max(1, s.crownHeight / 2)} step={0.5} digits={1} suffix="mm" onRelease unavailable={!s.roots ? 'Switch Roots on first.' : smoothTubes && CLIMB_SOLID}
         tip="The highest point up the trunk a root climbs to." onChange={v => onTree({ rootClimbHigh: v, rootClimbLow: Math.min(v, s.rootClimbLow) })} />
       <RangeField label="Collar" value={s.collar} min={0} max={1.5} step={0.05} digits={2} onRelease unavailable={!s.roots && 'Switch Roots on first.'}
         tip="How much the trunk's foot widens where the roots meet it, fading upward: 0.55 widens it by half again." onChange={v => onTree({ collar: v })} />
@@ -208,10 +212,10 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onStep, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillet, setFillet, smoothing, setSmoothing, even, setEven, preview, setPreview, previewNote, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onStep, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillet, setFillet, joint, setJoint, smoothing, setSmoothing, even, setEven, preview, setPreview, previewNote, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
   s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onStep: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
   detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
-  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillet: number; setFillet: (v: number) => void
+  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillet: number; setFillet: (v: number) => void; joint: number; setJoint: (v: number) => void
   smoothing: number; setSmoothing: (v: number) => void; even: boolean; setEven: (on: boolean) => void; preview: boolean; setPreview: (on: boolean) => void; previewNote: string
   fit: boolean; setFit: (on: boolean) => void; fitTo: number; setFitTo: (mm: number) => void
   transparent: boolean; setTransparent: (on: boolean) => void
@@ -228,7 +232,7 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onStep, onPng, onSa
         { value: 'joined', label: 'With the model', unavailable: open && 'An open sheet has no thickness to join veins to. Print the veins alone, or close the model in your CAD app.', tip: 'The model and its raised veins together, as two parts of one object that your slicer joins as it slices.' },
       ]} />}
       <Segmented label="Tubes" value={tubes} onChange={setTubes} options={[
-        { value: 'subd', label: 'Smooth', tip: 'SubD tubes, like Rhino’s MultiPipe: clean quads and smooth forks, each vein its own width, a little off only at tight bends. Where two tubes pass through each other they cross; your slicer joins them.' },
+        { value: 'subd', label: 'Smooth', tip: 'SubD tubes, like Rhino’s MultiPipe: clean quads and smooth forks, each vein its own width, a little off only at tight bends. Where two tubes pass through each other they cross; your slicer joins them. In Tree mode, each root runs along the bed into the trunk’s foot as a tube of its own.' },
         { value: 'voxel', label: 'Solid', tip: 'Every tube made together on a fine grid: one watertight solid that never crosses itself, in a larger file.' },
       ]} />
       <Segmented label="Detail" value={detail} onChange={setDetail} options={tubes === 'subd' ? [
@@ -242,6 +246,8 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onStep, onPng, onSa
         { value: 'fine', label: 'Fine', tip: 'Finer tubes: 2.4 grid points across the finest tip.' },
         { value: 'finest', label: 'Finest', tip: 'The finest grid, 3.2 points across the finest tip: the least grain on thin veins and big prints, and the largest file.' },
       ]} />
+      <RangeField label="Joint size" value={joint} min={0} max={1} step={0.05} digits={2} unavailable={tubes === 'voxel' && 'Joint size is for Smooth tubes. Solid tubes round their joints with Fillet size.'}
+        tip="How soft the forks are, as MultiPipe’s EndOffset: how far out each branch’s first ring sits past where it leaves its tube. 0 is the tightest; 0.5 a soft blend; 1 a long one. STEP NURBS and the OBJ SubD net use it too." onChange={setJoint} />
       <RangeField label="Fillet size" value={fillet} min={0} max={1.5} step={0.05} digits={2} unavailable={tubes === 'subd' && 'Smooth tubes blend their forks already. Fillets are for Solid tubes.'}
         tip="Round the joints where veins meet, as a branch swells into a collar where it leaves its trunk: the fillet's size as a share of the thinner vein's radius. 0 is none; 0.6 suits most trees; more blends forks and the trunk's foot further. A trunk runs on through its forks, so only its branches get a collar." onChange={v => setFillet(Math.round(v * 100) / 100)} />
       <RangeField label="Surface smoothing" value={smoothing} min={0} max={10} step={1} digits={0} unavailable={tubes === 'subd' && 'Smooth tubes are smooth surfaces already.'}

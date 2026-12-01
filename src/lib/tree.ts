@@ -124,7 +124,9 @@ export const ROOT_JOIN = { collar: 0.55, flare: 0.7, reach: 1.05, angLo: 48, ang
 // Where each root reaches the trunk: spread evenly between `low` and `high` mm above the foot (by the golden angle round
 // the trunk, so neighbours differ), but never flatter than angLo, so roots meet the trunk all the way up a fluted flare
 // instead of in one ring. collar: how much the trunk's foot widens.
-export type RootJoin = { low: number; high: number; collar: number }
+// mode: 'climb' (Solid tubes) as above; 'bed' (Smooth tubes): each root runs along the bed into the trunk's foot and ends
+// inside it, a closed tube of its own, so it crosses the trunk square on and no tube runs alongside another.
+export type RootJoin = { low: number; high: number; collar: number; mode?: 'climb' | 'bed' }
 
 // The crown's view with the roots joined on: its trunk flared into a collar at its foot, the roots lying on the bed
 // at the foot's height, and each root climbing from just outside the collar to a point on the trunk. Roots come after
@@ -176,7 +178,14 @@ export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: n
     if (pa < rc && pb < rc) continue
     if (pa < rc || pb < rc) {
       const o = pa < rc ? v : p, run = rho(o)
-      if (beyond[o] >= run) entries.push({ x: roots.x[o], y: roots.y[o], r: rad(o) })
+      if (join.mode === 'bed') {
+        // From where the root crosses the collar's edge, a bend rather than a fork, into the foot, stopping short of its
+        // middle so the root's tube stays its own.
+        const i = o === v ? p : v, ri = rho(i), t = (run - rc) / Math.max(run - ri, 1e-9)
+        const cx = roots.x[o] + (roots.x[i] - roots.x[o]) * t, cy = roots.y[o] + (roots.y[i] - roots.y[o]) * t, k = (0.3 * rFoot) / rc
+        out.push(hx + roots.x[o], hy + roots.y[o], z0, hx + cx, hy + cy, z0, rad(o), rad(o))
+        out.push(hx + cx, hy + cy, z0, hx + cx * k, hy + cy * k, z0, rad(o), rad(o))
+      } else if (beyond[o] >= run) entries.push({ x: roots.x[o], y: roots.y[o], r: rad(o) })
       else out.push(hx + roots.x[o], hy + roots.y[o], z0, hx, hy, z0, rad(o), rad(o))
       continue
     }
