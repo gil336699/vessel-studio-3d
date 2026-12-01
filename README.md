@@ -9,7 +9,7 @@ Vessel Studio 3D is a browser app that grows blood vessels, roots, coral and tre
 - **Min rise** makes every vein climb at least a set angle, as a plant holds its branches at an angle to gravity, so the veins print with no supports. Measurements shows how a design prints: its flattest rise, its balance, its footprint and its height.
 - **Smooth centre lines, Smooth taper and Fillets** give a grown tree clean joints, like Rhino's MultiPipe: veins without zig-zag, an even taper, and collars where branches leave their trunks.
 - Use one of seven built-in models, or open your own STL, or shape a tree in **Tree mode**: a Fir, Goblet or Round crown from a few measurements, with roots across the bed, set up to print with no supports.
-- **Curves first, then the surface.** The veins are a network of curves, drawn as lines with a dot at each node, where three or more meet, and a ring at each open end. Refine them, then turn on the **Surface**: smooth SubD tubes built round the curves as Rhino's MultiPipe builds them, with its settings (Node, Strut and End size, Joint size, Segment, Kink angle, Cap type, Fit and the subdivision level). It builds again as you change them, or the curves.
+- **Curves first, then the surface.** The veins are a network of curves, drawn as lines with a dot at each node, where three or more meet, and a ring at each open end. Refine them (smooth, resample and bevel them, and compare them with the curves as they grew), then turn on the **Surface**: smooth SubD tubes built round the curves as Rhino's MultiPipe builds them, with its settings (Node, Strut and End size, Joint size, Segment, Kink angle, Cap type, Fit and the subdivision level). It builds again as you change them, or the curves.
 - Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, OBJ, or 3MF with a coloured part for each system). Export the smooth tubes as NURBS solids for CAD apps (STEP), their SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
 
 It is the 3D companion of [Vessel Studio](https://github.com/gil336699/vessel-studio), which grows veins inside 2D shapes.
@@ -40,7 +40,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 - **The model** fills the window, and everything else floats over it on glass. Drag to orbit, right-drag to pan, and scroll to zoom.
 - **Left:** tabs.
   - **Model:** Inside or On the surface, the model and its size, the attractors and the roots.
-  - **Grow:** presets, systems, growth, and Refine curves: Leave out stubs and Smooth centre lines.
+  - **Grow:** presets, systems, growth, and Refine curves: Leave out stubs, Smooth centre lines, Resample, Bevel corners and Compare.
   - **Surface:** Show the surface, the curves over it, Smooth or Solid tubes, Detail and a flat base; the sizes (Murray's law, Even, or Node and strut); MultiPipe's settings for Smooth tubes; fillets and smoothing for Solid tubes.
   - **Look:** colours and how the model is drawn.
   - **Export:** STL, 3MF and OBJ to print; STEP NURBS for CAD; the OBJ SubD net; OBJ centre lines; pictures and projects.
@@ -65,7 +65,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 2. **Pick a preset** on the Grow tab. Each sets the growth and a look, with its lengths fitted to the model's size from a 100 mm reference. A preset brings its own model, unless you've opened an STL of your own: then it keeps yours. On your STL, the roots go where it suits best: the deepest point inside, the point farthest from an open rim, or the top of a closed model. Lattice and Roots round a pot put six roots along the rim, or round the top of a closed model.
 3. **Place roots** if you like: press O for the Roots tool and click the model. Inside, a root enters where you click, as an artery enters an organ. Choose **In the middle** (or Shift-click) to start it deep inside instead. With two or three systems, pick A, B or C first.
 4. **Grow:** press Space, or Grow. Growth settings change live while veins grow. Settings that place the attractors again start the veins over: the attractor settings, Where veins grow, the systems, and a new model or size.
-5. **Refine the curves** on the Grow tab: Leave out stubs and Smooth centre lines. The view shows the network as curves, its nodes as dots and its open ends as rings.
+5. **Refine the curves** on the Grow tab: Leave out stubs, Smooth centre lines (Amount and Iterations), Resample and Bevel corners. The view shows the network as curves, its nodes as dots and its open ends as rings, and Compare (6) shows the shaped curves over the curves as they grew.
 6. **Turn on the surface:** Surface above the model, or 5. Tune it on the Surface tab: the widths by Murray's law, even, or Node and strut, and MultiPipe's settings. It builds again whenever the curves or a setting change.
 7. **Export** on the Export tab, or save a project to carry on later exactly where it stopped. Colours are on the Look tab.
 
@@ -269,6 +269,46 @@ Each setting on its own, on every preset, the first design and Tree mode, grown 
 
 Every design stays closed (but for None) and in as many pieces as at the start, and Tree mode crosses itself nowhere with any of them. Volumes stay within 2.7 % of the start. Two mistakes found on the way were fixed before the release. Fit first moved the rings round each fork too, which tipped each branch's face into the branch, and it more than doubled the crossings on most designs. And with Fit and Kink angle together, the rings beside each mitre were fitted too, which pinched the tube there: the four settings together crossed twice as much as at the start.
 
+### Shaping the curves (1.12.0)
+
+![Vessel Studio 3D's curve shaping, on a network grown from 300 attractors, zoomed in. Top left, the curves as they grew. Top right, Compare on Both: the shaped curves in red over the curves as they grew in grey, offset where smoothing, resampling and bevelling moved them. Bottom left, the shaped curves alone. Bottom right, the smooth SubD tubes built round the shaped curves, with the curves faintly over them.](docs/shaping.jpg)
+
+Stage 1 shapes the curves before the surface is built round them, under **Refine curves** on the Grow tab, in this order. Each runs once growth pauses, and the surface, the To print readout and every export take the shaped curves.
+
+| Setting | What it does | Starts at |
+| --- | --- | --- |
+| Smooth centre lines: Amount, Iterations | How far each point moves toward the middle of its two neighbours each time (0.05 to 1), and how many times (1 to 50). A point still moves at most half the edge clearance. | Off; 0.45 and 4 when on, as before |
+| Resample: Point spacing | The points spaced evenly along each curve, 0.05–20 mm apart. Each curve keeps its nodes and ends, the segment it leaves each of them by, and its corners sharper than 35°. | Off; the segment length when on |
+| Bevel corners: Bevel size, Bevel segments | Each corner along a curve, but not at a node or an end, cut back on both sides and closed straight (1 segment, a chamfer) or on an arc tangent to both sides (more, a fillet). A corner takes at most half of each segment beside it. A gentler corner takes fewer pieces, in proportion to its angle. | Off; 0.4 of the segment length and 3 when on |
+| Compare | In the Curves stage: Shaped; Both, the curves as they grew drawn in grey under the shaped ones; or Original. 6 steps through them. | Shaped |
+
+- **The network stays joined.** Nodes, open ends, roots and entry points never move, and each curve keeps its widths, read along its length.
+- **Min rise still holds.** Neither Resample nor Bevel makes a segment climb less steeply than the curve under it: a chord along a climbing path climbs at least as steeply as the path, and so does each piece of an arc tangent to two segments that climb.
+- **With all three off, the curves are as before,** bit for bit. Interwoven systems aren't shaped, as their tubes keep the Gap by narrowing where they pass close.
+
+The recipes were compared in a wedge: each recipe drawn through the app's own code on structures from simple to complex. The structures were one vein, a sharp bend, a fork, a loop, a small grown network (100 attractors) and a close-up of its close forks. Each problem showed at the simplest structure where it happens:
+
+| Where | Problem | 1.12.0 |
+| --- | --- | --- |
+| A sharp bend | Bevel alone rounds a sharp bend only a little, as a corner can take half of a 1 mm grown segment | Resample with a longer spacing first. The hint says when a Bevel size is held to the room a corner has |
+| A sharp bend | Spacing points evenly across a whole curve cut a sharp corner into a flat chord | Resample keeps corners sharper than 35° |
+| Close forks | With all three on, spacing points along whole curves straightened the short curves between close forks. That turned the branches where they leave the forks, and the surface folded through itself: 81 crossing pairs | Resample keeps the segment each curve leaves its nodes and ends by: 0 crossing pairs |
+
+On six presets grown as the app grows them (600 attractors each: Organ vessels, Coral, Tree, Surface vessels, Lattice and Roots round a pot), built at Normal detail:
+
+| Recipe | Crossing pairs inside a piece | Against as grown | Spacing along whole curves |
+| --- | --- | --- | --- |
+| As grown | 1,062 | | |
+| Smooth centre lines | 1,492 | +40 % | |
+| Resample, 2 segments | 1,176 | +11 % | 2,329, +119 % |
+| Bevel, a fillet at half a segment | 1,446 | +36 % | |
+| Smooth and the fillet | 1,578 | +49 % | |
+| All three | 1,271 | +20 % | 2,171, +104 % |
+
+On the eleven saved networks of 1.10.2 (every preset, the first design and Tree mode, at their full size), Resample alone changes the crossing pairs by −1.0 % to 0.0 % at 0.5 to 3 segments, and Resample with a fillet by +3.4 % to +5.0 %. Every shaped design stays closed, in as many pieces as before.
+
+In the real app (the production build, in Chrome), on a network grown from 300 attractors with Smooth (0.6, 10 iterations), Resample at 2 mm and Bevel at 1 mm × 3, the curves had 473 curves and 2,452 points, with 984 corners bevelled. The surface built in 0.8 s. The STL and OBJ read back closed, and the OBJ centre lines held the 2,452 shaped points, welded.
+
 ### Editing the tubes in another app
 
 ![Surface vessels on the heart as smooth SubD tubes, with the net's edges drawn on them as Rhino draws a SubD: trunks run on through their forks, branches grow out of their sides, and every face is a quad.](docs/subd-pipes.jpg)
@@ -346,7 +386,7 @@ Every design stays closed (but for None) and in as many pieces as at the start, 
 | 3MF | The same tubes with their colours: one part, or one for each interwoven system. With the model, the model is a second part of the same object. | mm |
 | STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. In Tree mode, the trunk and each root are solids of their own that overlap at the foot; join them in your CAD app. It follows Fit to height and MultiPipe's settings. It holds the veins only, with no flat base yet. | mm |
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
-| OBJ centre lines | Every vein point, and each segment as a line, in groups named for the system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
+| OBJ centre lines | The curves as the view draws them (smoothed, resampled and bevelled when those are on): every point once, welded where segments meet, and each segment as a line in a group named for its system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
 | PNG | The view as shown, at 1×, 2× or 4× the screen's size, with or without the background. | px |
 | Project | The settings, the model (a built-in one by name, your STL in full), the roots, the attractors and every vein point at full precision, with the random generator's state, as `.vessel3d.json` (schema `vessel-studio-3d`, version 3, with Min rise and Tree mode; a Tree mode crown is made again from its measurements). Older files open as they grew. Growth carries on exactly where it stopped. | mm |
 
@@ -379,7 +419,10 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Kink angle | Smooth tubes, 10–180°, off at 180. A bend sharper than this turns at a mitred ring, stretched across the bend to keep the tube's width, rather than flowing round. Bends past 135°, and bends where a branch grows out, flow round. |
 | Cap type | Smooth tubes: Round, Flat or None. How a vein's free end is closed. None leaves it open, for joining in CAD; ends that couldn't join their tube always close round. |
 | Fit | Smooth tubes, off by default. The rings move so the smooth surface runs through each vein at every ring, rather than cutting inside its bends. The rings round each fork stay put. |
-| Smooth centre lines | Off by default. Once growth pauses, each point that runs on along its vein moves 0.45 of the way toward the middle of its two neighbours there, four times over. A vein runs on through a fork along its straightest branch within 46° whose width is at least half its own, or else its widest. Tips, roots, entry points and the ends of joins stay put. A point moves at most half the edge clearance (or half a segment, if more); on the surface, at most a quarter of the tip width. With Min rise, a move that would leave a grown segment flatter than it, or flatter than it was, isn't made. Not with interwoven systems. |
+| Smooth centre lines | Off by default. Once growth pauses, each point that runs on along its vein moves Amount (0.45 to start) of the way toward the middle of its two neighbours there, Iterations times over (4 to start). A vein runs on through a fork along its straightest branch within 46° whose width is at least half its own, or else its widest. Tips, roots, entry points and the ends of joins stay put. A point moves at most half the edge clearance (or half a segment, if more); on the surface, at most a quarter of the tip width. With Min rise, a move that would leave a grown segment flatter than it, or flatter than it was, isn't made. Not with interwoven systems. |
+| Resample, Point spacing | Off by default. Once growth pauses, the points along each curve are spaced evenly, 0.05–20 mm apart, the segment length to start. Each curve keeps its nodes and ends, the segment it leaves each of them by, and its corners sharper than 35°; a stretch between two kept points takes as many points as its length rounds to. With MultiPipe's Segment on Auto, the rings round each tube follow the spacing. Not with interwoven systems. |
+| Bevel corners, Bevel size, Bevel segments | Off by default. Once growth pauses, each corner along a curve (not at a node or an end) is cut back Bevel size (0.01–20 mm, 0.4 of the segment length to start) on both sides, at most half of each segment beside it, and closed in Bevel segments pieces (1–8, 3 to start): 1 cuts it straight, more round it on an arc tangent to both sides. A gentler corner takes fewer pieces, in proportion to its angle. Not with interwoven systems. |
+| Compare | Shaped, Both or Original, in the Curves stage (6): the shaped curves, the shaped curves over the curves as they grew (in grey), or the curves as they grew. Unavailable until something shapes the curves. |
 | Smooth taper | Off by default. Once growth pauses, the width along each vein is its mean over 6 segments' length of the vein round it, so it narrows evenly instead of stepping down at each fork. A side branch, and any but the widest branch at a root, starts at its own width. Each vein keeps its widths at its two ends. Not with interwoven systems. |
 | Colours | System A, B and C (or Veins), Joins and Model, for the view, the picture and the 3MF. |
 | Model looks | Glass, see-through to watch veins grow inside, or Solid. |
@@ -403,6 +446,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | F | Fit the model in the view |
 | 1, 2, 3, 4 | Show veins, attractors, model, roots |
 | 5 | Curves or surface |
+| 6 | Compare the curves: shaped, both, or as they grew |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘S, ⌘O | Save, open project |
 | Esc | Close a dialog, or leave the Roots tool |
@@ -658,6 +702,10 @@ Each preset as above, its Smooth tubes made at Normal detail by the app's code i
   - **Cap type None** leaves the STL, OBJ and 3MF open at the ends, as the export says, and the STEP holds those pieces as surfaces. Choose Round or Flat to print.
   - **Fit** leaves the rings round each fork where they are; fitted too, they tipped the branches' faces into the branches, and the tubes crossed.
   - The Surface tab's settings, like Detail and Tubes, aren't saved in project files yet.
+- **Shaping the curves** (1.12.0):
+  - **Bevel** rounds a corner only within half of each segment beside it, so on veins grown 1 mm a step it rounds a sharp bend only a little. For rounder bends, Resample with a longer Point spacing first.
+  - **Shaping changes how much the surface crosses itself.** On six presets at 600 attractors: Resample at 2 segments +11 %, all three together +20 %, Smooth centre lines +40 % and Smooth with a fillet +49 %. On a small network (100 attractors), Smooth with a fillet crossed nowhere, against 55 pairs as grown. Every shaped design stays closed.
+  - **Interwoven systems** aren't shaped: their tubes keep the Gap by narrowing where they pass close, and moving the curves could undo it.
 
 ### Growth at larger counts
 
@@ -697,12 +745,12 @@ npm run build     # type-check and build to dist/
 | --- | --- |
 | `src/veins/` | The engine, plain TypeScript: `engine.ts` (growth, Join, Interweave and Min rise), `inside.ts` (the inside of a model: distance grid, sight lines, attractors, roots), `surface.ts` (the skin: steps along it, folds over edges, rims, attractors, roots), `network.ts` (widths, trimming, gaps between systems, counts), `kdtree.ts`, `grid.ts`, `domain.ts`, `random.ts`, with tests, including `review.test.ts` for problems found in review and QA |
 | `src/worker/` | The growth worker and its frame protocol (`runner.ts`), and the export worker that builds the tubes, with a test |
-| `src/lib/` | Settings and presets, the design, project files, the built-in models, STL in and out, the view (`view.ts`) and its smoothing (`shape.ts`), the To print readout (`print.ts`), the tubes to print (`skin.ts`, with `tubes.ts` and `voxel.ts` for Solid tubes and fillets, `subd.ts` for Smooth), the STL, 3MF and OBJ exports, a small zip writer, and undo |
+| `src/lib/` | Settings and presets, the design, project files, the built-in models, STL in and out, the view (`view.ts`), its smoothing (`shape.ts`) and its Resample and Bevel (`curves.ts`), the To print readout (`print.ts`), the tubes to print (`skin.ts`, with `tubes.ts` and `voxel.ts` for Solid tubes and fillets, `subd.ts` for Smooth), the STL, 3MF and OBJ exports, a small zip writer, and undo |
 | `src/components/` | The 3D view (React Three Fiber, with the tubes drawn as copies of one shape), the panels, bars, tooltips, dialogs and tabs |
 | `src/useVeins.ts` | The page's model: the design, the worker, undo and saving state |
 | `docs/` | The pictures in this README |
 | `test-fixtures/` | A project saved by the app, which every later version must still open |
-| `local/` | Not in git: probes, QA scripts and test models |
+| `local/` | Not in git: probes, QA scripts, wedges (`local/qa/curve-shaping/`: a page that draws each recipe through the app's own code) and test models |
 
 ## Sources and credits
 

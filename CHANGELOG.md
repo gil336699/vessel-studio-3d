@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.12.0 2026-12-01
+
+Stage 1 shapes the curves before the surface is built round them: smoothing with an amount and iterations, resampling, and bevelled corners, compared with the curves as they grew.
+
+- **Smooth centre lines** has its own **Amount** (how far each point moves toward the middle of its neighbours each time) and **Iterations** (how many times). At 0.45 and 4, it smooths as before.
+- **Resample** spaces the points evenly along each curve, **Point spacing** apart. Each curve keeps its nodes and ends, the segment it leaves each of them by, and its corners sharper than 35°, so forks keep their shape and bends stay where they were. With MultiPipe's Segment on Auto, the surface's rings follow the spacing: a longer spacing makes a lighter surface.
+- **Bevel corners** cuts each corner along a curve straight (1 segment, a chamfer) or rounds it on an arc (more, a fillet), **Bevel size** back on both sides. A corner takes at most half of each segment beside it, and the hint says when a size is held to that.
+- **Compare** (6) shows the shaped curves, both (the curves as they grew in grey under the shaped ones), or the curves as they grew.
+- The hint under Refine curves counts the curves, points and corners bevelled.
+- The surface, the To print readout and every export take the shaped curves. **OBJ centre lines** now holds the curves as the view draws them, every point once and welded where segments meet; before, it listed every grown point, even ones left out of the view.
+- Nodes, open ends, roots and entry points never move, and Min rise still holds. With the new settings off, the curves are as before, bit for bit. Interwoven systems aren't shaped.
+- **How it was tuned:** each recipe was drawn in a wedge on structures from simple to complex: one vein, a sharp bend, a fork, a loop, a small network and its close forks. With all three on, resampling whole curves first folded the surface at close forks (81 crossing pairs). Keeping each curve's end segments and sharp corners took that to none, and over six presets took Resample's extra crossings from +119 % to +11 %.
+
 ## 1.11.0 2026-12-01
 
 Two stages, as a MultiPipe workflow has them: the curve network first, then the SubD MultiPipe surface built round it, with MultiPipe's settings.
