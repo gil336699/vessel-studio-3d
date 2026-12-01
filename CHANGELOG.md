@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.0 2026-12-01
+
+Stage 1 checks the curves for what may give MultiPipe trouble, shows where each problem is, and cleans up what it can in one click.
+
+- **Check the curves** on the Grow tab counts eight kinds of problem, once growth pauses: gaps, duplicate and very short segments, stubs (twigs shorter than the tube they leave is wide), close forks, ends inside another vein's tube, folds, and tubes passing through each other.
+- **Show them in the view** rings each one where it is: amber where Clean up fixes it, violet where it stays.
+- **Clean up**, in one click: leaves out the stubs, drops duplicate and zero-length segments, welds gaps and collapses very short segments, before Resample and Bevel. It's saved in the project, Undo takes it back, and Compare shows what it left out.
+- **Crossings:** leaving out stubs took the surface's crossings down by 75 % over six presets and four saved networks, and by 12 % to 86 % on each. Merging close forks or joining the ends inside another tube made them cross more, so those are only flagged.
+- The curves the space colonization grows have no gaps or duplicate segments, and the check says so.
+
 ## 1.12.0 2026-12-01
 
 Stage 1 shapes the curves before the surface is built round them: smoothing with an amount and iterations, resampling, and bevelled corners, compared with the curves as they grew.
