@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.10.2 2026-12-01
+
+Smooth tubes cross themselves less at crowded forks: 17 % fewer crossing pairs over every preset and the first design.
+
+- **A twig that leaves a branch while the branch is still inside its trunk** now grows out of the trunk, when its face would otherwise sit 4 or more of its radii from its fork. Its first ring clears both.
+  - Before, its face moved along the branch, past the branch's first ring, and the band from there back to the twig passed through the branch.
+- **A vein too short to clear the two tubes it joins** now runs on into one of the veins at its far fork, where that is the straighter way. Before, its one ring sat inside both tubes.
+- Crossing pairs inside a piece, at Joint size 0.5:
+  - The first design: 4,340 to 3,254.
+  - Tree: 3,577 to 2,349.
+  - Lattice: 48,641 to 34,728.
+  - Every preset and the first design: 117,841 to 97,511. They also fall at Joint size 0 and 1, and no design crosses more.
+- About half of what is left is where two veins pass through each other, as Inlet to outlet's do. Separate tubes cross there however they are built: use Solid tubes for those.
+- Every design stays closed, in as many pieces as before. Building the SubD net takes about twice as long, 0.12 s for the first design.
+
 ## 1.10.1 2026-12-01
 
 Softer forks to start with, and clean ones where thick branches leave at a shallow angle.

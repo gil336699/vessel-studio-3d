@@ -194,6 +194,31 @@ In 1.10.0 the ring moved out until it sat that much further from the tube, measu
 
 Every design stays closed, in as many pieces as at 0. At 0 the tubes are the same as before. The MultiPipe examples are within 0.2 % of their 1.10.0 volume.
 
+### Where Smooth tubes cross themselves (1.10.2)
+
+Every preset, the first design and Tree mode were grown as the app grows them and built at Normal detail and Joint size 0.5. Each pair of triangles that crosses another in the same piece was traced back to the quad of the net that made it. 89 % of them are at forks: in the band from a branch's face on its tube to the branch's first ring, or in the border round that face. Two kinds of crowded fork made most of them:
+
+- **A twig that leaves a branch while the branch is still inside its trunk.** A branch that leaves at a shallow angle runs inside its trunk for a while, more than 20 mm on Lattice. A twig that left it there had its face moved along the branch, past the branch's first ring, and its band ran from there back through the branch. Now, where its face would sit 4 or more of its radii from its fork, the twig grows out of the trunk instead, and its first ring clears both. Nearer in, its face still moves, as that crosses less.
+- **A vein too short to clear the two tubes it joins**, where forks come a segment or two apart. Its one ring sat in its middle, inside both tubes. Where it runs on straighter into one of the two veins at its far fork than they run through each other, it now runs on into that one, and the other leaves it as a branch.
+
+| Crossing pairs inside a piece | 1.10.1 | 1.10.2 |
+| --- | --- | --- |
+| First design | 4,340 | 3,254 |
+| Organ vessels | 4,064 | 3,413 |
+| Tree | 3,577 | 2,349 |
+| Coral | 2,567 | 1,958 |
+| Surface vessels | 843 | 740 |
+| Lattice | 48,641 | 34,728 |
+| Roots round a pot | 337 | 283 |
+| Inlet to outlet | 40,771 | 39,557 |
+| Two interwoven (both systems) | 12,701 | 11,229 |
+| Tree mode | 0 | 0 |
+| All | 117,841 | 97,511 (−17 %) |
+
+At Joint size 0 they fall by 15 % (121,526 to 103,121), and at 1 by 17 % (127,073 to 105,666). No design crosses more than before at any of the three. Every design stays closed, in as many pieces as before. Volumes are within 1.1 % of before, except Lattice and the Tree preset, which hold 2 to 3 % more, as fewer of their forks sit inside one ring. Building the net takes about twice as long: 0.12 s instead of 0.06 s for the first design, whose preview builds in 0.7 s.
+
+About half of what is left, 54,881 pairs, is where the veins' own tubes overlap: two veins that are not neighbours at a fork pass through each other. Inlet to outlet is mostly this: its two trees often run side by side, a thin vein inside a thicker one, joined by short links. Separate tubes cross there however they are built. Solid tubes build them as one solid instead. Growing the veins further apart (a longer kill distance or thinner veins), or a build that merges such tubes into one, would help. The other half is made by SubD: mostly Lattice's thick loop joins that run alongside their tubes, twigs whose faces move less than 4 radii, and branches that leave one point close together.
+
 ### Editing the tubes in another app
 
 ![Surface vessels on the heart as smooth SubD tubes, with the net's edges drawn on them as Rhino draws a SubD: trunks run on through their forks, branches grow out of their sides, and every face is a quad.](docs/subd-pipes.jpg)
@@ -562,7 +587,7 @@ Each preset as above, its Smooth tubes made at Normal detail by the app's code i
 | Two interwoven | 54,292 quads | 1,737,344 | 0.34 s | 1.2 % | 275 | 567 | 2 |
 
 - Every net is closed, every face a quad, with as many separate pieces as the veins have: one, or one for each root system or interwoven system. Now and then a fork has more branches than its tube has faces nearby: such a branch starts inside its tube as a closed piece of its own, which your slicer joins. Grown to the end, with Loops on or off, every preset above came out with no such piece in all 54 runs (eight presets, three seeds each); of 500 random networks built to be awkward, 31 had one or more.
-- **Where the surface crosses itself.** Mostly where branches leave a tube close together, and at some bumps, or where thick vessels split within a short distance, as at an organ's hilum or the top of the heart where its veins start. A few are veins that pass through each other. A slicer joins crossing tubes as it slices (the heart's veins sliced with no warnings). A CAD app's ToNURBS, or a boolean or shell on a STEP solid, may fail there. In Tree mode, Smooth tubes run each root along the bed into the trunk's foot as a tube of its own (1.10.0), so no piece crosses itself. The pieces overlap there, and your slicer or CAD app joins them. Before, the roots climbed the trunk alongside it, and the tree crossed itself on about 1.6 % of its surface. Lattice and Inlet to outlet are dense webs of loops, with short veins between their forks: use Solid tubes for those.
+- **Where the surface crosses itself.** Mostly where branches leave a tube close together, and at some bumps, or where thick vessels split within a short distance, as at an organ's hilum or the top of the heart where its veins start. About half of it is where veins pass through each other (see Where Smooth tubes cross themselves, 1.10.2). A slicer joins crossing tubes as it slices (the heart's veins sliced with no warnings). A CAD app's ToNURBS, or a boolean or shell on a STEP solid, may fail there. In Tree mode, Smooth tubes run each root along the bed into the trunk's foot as a tube of its own (1.10.0), so no piece crosses itself. The pieces overlap there, and your slicer or CAD app joins them. Before, the roots climbed the trunk alongside it, and the tree crossed itself on about 1.6 % of its surface. Lattice and Inlet to outlet are dense webs of loops, with short veins between their forks: use Solid tubes for those.
 - **Bumps and twigs left out.** A twig too short to clear the tube it leaves grows out of the face that looks at its tip, as a small bump about 0.2 mm taller than the vein, as Solid tubes show it. Only a twig wholly inside its tube is left out. (1.2.0 left out every short twig, and most stuck out by 0.5 to 1 mm.)
 - **Widths.** Along straight and tapered runs the surface is within 1.5 % of each vein's width. At bends it rounds the inside and outside a little: 91 to 108 % at a bend six times the vein's radius, 81 to 113 % at three times, and about half to one and a quarter on a sharp zigzag.
 - **Shallow forks.** A branch that leaves its tube at a narrow angle grows out of it where it clears it, so the crotch starts a little further along than the veins meet. A twig right at such a fork can fall just outside the smooth surface: 30 of the tree's 93 twigs left out, and 4 of the organ's 31.
