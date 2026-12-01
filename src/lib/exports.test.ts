@@ -1,12 +1,26 @@
 // The OBJ SubD net: one object for each system, and every face's corners the vertices of its own net, numbered on
 // from the systems before it.
 import { describe, expect, it } from 'vitest'
-import { meshObj, subdNetObj } from './exports'
+import { centreLines, meshObj, subdNetObj } from './exports'
 import { edgeProblems } from './mesh'
 import { skinNet } from './subd'
 import { pipeNet } from './subd'
+import { LINK } from './view'
 
 const tube = (x: number, r: number) => pipeNet(Float64Array.from([x, 0, 0, x, 10, 0, r, r, x, 10, 0, x, 20, 0, r, r])).net
+
+describe('OBJ centre lines', () => {
+  it('writes the curves the view draws, their points welded, each segment in a group for its system and width', () => {
+    // A grown vein 0 → 1 → 2 along x, widening into the node at 1 as Node and strut sizes do; a join between trees up
+    // from 1; and a root from 0.
+    const segs = [0, 0, 0, 1, 0, 0, 0.4, 0.5, 1, 0, 0, 2, 0, 0, 0.5, 0.4, 1, 0, 0, 1, 1, 0, 0.3, 0.35, 0, 0, 0, 0, -1, 0, 0.2, 0.25]
+    const text = centreLines({ segs: Float64Array.from(segs), system: Uint8Array.from([0, 0, LINK, 0]), count: 4, grown: 2, roots: Float64Array.from(segs.slice(24)) }, ['A'])
+    const lines = text.trim().split('\n')
+    expect(lines.filter(l => l.startsWith('v '))).toEqual(['v 0.0000 0.0000 0.0000', 'v 1.0000 0.0000 0.0000', 'v 2.0000 0.0000 0.0000', 'v 1.0000 1.0000 0.0000', 'v 0.0000 -1.0000 0.0000'])
+    // A grown segment at its far end's width, any other at its narrower end's.
+    expect(lines.filter(l => !l.startsWith('v ') && !l.startsWith('#'))).toEqual(['g A_w0.80mm', 'l 2 3', 'g A_w1.00mm', 'l 1 2', 'g joins_w0.60mm', 'l 2 4', 'g roots_w0.40mm', 'l 1 5'])
+  })
+})
 
 describe('OBJ SubD net', () => {
   it('numbers each system’s faces from its own vertices', () => {

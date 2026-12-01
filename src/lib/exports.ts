@@ -3,7 +3,7 @@
 import type { MeshData } from './mesh'
 import { writeStl } from './stl'
 import { zip } from './zip'
-import { LINK, type VeinNet, type VeinView } from './view'
+import { LINK, type VeinView } from './view'
 
 export const stlFile = (parts: MeshData[], name: string) => {
   // All parts in one file: their triangles side by side.
@@ -58,32 +58,29 @@ export async function threeMf(parts: (MeshData & { name: string; color: string }
   ])
 }
 
-// OBJ centre lines: every vein point once, where the view draws it, and each segment as a line in a group named for its
-// system and width, such as "A_w1.20mm", so the widths survive the import. Z is up, in millimetres.
-export function centreLines(net: VeinNet, view: VeinView, names: string[]): string {
+// OBJ centre lines: the curves the view draws, as the surface is built round them (smoothed, resampled and bevelled if
+// those are on). Every point once, welded where segments meet exactly, and each segment as a line in a group named for
+// its system and width, such as "A_w1.20mm", so the widths survive the import: a grown segment's width at its far end,
+// any other's at its narrower end. Z is up, in millimetres.
+export function centreLines(view: Pick<VeinView, 'segs' | 'system' | 'count' | 'grown' | 'roots'>, names: string[]): string {
   const lines = ['# Vessel Studio 3D centre lines, millimetres, Z up', '# Each group holds the segments of one system at one width (w = diameter).']
-  for (let v = 0; v < net.points; v++) lines.push(`v ${view.x[v].toFixed(4)} ${view.y[v].toFixed(4)} ${view.z[v].toFixed(4)}`)
-  const groups = new Map<string, string[]>()
-  const add = (a: number, b: number, sys: number, width: number) => {
-    const name = `${sys === LINK ? 'joins' : names[Math.min(2, sys)]}_w${width.toFixed(2)}mm`
-    const list = groups.get(name)
-    const line = `l ${a + 1} ${b + 1}`
-    if (list) list.push(line); else groups.set(name, [line])
+  const S = view.segs, ids = new Map<string, number>()
+  const vert = (o: number) => {
+    const k = `${S[o]},${S[o + 1]},${S[o + 2]}`
+    let v = ids.get(k)
+    if (v === undefined) { v = ids.size + 1; ids.set(k, v); lines.push(`v ${S[o].toFixed(4)} ${S[o + 1].toFixed(4)} ${S[o + 2].toFixed(4)}`) }
+    return v
   }
-  for (let v = 0; v < net.points; v++) if (net.parent[v] >= 0 && (!view.keep || view.keep[v])) add(net.parent[v], v, net.sys[v], view.widths[v])
-  for (let i = 0; i + 1 < net.joins.length; i += 2) add(net.joins[i], net.joins[i + 1], net.sys[net.joins[i]], Math.min(view.widths[net.joins[i]], view.widths[net.joins[i + 1]]))
-  for (let i = 0; i + 1 < net.links.length; i += 2) add(net.links[i], net.links[i + 1], LINK, Math.min(view.widths[net.links[i]], view.widths[net.links[i + 1]]))
-  // Tree mode's roots: their own points and lines, each segment at its narrower end's width.
-  const R = view.roots
-  if (R) {
-    let next = net.points + 1
-    for (let o = 0; o + 7 < R.length; o += 8) {
-      lines.push(`v ${R[o].toFixed(4)} ${R[o + 1].toFixed(4)} ${R[o + 2].toFixed(4)}`, `v ${R[o + 3].toFixed(4)} ${R[o + 4].toFixed(4)} ${R[o + 5].toFixed(4)}`)
-      const name = `roots_w${(2 * Math.min(R[o + 6], R[o + 7])).toFixed(2)}mm`, line = `l ${next} ${next + 1}`
-      next += 2
-      const list = groups.get(name)
-      if (list) list.push(line); else groups.set(name, [line])
-    }
+  const groups = new Map<string, string[]>()
+  // Tree mode's roots come last.
+  const roots = view.count - (view.roots ? view.roots.length / 8 : 0)
+  for (let i = 0; i < view.count; i++) {
+    const o = i * 8, a = vert(o), b = vert(o + 3)
+    if (a === b) continue
+    const sys = view.system[i], width = 2 * (i < view.grown ? S[o + 7] : Math.min(S[o + 6], S[o + 7]))
+    const name = `${i >= roots ? 'roots' : sys === LINK ? 'joins' : names[Math.min(2, sys)]}_w${width.toFixed(2)}mm`
+    const list = groups.get(name), line = `l ${a} ${b}`
+    if (list) list.push(line); else groups.set(name, [line])
   }
   for (const [name, list] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) lines.push(`g ${name}`, ...list)
   return `${lines.join('\n')}\n`

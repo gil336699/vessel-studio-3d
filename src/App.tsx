@@ -6,7 +6,7 @@ import { ConfirmDialog, HelpDialog, QuickStart, type Pending } from './component
 import { ExportPanel, GrowPanel, LookPanel, ModelPanel, SurfacePanel } from './components/Panels'
 import { TabPanel, Tabs } from './components/Tabs'
 import { TooltipLayer } from './components/Tooltip'
-import { Viewport, type CurveLook, type Pick, type Stage, type ViewHandle } from './components/Viewport'
+import { Viewport, type Compare, type CurveLook, type Pick, type Stage, type ViewHandle } from './components/Viewport'
 import { builtInModel, defaultRequests, longestSide, modelDoc, rootRequests, scaleMesh, type Design } from './lib/design'
 import { centreLines, meshObj, stlFile, subdNetObj, threeMf } from './lib/exports'
 import { about, bytes, count } from './lib/format'
@@ -22,7 +22,7 @@ import { jobRunner } from './lib/jobs'
 import { inTreeMode, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { countSamples } from './lib/tubes'
-import { LINK, veinView } from './lib/view'
+import { LINK, shapedView, veinView } from './lib/view'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
 import type { NetJob, SkinJob, SkinResult, StepJob, TubeStyle } from './worker/export.worker'
@@ -107,6 +107,8 @@ export function App() {
   // surface, the curves shown, dimmed or hidden.
   const [stage, setStage] = useState<Stage>('curves')
   const [curves, setCurves] = useState<CurveLook>('dim')
+  // Stage 1: the shaped curves, the curves as they grew under them, or the curves as they grew alone (6).
+  const [compare, setCompare] = useState<Compare>('shaped')
   const [previewMesh, setPreviewMesh] = useState<{ parts: MeshData[]; key: string } | null>(null)
   // Scale the print to stand this tall, as for a printer's build height.
   const [fit, setFit] = useState(false)
@@ -135,10 +137,15 @@ export function App() {
     const v = veinView(now, s, opts)
     const roots = opts.settled === false || !now.points || !inTreeMode(s) || !s.roots ? null
       : rootsFor({ spread: s.rootSpread, count: s.rootCount, seed: s.seed, tip: (1.6 * s.rootSpread) / 84, exponent: 2.5, widest: s.trunkWidth, tidy: s.loops ? s.tidy : s.tidyOpen })
-    return roots ? withRoots(v, now, roots, s.crownHeight / 160, { low: s.rootClimbLow, high: s.rootClimbHigh, collar: s.collar, mode: opts.join ?? (tubes === 'subd' ? 'bed' : 'climb') }) : v
+    const whole = roots ? withRoots(v, now, roots, s.crownHeight / 160, { low: s.rootClimbLow, high: s.rootClimbHigh, collar: s.collar, mode: opts.join ?? (tubes === 'subd' ? 'bed' : 'climb') }) : v
+    return shapedView(whole, now, s, opts.settled !== false)
   }, [s, tubes])
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
   const view = useMemo(() => printView(net, { separate: !running, settled: !running }), [net, running, printView])
+  // Comparing needs curves that something moved.
+  const compareOff: string | false = view.original ? false : running ? 'The curves are smoothed and shaped once growth pauses.'
+    : 'The curves are as they grew: turn on Smooth centre lines, Resample or Bevel corners (Grow tab) to compare.'
+  const shownCompare: Compare = compareOff ? 'shaped' : compare
   // Printed with the model, the veins sit on it and the model's own base stands on the bed.
   const withModel = s.mode === 'surface' && joined && !open
   const flatOff: string | false = withModel ? 'Printed with the model, the model’s own base stands on the bed, and the veins sit above it.' : false
@@ -326,9 +333,9 @@ export function App() {
     if (nothing) return
     await model.halt()
     const now = model.mirror.view()
-    const text = centreLines(now, printView(now, { separate: true }), SYSTEM_NAMES)
+    const text = centreLines(printView(now, { separate: true }), SYSTEM_NAMES)
     const result = await saveFile(`${baseName}-centre-lines.obj`, text, 'model/obj', 'OBJ centre lines')
-    if (result === 'saved' || result === 'downloaded') setStatus({ text: `OBJ ${result}: ${count(now.points)} points, grouped by system and width.` })
+    if (result === 'saved' || result === 'downloaded') setStatus({ text: `OBJ ${result}: ${count((text.match(/^v /gm) ?? []).length)} points and ${count((text.match(/^l /gm) ?? []).length)} lines, grouped by system and width.` })
   }
   const exportNet = async () => {
     if (nothing || busy.current) return
@@ -475,6 +482,11 @@ export function App() {
       else if (key === '3') toggle('showModel')
       else if (key === '4') toggle('showRoots')
       else if (key === '5') { if (!nothing) setStage(on => (on === 'curves' ? 'surface' : 'curves')) }
+      else if (key === '6') {
+        if (compareOff) { setStatus({ text: compareOff }); return }
+        setStage('curves')
+        setCompare(c => (c === 'shaped' ? 'both' : c === 'both' ? 'original' : 'shaped'))
+      }
       else if (key === 'f') handle.current?.fit()
       else if (event.key === '?') setShowHelp(true)
     }
@@ -502,7 +514,7 @@ export function App() {
   return <main className="studio">
     <TooltipLayer />
     <div className="stage">
-      <Viewport mesh={design.model.mesh} settings={s} view={view} stage={stage} curves={curves} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} />
+      <Viewport mesh={design.model.mesh} settings={s} view={view} stage={stage} curves={curves} compare={shownCompare} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} />
     </div>
 
     <header className="brand glass">
@@ -529,7 +541,7 @@ export function App() {
           onRimRoots={() => void model.setRoots([{ kind: 'rim', count: 6, systems: s.systems }], 'Six roots along the rim.')}
           onClearRoots={() => { void model.setRoots([], 'Roots cleared. Click the model with the Roots tool (O) to add your own.'); setRooting(true) }} />
       </TabPanel>
-      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
+      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} shape={view.shape} compare={shownCompare} setCompare={c => { setCompare(c); setStage('curves') }} compareOff={compareOff} /></TabPanel>
       <TabPanel idBase="design" id="surface" value={tab}>
         <SurfacePanel s={s} change={change} stage={stage} setStage={setStage} curves={curves} setCurves={setCurves} note={surfaceNote}
           tubes={tubes} setTubes={setTubes} detail={detail} setDetail={setDetail} pipe={pipe} setPipe={setPipe}

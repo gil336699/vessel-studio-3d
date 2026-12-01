@@ -9,7 +9,7 @@ import { printReport } from './print'
 import { DEFAULTS, type Settings } from './settings'
 import { smoothLines, taperWidths, throughChildren } from './shape'
 import { buildSkins } from './skin'
-import { veinView, type VeinNet } from './view'
+import { curveNodes, shapedView, veinView, type VeinNet } from './view'
 
 // Smooth centre lines and a smooth taper (the contest QA's refine.ts), made safe to print: the view and every export
 // take them, once growth pauses.
@@ -122,14 +122,81 @@ describe('the view, smoothed', () => {
   it('gives the exports what it draws: the OBJ centre lines at the smoothed points, and tubes closed in one piece', () => {
     const v = veinView(net, { ...s, smoothLines: true, taper: true })
     const moved = Array.from({ length: net.points }, (_, i) => i).find(i => v.x[i] !== net.x[i])!
-    const obj = centreLines(net, v, ['A']).split('\n').filter(l => l.startsWith('v '))
-    expect(obj[moved]).toBe(`v ${v.x[moved].toFixed(4)} ${v.y[moved].toFixed(4)} ${v.z[moved].toFixed(4)}`)
+    const obj = centreLines(v, ['A']).split('\n').filter(l => l.startsWith('v '))
+    expect(obj).toContain(`v ${v.x[moved].toFixed(4)} ${v.y[moved].toFixed(4)} ${v.z[moved].toFixed(4)}`)
+    expect(obj).not.toContain(`v ${net.x[moved].toFixed(4)} ${net.y[moved].toFixed(4)} ${net.z[moved].toFixed(4)}`)
     // Side branches start at their own width with the taper: thinner than the vein they leave.
     let thinner = 0
     for (let i = 0; i < v.grown; i++) if (v.segs[i * 8 + 6] < v.widths[e.parent[i + 1]] / 2 - 1e-9) thinner++
     expect(thinner).toBeGreaterThan(50)
     for (const style of ['subd', 'voxel'] as const) {
       const part = buildSkins(style, [{ name: 'Vessels', color: '#000000', segs: v.segs }], 1.6, 1).parts[0]
+      expect(part.problems).toBe(0)
+      expect(pieces(part.indices, part.positions.length / 3)).toBe(1)
+    }
+  })
+
+  it('rounds more with more Amount and Iterations, never moving a point past the cap', () => {
+    const moved = (smoothAmount: number, smoothPasses: number) => {
+      const v = veinView(net, { ...s, smoothLines: true, smoothAmount, smoothPasses, minRise: 0 })
+      let sum = 0, most = 0
+      for (let i = 0; i < net.points; i++) { const d = Math.hypot(v.x[i] - net.x[i], v.y[i] - net.y[i], v.z[i] - net.z[i]); sum += d; most = Math.max(most, d) }
+      return { mean: sum / net.points, most }
+    }
+    const little = moved(0.1, 1), usual = moved(0.45, 4), lots = moved(0.9, 30)
+    expect(little.mean).toBeLessThan(usual.mean)
+    expect(usual.mean).toBeLessThan(lots.mean)
+    expect(lots.most).toBeLessThanOrEqual(0.4 + 1e-9)
+  })
+
+  // Nodes or ends, as sorted points.
+  const sorted = (a: number[]) => { const out: string[] = []; for (let i = 0; i < a.length; i += 3) out.push(`${a[i]},${a[i + 1]},${a[i + 2]}`); return out.sort() }
+  const shaping = { ...s, resample: true, spacing: 2, bevel: true, bevelSize: 0.5, bevelSegments: 3 }
+
+  it('resamples and bevels the curves once growth pauses, keeping every node and end where it grew, and Min rise', () => {
+    const plain = veinView(net, s), shaped = shapedView(plain, net, shaping)
+    const before = curveNodes(plain), after = curveNodes(shaped)
+    expect(before.nodes.length / 3).toBeGreaterThan(60)
+    expect(sorted(after.nodes)).toEqual(sorted(before.nodes))
+    expect(sorted(after.ends)).toEqual(sorted(before.ends))
+    expect(shaped.shape!.corners).toBeGreaterThan(100)
+    const r = printReport(shaped.segs, shaped.grown, [0, 0])!
+    expect(r.under).toBe(0)
+    expect(r.flattest).toBeGreaterThanOrEqual(45 - 1e-6)
+    // Resample alone, at a longer spacing than the veins grew, makes fewer segments.
+    const coarse = shapedView(plain, net, { ...s, resample: true, spacing: 3 })
+    expect(coarse.count).toBeLessThan(plain.count * 0.75)
+    // Every segment at a node is kept as it grew, so the forks keep their shape.
+    const at = (v: typeof plain, nodes: Set<string>) => {
+      const out: string[] = []
+      for (let o = 0; o < v.count * 8; o += 8) {
+        const a = `${v.segs[o]},${v.segs[o + 1]},${v.segs[o + 2]}`, b = `${v.segs[o + 3]},${v.segs[o + 4]},${v.segs[o + 5]}`
+        if (nodes.has(a) || nodes.has(b)) out.push([a, b].sort().join('|'))
+      }
+      return out.sort()
+    }
+    const nodes = new Set(sorted(before.nodes))
+    expect(at(coarse, nodes)).toEqual(at(plain, nodes))
+    // The curves as they grew, to compare with; nothing shaped while growth runs, with both off, or interwoven.
+    expect(shaped.original!.segs).toBe(plain.segs)
+    expect(shapedView(plain, net, shaping, false)).toBe(plain)
+    expect(shapedView(plain, net, s)).toBe(plain)
+    expect(shapedView(plain, net, { ...shaping, systems: 2, coupling: 'interweave' })).toBe(plain)
+  })
+
+  it('gives the exports the shaped curves: the OBJ centre lines, and tubes closed in one piece', () => {
+    const smooth = { ...shaping, smoothLines: true, spacing: 1.5, bevelSegments: 2 }
+    const sm = veinView(net, smooth), shaped = shapedView(sm, net, smooth)
+    // The curves as they grew, before Smooth centre lines moved them.
+    const first = Array.from({ length: net.points }, (_, i) => i).find(i => e.parent[i] >= 0)!
+    expect(Array.from(sm.original!.segs.slice(3, 6))).toEqual([net.x[first], net.y[first], net.z[first]])
+    expect(shaped.original).toBe(sm.original)
+    const obj = centreLines(shaped, ['A']).split('\n')
+    expect(obj.filter(l => l.startsWith('l ')).length).toBe(shaped.count)
+    const o = (shaped.grown >> 1) * 8
+    expect(obj).toContain(`v ${shaped.segs[o].toFixed(4)} ${shaped.segs[o + 1].toFixed(4)} ${shaped.segs[o + 2].toFixed(4)}`)
+    for (const style of ['subd', 'voxel'] as const) {
+      const part = buildSkins(style, [{ name: 'Vessels', color: '#000000', segs: shaped.segs }], 1.6, 1).parts[0]
       expect(part.problems).toBe(0)
       expect(pieces(part.indices, part.positions.length / 3)).toBe(1)
     }

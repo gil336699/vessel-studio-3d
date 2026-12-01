@@ -12,6 +12,15 @@ describe('settings', () => {
     expect('wat' in s).toBe(false)
   })
 
+  it('keep the curve shaping in range, its counts whole, and scale its lengths with a preset', () => {
+    const s = sanitizeSettings({ smoothAmount: 3, smoothPasses: 7.6, spacing: 0, bevelSize: -1, bevelSegments: 12.2 })
+    expect([s.smoothAmount, s.smoothPasses, s.spacing, s.bevelSize, s.bevelSegments]).toEqual([1, 8, 0.05, 0.01, 8])
+    expect([DEFAULTS.resample, DEFAULTS.bevel, DEFAULTS.smoothAmount, DEFAULTS.smoothPasses]).toEqual([false, false, 0.45, 4])
+    const big = applyPreset(DEFAULTS, 'organ', 200)
+    expect(big.spacing).toBe(big.segment)
+    expect(big.bevelSize).toBeCloseTo(0.4 * big.segment, 6)
+  })
+
   it('presets scale their lengths with the model and suit its mode', () => {
     const small = applyPreset(DEFAULTS, 'organ', 50), big = applyPreset(DEFAULTS, 'organ', 200)
     expect(big.segment / small.segment).toBeCloseTo(4, 6)

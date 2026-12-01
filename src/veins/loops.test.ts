@@ -125,12 +125,12 @@ describe('loops', () => {
     const tidy = veinView(net, s), messy = veinView(net, { ...s, tidy: false }), growing = veinView(net, s, { settled: false })
     expect(stubs(messy.keep)).toBeGreaterThan(20)
     expect(stubs(tidy.keep)).toBe(0)
-    // The tube, SubD and STL exports take the view's segments; the OBJ centre lines take its kept points.
+    // The tube, SubD and STL exports and the OBJ centre lines all take the view's segments.
     expect(tidy.count).toBeLessThan(messy.count)
     expect(growing.count).toBe(messy.count)
     const lines = (text: string) => text.split('\n').filter(l => l.startsWith('l ')).length
-    expect(lines(centreLines(net, tidy, ['A']))).toBe(tidy.count)
-    expect(lines(centreLines(net, tidy, ['A']))).toBeLessThan(lines(centreLines(net, messy, ['A'])))
+    expect(lines(centreLines(tidy, ['A']))).toBe(tidy.count)
+    expect(lines(centreLines(tidy, ['A']))).toBeLessThan(lines(centreLines(messy, ['A'])))
     // Open veins are never tidied.
     expect(veinView(net, { ...s, loops: false }).keep).toBeNull()
   })

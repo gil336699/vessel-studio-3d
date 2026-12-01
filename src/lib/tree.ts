@@ -208,5 +208,14 @@ export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: n
   all.set(segs); all.set(out, segs.length)
   const system = new Uint8Array(all.length / 8)
   system.set(view.system)
-  return { ...view, segs: all, system, count: all.length / 8, roots: Float64Array.from(out) }
+  // The curves as they grew, with the same roots.
+  let original: VeinView['original']
+  if (view.original) {
+    const at = new Float64Array(view.original.segs.length + out.length)
+    at.set(view.original.segs); at.set(out, view.original.segs.length)
+    const sys = new Uint8Array(at.length / 8)
+    sys.set(view.original.system)
+    original = { segs: at, system: sys, count: at.length / 8 }
+  }
+  return { ...view, segs: all, system, count: all.length / 8, roots: Float64Array.from(out), ...(original ? { original } : {}) }
 }

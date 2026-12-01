@@ -32,8 +32,12 @@ export type Settings = {
   widthRule: WidthRule | 'pipe'; tipWidth: number; maxWidth: number; exponent: number
   nodeSize: number; strutSize: number; endSize: number
   // Smoothing for the view and the exports, once growth pauses: centre lines, and a taper with side branches at their
-  // own width.
-  smoothLines: boolean; taper: boolean
+  // own width. smoothAmount: how far each point moves toward the middle of its neighbours each time, smoothPasses how
+  // many times.
+  smoothLines: boolean; smoothAmount: number; smoothPasses: number; taper: boolean
+  // Shaping the curves after smoothing (lib/curves), once growth pauses: points evenly `spacing` mm apart along each
+  // curve, and corners cut back `bevelSize` mm and closed in `bevelSegments` pieces (a right angle's; 1 is a chamfer).
+  resample: boolean; spacing: number; bevel: boolean; bevelSize: number; bevelSegments: number
   colorA: string; colorB: string; colorC: string; linkColor: string; modelColor: string
   modelLook: ModelLook
   // Tree mode (model 'crown'): the crown's shape and size in mm, and the roots grown across the bed.
@@ -52,7 +56,8 @@ export const DEFAULTS: Settings = {
   systems: 1, coupling: 'join', gap: 0.6, repel: 0.3, tipPull: 0.6, trim: true,
   segment: 1, kill: 2, attraction: 0, loops: false, tidy: true, tidyOpen: false, stubSegments: 2,
   inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0,
-  widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, nodeSize: 0.75, strutSize: 0.6, endSize: 0.5, smoothLines: false, taper: false,
+  widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, nodeSize: 0.75, strutSize: 0.6, endSize: 0.5, smoothLines: false, smoothAmount: 0.45, smoothPasses: 4, taper: false,
+  resample: false, spacing: 1, bevel: false, bevelSize: 0.4, bevelSegments: 3,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
   modelLook: 'glass',
   treeShape: 'fir', crownHeight: 160, crownWidth: 104, crownBase: 45, trunkHeight: 8, trunkWidth: 14,
@@ -68,6 +73,7 @@ export const LIMITS = {
   tipWidth: [0.05, 20], maxWidth: [0.05, 60], exponent: [1.5, 4], nodeSize: [0.025, 30], strutSize: [0.025, 30], endSize: [0.025, 30],
   crownHeight: [30, 400], crownWidth: [10, 400], crownBase: [1, 300], trunkHeight: [0, 300], trunkWidth: [2, 100],
   rootSpread: [10, 600], rootCount: [50, 5000], stubSegments: [1, 5], rootClimbLow: [0, 300], rootClimbHigh: [0, 300], collar: [0, 1.5],
+  smoothAmount: [0.05, 1], smoothPasses: [1, 50], spacing: [0.05, 20], bevelSize: [0.01, 20], bevelSegments: [1, 8],
 } as const
 
 const CHOICES = {
@@ -99,6 +105,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   for (const [key, list] of Object.entries(CHOICES)) if (!(list as readonly string[]).includes(out[key] as string)) out[key] = DEFAULTS[key as keyof typeof CHOICES]
   for (const [key, range] of Object.entries(LIMITS)) out[key] = clamp(out[key] as number, range)
   s.rootCount = Math.round(s.rootCount); s.stubSegments = Math.round(s.stubSegments)
+  s.smoothPasses = Math.round(s.smoothPasses); s.bevelSegments = Math.round(s.bevelSegments)
   if (s.rootClimbHigh < s.rootClimbLow) s.rootClimbHigh = s.rootClimbLow
   s.count = Math.round(s.count); s.seed = Math.round(s.seed); s.speed = Math.round(s.speed); s.systems = Math.round(s.systems)
   for (const key of ['colorA', 'colorB', 'colorC', 'linkColor', 'modelColor'] as const) if (!/^#[0-9a-f]{6}$/i.test(s[key])) s[key] = DEFAULTS[key]
@@ -165,7 +172,7 @@ export const PRESETS: { id: PresetName; label: string; tip: string; values: Pres
 export function scaledLengths(size: number): Partial<Settings> {
   const k = Math.max(0.05, size / 100)
   const r = (v: number, digits = 2) => Math.max(10 ** -digits, Number(v.toFixed(digits)))
-  return { segment: r(1 * k), kill: r(2 * k), clearance: r(1 * k), shell: r(6 * k), tipWidth: r(0.8 * k), maxWidth: r(5 * k), gap: r(0.6 * k), nodeSize: r(0.75 * k), strutSize: r(0.6 * k), endSize: r(0.5 * k) }
+  return { segment: r(1 * k), kill: r(2 * k), clearance: r(1 * k), shell: r(6 * k), tipWidth: r(0.8 * k), maxWidth: r(5 * k), gap: r(0.6 * k), nodeSize: r(0.75 * k), strutSize: r(0.6 * k), endSize: r(0.5 * k), spacing: r(1 * k), bevelSize: r(0.4 * k) }
 }
 
 export function applyPreset(s: Settings, name: PresetName, size: number): Settings {
@@ -222,6 +229,6 @@ export function treeValues(s: Settings): Settings {
     ...s, mode: 'inside', model: 'crown', systems: 1, count: 220, insidePlacement: 'even', clearance: r(1.6), kill: r(14), segment: r(3),
     attraction: 0, loops: false, tidyOpen: true, inertia: 0.55, wiggle: 0.02, pull: 0.15, pullMode: 'up', apart: true, minRise: 45,
     widthRule: 'murray', tipWidth: r(3), maxWidth: r(12), exponent: 2, smoothLines: true, taper: true, colorA: '#6b4a2f', modelLook: 'glass',
-    rootClimbLow: r(15), rootClimbHigh: r(30), stubSegments: 3,
+    rootClimbLow: r(15), rootClimbHigh: r(30), stubSegments: 3, spacing: r(3), bevelSize: r(1.2),
   })
 }

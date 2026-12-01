@@ -51,7 +51,7 @@ describe('Leave out stubs without loops', () => {
     expect(tidy.count).toBeLessThan(all.count - 100)
     expect(growing.count).toBe(all.count)
     const lines = (text: string) => text.split('\n').filter(l => l.startsWith('l ')).length
-    expect(lines(centreLines(net, tidy, ['A']))).toBe(tidy.count)
+    expect(lines(centreLines(tidy, ['A']))).toBe(tidy.count)
     // The Loops switch is its own: it doesn't tidy open veins.
     expect(veinView(net, { ...s, tidy: true, tidyOpen: false }).count).toBe(all.count)
     expect(veinView(net, { ...s, loops: true, tidy: false, tidyOpen: true }).keep).toBeNull()

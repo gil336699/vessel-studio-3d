@@ -5,7 +5,9 @@ import { count, mm } from '../lib/format'
 import { MODELS, type ModelId } from '../lib/models'
 import { inTreeMode, interweaving, joining, LIMITS, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from '../lib/settings'
 import type { CapType, PipeOptions } from '../lib/subd'
-import type { CurveLook, Stage } from './Viewport'
+import type { CurveStats } from '../lib/curves'
+import { smoothCap } from '../lib/view'
+import type { Compare, CurveLook, Stage } from './Viewport'
 import type { DomainInfo } from '../worker/runner'
 import { Button, ColorField, NumberField, RangeField, Section, Segmented, SwitchField } from './Controls'
 import { Icon } from './Icon'
@@ -118,8 +120,14 @@ function TreeSections({ s, onTree, smoothTubes }: { s: Settings; onTree: (patch:
   </>
 }
 
-export function GrowPanel({ s, change, onPreset }: { s: Settings; change: Change; onPreset: (name: PresetName) => void }) {
+export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, compareOff }: {
+  s: Settings; change: Change; onPreset: (name: PresetName) => void
+  // What Resample and Bevel made, and the curves shown: shaped, over the curves as they grew, or as they grew.
+  shape?: CurveStats; compare: Compare; setCompare: (compare: Compare) => void; compareOff: string | false
+}) {
   const join = joining(s), weave = interweaving(s), tree = inTreeMode(s)
+  const woven = weave && 'Interwoven systems keep the Gap by narrowing where they pass close; moving the curves could undo it.'
+  const smooth = s.smoothLines && !weave, resample = s.resample && !weave, bevel = s.bevel && !weave
   return <>
     <Section title="Presets" tip="Settings and a model to start from. They keep your own STL if one is open.">
       <div className="button-row preset-row">
@@ -173,11 +181,49 @@ export function GrowPanel({ s, change, onPreset }: { s: Settings; change: Change
         onChange={on => change(s.loops ? { tidy: on } : { tidyOpen: on })} />}
       {!join && (s.loops ? s.tidy : s.tidyOpen) && <RangeField label="Stub length" value={s.stubSegments} min={1} max={5} step={1} digits={0} suffix="segments"
         tip="The longest stub left out, in segments. Longer leaves out the short twigs that make small forks look knobby." onChange={v => change({ stubSegments: Math.round(v) })} />}
-      <SwitchField label="Smooth centre lines" checked={s.smoothLines && !interweaving(s)} unavailable={interweaving(s) && 'Interwoven systems keep the Gap by narrowing where they pass close; smoothing could undo it.'}
-        tip="Smooth the small zig-zag along each vein, as it runs on through its forks. Tips, roots and joins stay put, a point moves at most half the edge clearance, and with Min rise no vein grows flatter than it. The view smooths once growth pauses, and the exports hold what it shows."
+      <SwitchField label="Smooth centre lines" checked={smooth} unavailable={woven}
+        tip="Round the zig-zag along each vein into flowing curves, as it runs on through its forks. Tips, roots and joins stay put, and with Min rise no vein grows flatter than it. The view smooths once growth pauses, and the exports hold what it shows."
         onChange={smoothLines => change({ smoothLines })} />
+      {smooth && <>
+        <RangeField label="Amount" value={s.smoothAmount} min={LIMITS.smoothAmount[0]} max={LIMITS.smoothAmount[1]} step={0.05} digits={2}
+          tip="How far each point moves toward the middle of its two neighbours each time: a little at 0.05, all the way at 1." onChange={smoothAmount => change({ smoothAmount }, 'smoothAmount')} />
+        <RangeField label="Iterations" value={s.smoothPasses} min={LIMITS.smoothPasses[0]} max={LIMITS.smoothPasses[1]} step={1} digits={0}
+          tip={`How many times each point moves. More rounds the curves into longer bends, up to a limit: a point moves at most ${mm(smoothCap(s), 2)} from where it grew (${s.mode === 'surface' ? 'a quarter of the tip width, so the veins stay sunk in the skin' : 'half the edge clearance, so it stays inside the model’s wall'}).`}
+          onChange={v => change({ smoothPasses: Math.round(v) }, 'smoothPasses')} />
+      </>}
+      <SwitchField label="Resample" checked={resample} unavailable={woven}
+        tip="Space the points evenly along each curve. Each curve keeps its nodes and ends, the segment it leaves each of them by (so forks keep their shape), and its corners sharper than 35°; the points between are spaced evenly. Fewer points make a simpler curve and a lighter surface: with MultiPipe’s Segment on Auto (Surface tab), the rings round each tube follow the spacing."
+        onChange={on => change({ resample: on })} />
+      {resample && <RangeField label="Point spacing" value={s.spacing} min={LIMITS.spacing[0]} max={Math.max(s.spacing, Math.min(LIMITS.spacing[1], 10 * s.segment))} step={0.05} digits={2} suffix="mm"
+        tip={`How far apart the points are along each curve, between the points it keeps. The veins grew ${mm(s.segment, 2)} a step, and a stretch takes as many points as its length rounds to. For a rounder Bevel, space the points further apart first: a corner can use half of each segment beside it.`} onChange={spacing => change({ spacing }, 'spacing')} />}
+      <SwitchField label="Bevel corners" checked={bevel} unavailable={woven}
+        tip="Cut or round the corner at each point along the curves (not at nodes or ends). One segment cuts each corner straight, a chamfer; more round it on an arc, a fillet."
+        onChange={on => change({ bevel: on })} />
+      {bevel && <>
+        <RangeField label="Bevel size" value={s.bevelSize} min={LIMITS.bevelSize[0]} max={Math.max(s.bevelSize, Math.min(LIMITS.bevelSize[1], 5 * s.segment))} step={0.01} digits={2} suffix="mm"
+          tip="How far back from each corner the bevel starts, on both sides. A corner takes at most half of each segment beside it, so two bevels never overlap: for larger bevels, Resample with a longer Point spacing first."
+          onChange={bevelSize => change({ bevelSize }, 'bevelSize')} />
+        <RangeField label="Bevel segments" value={s.bevelSegments} min={LIMITS.bevelSegments[0]} max={LIMITS.bevelSegments[1]} step={1} digits={0}
+          tip="Pieces round a right-angle corner: 1 cuts it straight, more round it. A gentler corner takes fewer, in proportion to its angle."
+          onChange={v => change({ bevelSegments: Math.round(v) }, 'bevelSegments')} />
+      </>}
+      {shape && <p className="hint">{shapeNote(shape, s)}</p>}
+      <Segmented label="Compare" value={compare} unavailable={compareOff} onChange={setCompare} options={[
+        { value: 'shaped', label: 'Shaped', tip: 'The curves as Smooth, Resample and Bevel leave them: the surface is built round these. Press 6 to step through.' },
+        { value: 'both', label: 'Both', tip: 'The shaped curves over the curves as they grew, drawn in grey, to see what moved. Press 6 to step through.' },
+        { value: 'original', label: 'Original', tip: 'The curves as they grew, before Smooth, Resample and Bevel. Press 6 to step through.' },
+      ]} />
     </Section>
   </>
+}
+
+// What Resample and Bevel made, in a line.
+function shapeNote(shape: CurveStats, s: Settings): string {
+  const parts = [s.resample && shape.between > 0
+    ? `${count(shape.curves)} curves and ${count(shape.points)} points: kept where curves fork, end or turn sharply, and about ${mm(shape.between, 2)} apart between`
+    : `${count(shape.curves)} curves and ${count(shape.points)} points`]
+  if (s.bevel) parts.push(`${count(shape.corners)} corners bevelled${s.bevelSize > shape.bevelRoom * 1.02 ? `, most held to ${mm(shape.bevelRoom, 2)}, half the segment beside them` : ''}`)
+  return `${parts.join('; ')}.`
 }
 
 // How thin a tip may be for common printers, mm.

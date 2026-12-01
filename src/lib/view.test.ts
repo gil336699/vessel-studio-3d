@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULTS } from './settings'
-import { LINK, veinView } from './view'
+import { LINK, shapedView, veinView } from './view'
 
 describe('veinView', () => {
   // Two trees: A is 0 → 1 → 2 (a dead end at 2) and 1 → 3, B is 4 → 5; 3 and 5 met.
@@ -8,6 +8,19 @@ describe('veinView', () => {
     x: [0, 1, 2, 1, 5, 4], y: [0, 0, 0, 1, 1, 1], z: [0, 0, 0, 0, 0, 0],
     parent: [-1, 0, 1, 1, -1, 4], sys: [0, 0, 0, 0, 1, 1], joins: [], links: [3, 5], points: 6,
   }
+
+  it('keeps a root where it is as Resample spaces the points along the curve through it', () => {
+    // A root in the middle of a line, with a vein of six segments out each way.
+    const x = [0, 1, 2, 3, 4, 5, 6, -1, -2, -3, -4, -5, -6], parent = [-1, 0, 1, 2, 3, 4, 5, 0, 7, 8, 9, 10, 11]
+    const line = { x, y: x.map(() => 0), z: x.map(() => 0), parent, sys: x.map(() => 0), joins: [], links: [], points: x.length }
+    const s = { ...DEFAULTS, resample: true, spacing: 4, widthRule: 'even' as const }
+    const v = shapedView(veinView(line, s), line, s)
+    // Each vein: its first and last segment, and one piece between. Without the root kept, one curve of five.
+    expect(v.count).toBe(6)
+    let atRoot = 0
+    for (let o = 0; o < v.segs.length; o += 8) for (const at of [o, o + 3]) if (v.segs[at] === 0 && v.segs[at + 1] === 0) atRoot++
+    expect(atRoot).toBe(2)
+  })
 
   it('Join with Trim dead ends leaves out the end that never met the other tree', () => {
     const s = { ...DEFAULTS, systems: 2, coupling: 'join' as const, trim: true }

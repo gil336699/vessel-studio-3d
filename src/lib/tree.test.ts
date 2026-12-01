@@ -7,7 +7,7 @@ import { parseProject, projectJson } from './project'
 import { DEFAULTS, growthParams, treeSpec, treeValues, type Settings } from './settings'
 import { buildSkins, FILLET, fitHeight } from './skin'
 import { crownMesh, growRoots, ROOT_JOIN, tidyRoots, withRoots, type TreeShape } from './tree'
-import { veinView } from './view'
+import { curveNodes, shapedView, veinView } from './view'
 import { pipeNet, skinNet } from './subd'
 import { selfCrossings } from './crossings'
 
@@ -60,6 +60,18 @@ describe('roots', () => {
   const crown = veinView(net, s)
   const roots = growRoots({ spread: 84, count: 800, seed: 1, tip: 1.6, exponent: 2.5, widest: 14 })
   const v = withRoots(crown, net, roots, 1)
+
+  it('keep the curves as they grew to compare with, roots and all, and keep their nodes as Resample spaces their points', () => {
+    expect(crown.original).toBeDefined()
+    expect(v.original!.count).toBe(v.count)
+    expect(Array.from(v.original!.segs.slice(-v.roots!.length))).toEqual(Array.from(v.roots!))
+    const shaped = shapedView(v, net, { ...s, resample: true, spacing: 4 })
+    expect(shaped.roots!.length / 8).toBeGreaterThan(50)
+    expect(Array.from(shaped.roots!)).toEqual(Array.from(shaped.segs.slice(-shaped.roots!.length)))
+    expect(shaped.count).toBeLessThan(v.count)
+    const key = (a: number[]) => { const out: string[] = []; for (let i = 0; i < a.length; i += 3) out.push(`${a[i]},${a[i + 1]},${a[i + 2]}`); return out.sort() }
+    expect(key(curveNodes(shaped).nodes)).toEqual(key(curveNodes(v).nodes))
+  })
 
   it('run along the bed into the trunk’s foot for Smooth tubes, each its own tube, so no piece of the tubes crosses itself', () => {
     // Tree mode leaves out the roots' stubs (Leave out stubs), as the app grows them.

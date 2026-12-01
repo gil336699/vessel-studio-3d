@@ -176,7 +176,9 @@ function spriteTexture(ring: boolean): CanvasTexture {
 // as a CAD app draws curves over a shaded surface (in the tubes' own colour it would vanish into them), and dimmed if
 // asked, so the curves stay visible through the tubes.
 const INK = '#1d1f24'
-function CurveNetwork({ view, colors, dim, overlay }: { view: VeinView; colors: string[]; dim: boolean; overlay: boolean }) {
+// Segments as the view holds them, [ax, ay, az, bx, by, bz, ra, rb] each, and their systems.
+type Curves = { segs: ArrayLike<number>; system: ArrayLike<number>; count: number }
+function CurveNetwork({ view, colors, dim, overlay }: { view: Curves; colors: string[]; dim: boolean; overlay: boolean }) {
   const { size } = useThree()
   const palette = useMemo(() => (overlay ? colors.map(() => new Color(INK)) : colors.map(c => new Color(c))), [colors, overlay])
   const [nodeSprite, endSprite] = useMemo(() => [spriteTexture(false), spriteTexture(true)], [])
@@ -216,6 +218,26 @@ function CurveNetwork({ view, colors, dim, overlay }: { view: VeinView; colors: 
     <points geometry={built.ends} material={endMaterial} renderOrder={overlay ? 11 : 1} frustumCulled={false} />
     <points geometry={built.nodes} material={nodeMaterial} renderOrder={overlay ? 12 : 2} frustumCulled={false} />
   </group>
+}
+
+// Stage 1's comparison: the curves as they grew, thin and grey, drawn first, so the shaped curves cover them where
+// nothing moved and they show where something did.
+const GHOST = '#8d939c'
+function OriginalCurves({ original }: { original: Curves }) {
+  const { size } = useThree()
+  const material = useMemo(() => new LineMaterial({ linewidth: 1.5, color: GHOST, transparent: true, opacity: 0.9 }), [])
+  const geometry = useMemo(() => {
+    const n = original.count, S = original.segs, P = new Float32Array(n * 6)
+    for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) P[i * 6 + k] = S[i * 8 + k]
+    const g = new LineSegmentsGeometry()
+    if (n) g.setPositions(P)
+    return g
+  }, [original])
+  const lines = useMemo(() => new LineSegments2(geometry, material), [geometry, material])
+  useLayoutEffect(() => { material.resolution.set(size.width, size.height) }, [material, size])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  useEffect(() => () => material.dispose(), [material])
+  return <primitive object={lines} renderOrder={-1} />
 }
 
 // A click on the model: where it lands on the skin, the skin's outward normal there, the middle of the model along the
@@ -404,9 +426,11 @@ function Handle({ handleRef, box, controlsRef, fitKey }: { handleRef: MutableRef
 // built), with the curves over them as `curves` says.
 export type Stage = 'curves' | 'surface'
 export type CurveLook = 'show' | 'dim' | 'hide'
+// Stage 1's comparison: the shaped curves, the shaped curves over the curves as they grew, or the curves as they grew.
+export type Compare = 'shaped' | 'both' | 'original'
 
-export function Viewport({ mesh, settings, view, stage, curves, preview, net, attractors, picking, onPick, handleRef, fitKey }: {
-  mesh: MeshData; settings: Settings; view: VeinView; stage: Stage; curves: CurveLook; preview?: MeshData[] | null; net: Net; attractors: Attractors | null
+export function Viewport({ mesh, settings, view, stage, curves, compare = 'shaped', preview, net, attractors, picking, onPick, handleRef, fitKey }: {
+  mesh: MeshData; settings: Settings; view: VeinView; stage: Stage; curves: CurveLook; compare?: Compare; preview?: MeshData[] | null; net: Net; attractors: Attractors | null
   picking: boolean; onPick: (pick: Pick) => void; handleRef: MutableRefObject<ViewHandle | null>; fitKey: string
 }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null)
@@ -419,7 +443,9 @@ export function Viewport({ mesh, settings, view, stage, curves, preview, net, at
       <ambientLight intensity={0.85} /><CameraLamp />
       {settings.showVeins && stage === 'surface' && preview && <PreviewMesh parts={preview} color={settings.colorA} />}
       {settings.showVeins && stage === 'surface' && !preview && view.count > 0 && <VeinMesh view={view} colors={colors} />}
-      {settings.showVeins && view.count > 0 && (stage === 'curves' || curves !== 'hide') && <CurveNetwork view={view} colors={colors} dim={stage === 'surface' && curves === 'dim'} overlay={stage === 'surface'} />}
+      {settings.showVeins && view.count > 0 && (stage === 'curves' || curves !== 'hide') && <CurveNetwork view={stage === 'curves' && compare === 'original' && view.original ? view.original : view}
+        colors={colors} dim={stage === 'surface' && curves === 'dim'} overlay={stage === 'surface'} />}
+      {settings.showVeins && stage === 'curves' && compare === 'both' && view.original && <OriginalCurves original={view.original} />}
       {settings.showAttractors && attractors && <AttractorPoints attractors={attractors} net={net} colors={colors} size={3} />}
       {settings.showRoots && <RootMarkers net={net} colors={colors} radius={Math.max(settings.maxWidth * 0.45, size * 0.008)} />}
       {settings.showModel && <ModelMesh mesh={mesh} look={settings.modelLook} color={settings.modelColor} picking={picking} onPick={onPick} />}

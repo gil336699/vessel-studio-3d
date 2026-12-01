@@ -8,7 +8,7 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
   return <section className="quick-start glass" aria-labelledby="quick-start-title">
     <h2 id="quick-start-title">Quick start</h2>
     <ol>
-      <li><b>Grow the curves:</b> {touch ? 'tap Grow' : <>press <kbd>Space</kbd></>} and watch vessels grow from the root toward attractors scattered through the model, as a network of curves: dots where they fork, rings where they end. Pick a shape or open your own STL on the Model tab.</li>
+      <li><b>Grow the curves:</b> {touch ? 'tap Grow' : <>press <kbd>Space</kbd></>} and watch vessels grow from the root toward attractors scattered through the model, as a network of curves: dots where they fork, rings where they end. Smooth, resample or bevel them under Refine curves on the Grow tab. Pick a shape or open your own STL on the Model tab.</li>
       <li><b>Turn on the surface:</b> {touch ? 'tap Surface' : <>press <kbd>5</kbd>, or Surface</>} above the model to build smooth SubD tubes round the curves, as Rhino’s MultiPipe does, and tune their sizes, joints and caps on the Surface tab.</li>
       <li><b>Export:</b> save the tubes to print as STL, 3MF or OBJ; STEP NURBS or the SubD net for Fusion, Rhino or Blender; the centre lines; or a picture.</li>
     </ol>
@@ -28,6 +28,7 @@ const SHORTCUTS: [string, string][] = [
   ['F', 'Fit the model in the view'],
   ['1  2  3  4', 'Show veins, attractors, model, roots'],
   ['5', 'Curves or surface: the curve network, or the tubes built round it'],
+  ['6', 'Compare the curves: shaped, both, or as they grew'],
   ['⌘Z  ⇧⌘Z', 'Undo, redo'],
   ['⌘S  ⌘O', 'Save, open project'],
   ['Esc', 'Close, or leave the Roots tool'],

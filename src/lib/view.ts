@@ -1,8 +1,10 @@
 // What the view draws and the exports hold, from the grown veins: every segment as a round cone with its Murray widths,
 // coloured by system. Join trims the dead ends when Trim dead ends is on; stubs are left out when Leave out stubs is on
 // (with Loops, or without them); Interweave narrows tubes where two systems pass closer than the gap; Smooth centre
-// lines and Smooth taper reshape the veins (lib/shape). One function for both, so an export always matches the view.
+// lines and Smooth taper reshape the veins (lib/shape), and Resample and Bevel the curves they make (lib/curves). One
+// function for both, so an export always matches the view.
 import { pipeWidths, pruneStubs, separateWidths, trimDeadEnds, veinWidths } from '../veins/network'
+import { shapeCurves, type CurveStats } from './curves'
 import { interweaving, joining, pipeSizes, widthSettings, type Settings } from './settings'
 import { smoothLines, taperWidths, throughChildren } from './shape'
 
@@ -27,6 +29,19 @@ export type VeinView = {
   // The width at each point, and which points are drawn.
   widths: Float64Array; keep: Uint8Array | null
   narrowed: number; closest: number
+  // The curves as they grew, before Smooth centre lines, Resample and Bevel moved them, to compare with; left out when
+  // nothing moved them.
+  original?: { segs: Float64Array; system: Uint8Array; count: number }
+  // What Resample and Bevel made, when either is on.
+  shape?: CurveStats
+}
+
+// How far Smooth centre lines may move a point: half the edge clearance (or half a segment's length, if more), so it
+// stays inside the wall; on the surface, at most a quarter of the tip width, so a vein printed with the model stays half
+// sunk in its skin.
+export function smoothCap(s: Settings): number {
+  const room = Math.max(s.clearance, 0.5 * s.segment)
+  return 0.5 * (s.mode === 'surface' ? Math.min(room, s.tipWidth / 2) : room)
 }
 
 // settled: growth has paused. Stubs are left out only then, as tips still growing are stubs too, and the veins are
@@ -53,10 +68,8 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
       const still = new Uint8Array(n)
       for (const list of [net.joins, net.links]) for (let i = 0; i < list.length; i++) still[list[i]] = 1
       for (let v = 0; v < n; v++) if (isRoot(v) || (fixed && fixed[v])) still[v] = 1
-      // A point moves at most half the edge clearance (or half a segment's length, if more), so it stays inside the wall;
-      // on the surface, at most a quarter of the tip width, so a vein printed with the model stays half sunk in its skin.
-      const room = Math.max(s.clearance, 0.5 * s.segment), cap = 0.5 * (s.mode === 'surface' ? Math.min(room, s.tipWidth / 2) : room)
-      ;({ x: X, y: Y, z: Z } = smoothLines(net.x, net.y, net.z, net.parent, n, keep, through, still, { cap, sin: Math.sin((s.minRise * Math.PI) / 180) }))
+      ;({ x: X, y: Y, z: Z } = smoothLines(net.x, net.y, net.z, net.parent, n, keep, through, still,
+        { cap: smoothCap(s), sin: Math.sin((s.minRise * Math.PI) / 180), lambda: s.smoothAmount, iterations: s.smoothPasses }))
     }
     if (s.taper && s.widthRule !== 'pipe') ({ widths, start } = taperWidths(X, Y, Z, net.parent, n, keep, widths, through, isRoot, 6 * s.segment))
   }
@@ -81,7 +94,38 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
     segs[o++] = r; segs[o++] = r
     system[k++] = LINK
   }
-  return { segs, system, count: k, grown: count, x: X, y: Y, z: Z, widths, keep, narrowed, closest }
+  // As they grew, for comparing: the same segments at the points' own places.
+  let original: VeinView['original']
+  if (X !== net.x) {
+    const at = Float64Array.from(segs)
+    const place = (i: number, a: number, b: number) => {
+      const o = i * 8
+      at[o] = net.x[a]; at[o + 1] = net.y[a]; at[o + 2] = net.z[a]; at[o + 3] = net.x[b]; at[o + 4] = net.y[b]; at[o + 5] = net.z[b]
+    }
+    let i = 0
+    for (let v = 0; v < n; v++) if (net.parent[v] >= 0 && (!keep || keep[v])) place(i++, net.parent[v], v)
+    for (let j = 0; j < joins; j++) place(i++, net.joins[j * 2], net.joins[j * 2 + 1])
+    for (let j = 0; j < links; j++) place(i++, net.links[j * 2], net.links[j * 2 + 1])
+    original = { segs: at, system, count: k }
+  }
+  return { segs, system, count: k, grown: count, x: X, y: Y, z: Z, widths, keep, narrowed, closest, ...(original ? { original } : {}) }
+}
+
+// Resample and Bevel (lib/curves), on the finished view, Tree mode's roots and all, once growth pauses; not with
+// interwoven systems, whose tubes keep the Gap by narrowing where they pass close. Roots and entry points stay put.
+export function shapedView(view: VeinView, net: VeinNet, s: Settings, settled = true): VeinView {
+  if (!settled || interweaving(s) || !(s.resample || s.bevel) || !view.count) return view
+  const pinned: number[] = [], fixed = net.fixed
+  for (let v = 0; v < net.points; v++) if (net.parent[v] < 0 || (fixed && (fixed[v] || fixed[net.parent[v]]))) pinned.push(view.x[v], view.y[v], view.z[v])
+  const roots = view.roots ? view.roots.length / 8 : 0
+  const out = shapeCurves({ segs: view.segs, system: view.system, count: view.count, grown: view.grown, roots }, pinned,
+    { spacing: s.resample ? s.spacing : 0, bevel: s.bevel ? s.bevelSize : 0, segments: s.bevelSegments })
+  return {
+    ...view, segs: out.segs, system: out.system, count: out.count, grown: out.grown,
+    ...(view.roots ? { roots: out.segs.slice((out.count - out.roots) * 8) } : {}),
+    original: view.original ?? { segs: view.segs, system: view.system, count: view.count },
+    shape: out.stats,
+  }
 }
 
 // Where the curve network joins and ends: points where three veins or more meet (nodes), and points only one reaches
