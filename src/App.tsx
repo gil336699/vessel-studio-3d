@@ -12,6 +12,7 @@ import { centreLines, meshObj, stlFile, subdNetObj, threeMf } from './lib/export
 import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
 import { floorOf } from './lib/print'
+import { previewBuilds, type PreviewBuild } from './lib/preview'
 import { FILLET, PIPE, fitHeight } from './lib/skin'
 import type { PipeOptions } from './lib/subd'
 import { rootsFor, withRoots } from './lib/tree'
@@ -302,9 +303,12 @@ export function App() {
   const jobs = useRef(0)
   // Set before anything is awaited, so a second click while the first export starts can't start another.
   const busy = useRef(false)
-  const runJob = async (job: SkinJob | NetJob | StepJob): Promise<Extract<SkinResult, { ok: true }>> => {
-    exportJobs.current ??= jobRunner<SkinResult>(() => new Worker(new URL('./worker/export.worker.ts', import.meta.url), { type: 'module' }))
-    const reply = await exportJobs.current(job, job.parts.map(p => p.segs.buffer))
+  // The surface in the view has a worker of its own, so a change can stop a slow build nobody wants any more without
+  // stopping an export.
+  const previewJobs = useRef<ReturnType<typeof jobRunner<SkinResult>> | null>(null)
+  const runnerOf = (runner: typeof exportJobs) => runner.current ??= jobRunner<SkinResult>(() => new Worker(new URL('./worker/export.worker.ts', import.meta.url), { type: 'module' }))
+  const runJob = async (job: SkinJob | NetJob | StepJob, runner = exportJobs): Promise<Extract<SkinResult, { ok: true }>> => {
+    const reply = await runnerOf(runner)(job, job.parts.map(p => p.segs.buffer))
     if (!reply.ok) throw new Error(reply.message)
     return reply
   }
@@ -422,8 +426,9 @@ export function App() {
   }, [tab, running, view, detail, tubes, fillet, even, pipe.segment])
 
   // The surface in the view (stage 2): built in the export worker whenever the veins or a surface setting change and
-  // growth has paused; only the newest build is shown. Smooth tubes build at Draft detail first, quickly, while you
-  // adjust, then at your Detail once nothing has changed for a moment. A surface over PREVIEW_MAX triangles isn't
+  // growth has paused; only the newest build is shown. A slow surface builds at Draft detail first, quickly, while you
+  // adjust (Smooth tubes above Draft; Solid tubes with Even remesh, or finer than Normal, without the remesh), then as
+  // the STL will be once nothing has changed for a moment (previewBuilds). A surface over PREVIEW_MAX triangles isn't
   // drawn: the Draft one stays, or the veins.
   const PREVIEW_MAX = 1_500_000
   const surfaceOn = stage === 'surface'
@@ -433,26 +438,27 @@ export function App() {
   useEffect(() => {
     if (!previewKey) return
     const id = ++jobs.current, t0 = performance.now(), full = SUBD_LEVELS[detail]
-    const quick = tubes === 'subd' && full > 1
+    const builds = previewBuilds(tubes, detail, even), quick = builds.length > 1, runner = runnerOf(previewJobs)
     let later = 0
-    const build = (levels: number, final: boolean) => runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, pipe: tubes === 'subd' ? pipe : {}, most: PREVIEW_MAX })
+    const build = (b: PreviewBuild, final: boolean) => runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: b.perTip, levels: b.levels, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even: b.even, pipe: tubes === 'subd' ? pipe : {}, most: PREVIEW_MAX }, previewJobs)
       .then(done => {
         if (id !== jobs.current || done.kind !== 'skin') return false
         const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
         if (tris > PREVIEW_MAX) { if (!quick) setPreviewMesh(null); setPreviewNote({ key: previewKey, text: `The surface would be ${count(tris)} triangles, too many to draw: export to see it.` }); return false }
         setPreviewMesh({ parts: done.parts, key: previewKey })
         const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-        setPreviewNote({ key: previewKey, text: !final ? `Surface at Draft detail while you adjust: ${count(tris)} triangles. ${LEVEL_NAMES[full] ?? 'Your'} detail follows…`
+        setPreviewNote({ key: previewKey, text: !final ? `Surface at Draft detail${tubes === 'voxel' && even ? ', before Even remesh,' : ''} while you adjust: ${count(tris)} triangles. ${tubes === 'voxel' && even ? 'The finished surface' : `${LEVEL_NAMES[full] ?? 'Your'} detail`} follows…`
           : tubes === 'subd' && done.levels < full ? `Surface at ${LEVEL_NAMES[done.levels]} detail, to draw quickly: ${count(tris)} triangles, built in ${seconds} s. The STL is at ${LEVEL_NAMES[full] ?? 'your'} detail.`
             : `Surface, as the STL will be: ${count(tris)} triangles, built in ${seconds} s.` })
         return true
       })
       .catch((error: unknown) => { if (id === jobs.current) setPreviewNote({ key: previewKey, text: `The surface couldn’t be built: ${error instanceof Error ? error.message : String(error)}` }); return false })
     const first = window.setTimeout(() => {
-      if (!quick) { void build(full, true); return }
-      void build(1, false).then(drawn => { if (drawn !== false && id === jobs.current) later = window.setTimeout(() => void build(full, true), 450) })
+      if (!quick) { void build(builds[0], true); return }
+      void build(builds[0], false).then(drawn => { if (drawn !== false && id === jobs.current) later = window.setTimeout(() => void build(builds[1], true), 450) })
     }, quick ? 120 : 300)
-    return () => { window.clearTimeout(first); window.clearTimeout(later) }
+    // A newer surface, or none, is wanted: a build still running for this one is stopped.
+    return () => { window.clearTimeout(first); window.clearTimeout(later); runner.cancel() }
     // The key holds everything the build depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey])

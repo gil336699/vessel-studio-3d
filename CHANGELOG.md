@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.2 2026-12-01
+
+- **Solid tubes show a quick surface first.** With Even remesh on, or at Fine or Finest, the view shows a Draft surface without the remesh in about a second, then the finished one when it's ready. Before, it showed nothing new until the whole build was done: 17 s for Tree mode's tree at Normal with Even remesh, 36 s at Fine.
+- **A change stops a build nobody wants any more.** The surface in the view now has a worker of its own, so a new setting stops the old build straight away instead of waiting for it. Changing Surface smoothing during the remesh: finished surface in 17 s, was 31 s. Exports aren't stopped.
+
 ## 1.13.1 2026-12-01
 
 - **Leaving Tree mode turns Min rise off again,** for Inside, On the surface or a preset. Before, it stayed at Tree mode's 45°, and most other designs stopped short: Two interwoven, grown after Tree mode, reached 4 of its 1,200 attractors. Now it reaches 5,766 of 6,000, as it does from a fresh start. A Min rise you set yourself outside Tree mode still stays through a preset.

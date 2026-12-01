@@ -4,12 +4,18 @@ export type JobWorker = {
   postMessage: (message: unknown, transfer: Transferable[]) => void
   onmessage: ((event: MessageEvent) => void) | null
   onerror: ((event: ErrorEvent) => void) | null
+  terminate?: () => void
 }
 
+/** The error a job is failed with when its runner is cancelled. */
+export const CANCELLED = 'Cancelled for a newer build.'
+
+// cancel() stops the worker, so a long build nobody wants any more doesn't hold up the next one, and fails every job
+// still waiting with CANCELLED; the next job makes a fresh worker. Busy says whether any job is waiting.
 export function jobRunner<R extends { id: number }>(make: () => JobWorker) {
   let worker: JobWorker | null = null
   const pending = new Map<number, { resolve: (reply: R) => void; reject: (error: Error) => void }>()
-  return (job: { id: number }, transfer: Transferable[] = []): Promise<R> => new Promise((resolve, reject) => {
+  const run = (job: { id: number }, transfer: Transferable[] = []): Promise<R> => new Promise((resolve, reject) => {
     if (!worker) {
       worker = make()
       worker.onmessage = (event: MessageEvent<R>) => {
@@ -27,4 +33,12 @@ export function jobRunner<R extends { id: number }>(make: () => JobWorker) {
     pending.set(job.id, { resolve, reject })
     worker.postMessage(job, transfer)
   })
+  const cancel = () => {
+    if (!worker || !pending.size) return
+    worker.onmessage = null; worker.onerror = null; worker.terminate?.(); worker = null
+    const all = [...pending.values()]
+    pending.clear()
+    for (const job of all) job.reject(new Error(CANCELLED))
+  }
+  return Object.assign(run, { cancel, busy: () => pending.size > 0 })
 }

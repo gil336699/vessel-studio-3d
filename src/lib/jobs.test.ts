@@ -1,16 +1,17 @@
 // Export jobs: every reply reaches the job that asked for it, even with two jobs running, and a worker that stops
 // fails every job still waiting.
 import { describe, expect, it } from 'vitest'
-import { jobRunner, type JobWorker } from './jobs'
+import { CANCELLED, jobRunner, type JobWorker } from './jobs'
 
 // A worker that keeps what it's sent and answers when told to.
 function fakeWorker() {
   const sent: { id: number }[] = []
   let made = 0
-  const w: JobWorker = { postMessage: message => { sent.push(message as { id: number }) }, onmessage: null, onerror: null }
+  let stopped = 0
+  const w: JobWorker = { postMessage: message => { sent.push(message as { id: number }) }, onmessage: null, onerror: null, terminate: () => { stopped++ } }
   return {
     make: () => { made++; return w },
-    sent, made: () => made,
+    sent, made: () => made, stopped: () => stopped,
     reply: (id: number, value: string) => w.onmessage?.({ data: { id, value } } as MessageEvent),
     fail: (message: string) => w.onerror?.({ message } as ErrorEvent),
   }
@@ -40,5 +41,26 @@ describe('export jobs', () => {
     const c = settle(run({ id: 7 }))
     f.reply(7, 'again')
     expect(await c).toEqual({ ok: { id: 7, value: 'again' } })
+  })
+
+  it('cancels: stops a busy worker, fails its jobs, ignores its late replies and makes a fresh one for the next job', async () => {
+    const f = fakeWorker()
+    const run = jobRunner<{ id: number; value: string }>(f.make)
+    run.cancel()
+    expect(f.stopped()).toBe(0)
+    const a = settle(run({ id: 1 }))
+    expect(run.busy()).toBe(true)
+    const old = f.reply
+    run.cancel()
+    expect(f.stopped()).toBe(1)
+    expect(run.busy()).toBe(false)
+    expect(await a).toEqual({ error: CANCELLED })
+    old(1, 'late')
+    const b = settle(run({ id: 2 }))
+    expect(f.made()).toBe(2)
+    f.reply(2, 'fresh')
+    expect(await b).toEqual({ ok: { id: 2, value: 'fresh' } })
+    run.cancel()
+    expect(f.stopped()).toBe(1)
   })
 })
