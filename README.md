@@ -97,7 +97,7 @@ Choose **Tree** under Where veins grow, then press Grow. The tree grows up its t
 | Trunk height, Trunk width | Bare trunk below the crown, and the room it grows up through | 8 mm, 14 mm |
 | Roots, Spread, Count | Roots across the bed from the trunk's foot, how far they reach, and their attractors | on, 84 mm, 800 |
 
-Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment 3 mm, Keep heading 0.55, Pull 0.15 up, Wiggle 0.02, Min rise 45°, tips 3 mm, widest 12 mm, Murray's exponent 2, scaled to the crown's height), smooth centre lines and taper, and, on the Surface tab, Solid tubes with Fillets and Flat base. These are the values of the contest's jewelry tree. Each root climbs to the trunk at 48–66°, each at its own height, and the trunk's foot widens by half into a collar. **Fit to height** (Export tab) scales the print to your printer's height.
+Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment 3 mm, Keep heading 0.55, Pull 0.15 up, Wiggle 0.02, Min rise 45°, tips 3 mm, widest 12 mm, Murray's exponent 2, scaled to the crown's height), smooth centre lines and taper, and, on the Surface tab, Solid tubes with Fillets and Flat base. These are the values of the contest's jewelry tree. Leaving Tree mode, for Inside, On the surface or a preset, turns Min rise off again (1.13.1); the other growth values stay until a preset sets them. Each root climbs to the trunk at 48–66°, each at its own height, and the trunk's foot widens by half into a collar. **Fit to height** (Export tab) scales the print to your printer's height.
 
 ### Preview and smoothing (1.6.0)
 

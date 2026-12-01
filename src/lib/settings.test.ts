@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPreset, DEFAULTS, growthParams, PRESETS, sanitizeSettings, SUBD_MAX_TRIANGLES, subdLevels } from './settings'
+import { applyPreset, DEFAULTS, growthParams, leaveTree, PRESETS, sanitizeSettings, SUBD_MAX_TRIANGLES, subdLevels, treeValues } from './settings'
 
 describe('settings', () => {
   it('drop unknown keys, fill missing ones and bring numbers into range', () => {
@@ -19,6 +19,15 @@ describe('settings', () => {
     const big = applyPreset(DEFAULTS, 'organ', 200)
     expect(big.spacing).toBe(big.segment)
     expect(big.bevelSize).toBeCloseTo(0.4 * big.segment, 6)
+  })
+
+  it('turns Min rise off on leaving Tree mode for a preset, and keeps your own otherwise', () => {
+    const tree = treeValues(DEFAULTS)
+    expect(tree.minRise).toBe(45)
+    for (const p of PRESETS) expect(applyPreset(tree, p.id, 100).minRise).toBe(0)
+    expect(applyPreset({ ...DEFAULTS, minRise: 30 }, 'organ', 100).minRise).toBe(30)
+    expect(leaveTree(tree)).toEqual({ minRise: 0 })
+    expect(leaveTree(DEFAULTS)).toEqual({})
   })
 
   it('presets scale their lengths with the model and suit its mode', () => {

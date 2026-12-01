@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.1 2026-12-01
+
+- **Leaving Tree mode turns Min rise off again,** for Inside, On the surface or a preset. Before, it stayed at Tree mode's 45°, and most other designs stopped short: Two interwoven, grown after Tree mode, reached 4 of its 1,200 attractors. Now it reaches 5,766 of 6,000, as it does from a fresh start. A Min rise you set yourself outside Tree mode still stays through a preset.
+
 ## 1.13.0 2026-12-01
 
 Stage 1 checks the curves for what may give MultiPipe trouble, shows where each problem is, and cleans up what it can in one click.

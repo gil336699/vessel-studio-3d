@@ -19,7 +19,7 @@ import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
 import { jobRunner } from './lib/jobs'
-import { inTreeMode, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
+import { inTreeMode, leaveTree, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { countSamples } from './lib/tubes'
 import { cleanedView, LINK, pinnedPoints, shapedView, veinView } from './lib/view'
@@ -180,9 +180,9 @@ export function App() {
   const missingText = missing.length && roots ? `System ${missing.join(' and ')} has no root yet, so it won’t grow${joining(s) ? ' and the trees can’t join' : ''}: pick ${missing[0]} in the bar above the model and click the model.` : ''
 
   const setModel = useCallback((doc: Design['model'], id: ModelId | 'imported') => {
-    void model.change({ model: id }, null, { model: doc })
+    void model.change({ model: id, ...(id === 'crown' ? {} : leaveTree(s)) }, null, { model: doc })
     setStatus({ text: `Using ${id === 'imported' ? doc.source.kind === 'file' ? doc.source.name : 'your model' : modelLabel(id)}.` })
-  }, [model])
+  }, [model, s])
 
   const pickModel = (id: ModelId) => setModel(builtInModel(id), id)
 
@@ -198,7 +198,7 @@ export function App() {
       return
     }
     const look = mode === 'inside' ? 'glass' as const : 'solid' as const
-    if (tree) { const id = mode === 'inside' ? 'bean' : 'heart'; void model.change({ mode, model: id, modelLook: look }, null, { model: builtInModel(id) }); return }
+    if (tree) { const id = mode === 'inside' ? 'bean' : 'heart'; void model.change({ mode, model: id, modelLook: look, ...leaveTree(s) }, null, { model: builtInModel(id) }); return }
     change({ mode, modelLook: look })
   }
   const shapeTree = (patch: Partial<Settings>) => {

@@ -187,7 +187,7 @@ export function applyPreset(s: Settings, name: PresetName, size: number): Settin
   if (name === 'join') { lengths.segment = Number((1 * size / 100).toFixed(2)); lengths.kill = Number((2 * size / 100).toFixed(2)); lengths.maxWidth = Number((4 * size / 100).toFixed(2)) }
   // Glass shows veins inside a model; on its surface they need a solid one to sit on.
   const mode = preset.values.mode ?? s.mode
-  return sanitizeSettings({ ...s, ...preset.values, ...lengths, modelLook: mode === 'surface' ? 'solid' : 'glass' })
+  return sanitizeSettings({ ...s, ...leaveTree(s), ...preset.values, ...lengths, modelLook: mode === 'surface' ? 'solid' : 'glass' })
 }
 
 // The roots a model starts with, by rule.
@@ -220,6 +220,10 @@ export function subdLevels(quads: number, wanted: number, max = SUBD_MAX_TRIANGL
   while (levels > 1 && quads * 4 ** levels * 2 > max) levels--
   return levels
 }
+
+// Leaving Tree mode, for another model, mode or preset: Min rise goes back to off. Tree mode turns it on (45°) for the
+// crown to print with no supports, no preset sets it, and kept on, it stops most other designs short.
+export const leaveTree = (s: Pick<Settings, 'model'>): Partial<Settings> => (s.model === 'crown' ? { minRise: 0 } : {})
 
 export const treeSpec = (s: Settings): TreeSpec => ({ shape: s.treeShape, height: s.crownHeight, width: s.crownWidth, base: s.crownBase, trunkHeight: s.trunkHeight, trunkWidth: s.trunkWidth })
 export const inTreeMode = (s: Pick<Settings, 'model'>) => s.model === 'crown'
