@@ -119,6 +119,9 @@ type Limb = {
 export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?: { closed: boolean; start: number; end: number; verts: number; at: number[][] }[] }
 // joint: Joint size, 0 to 1: how far out a branch's first ring sits past where it clears its tube, as MultiPipe's
 // EndOffset sets its first loop. 0, the tightest, leaves 0.4 of the branch's radius; 1 leaves 2, for a long soft blend.
+// The branch still grows out of its tube where it clears it at 0, and its ring moves out along it, at most as far as
+// the room added and never past its tip: so a branch leaving at a shallow angle, which runs beside its tube a long way,
+// isn't merged into it for longer, and a twig never becomes a bump.
 export type PipeOptions = { joint?: number }
 export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
 
@@ -252,29 +255,38 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOpti
     a.rs = path.radius(along(Math.min(path.total, 1.5 * seg)))
     const Rs = a.rs / RING_LIMIT, w = Math.max(0.5 * seg, Math.min(2 * seg, 0.5 * Rs))
     a.dir = unit(sub(path.at(along(Math.min(path.total, Math.max(seg, rh)))), path.at(along(0))))
-    const W = 4 * Math.max(rh, a.rs) + 3 * seg
+    const W = 4 * Math.max(rh, a.rs) + 3 * seg, lo = a.s - W, hi = a.s + W
+    // Joint size's room past the tightest ring, along the branch; and where that ring was, and the last clear one.
+    const reach = (jointGap - jointRoom(0)) * a.rs
+    let tight = -1, last = -1
     a.cleared = false
     for (let k = 1; ; k++) {
       const d = k * 0.2 * seg
-      if (d > path.total) return path.total // no ring of it clears the tube
+      if (d > path.total) {
+        if (tight < 0) return path.total // no ring of it clears the tube
+        a.cleared = true
+        return last // Joint size would take its ring past its tip: the last clear one
+      }
       const c = path.at(along(d)), t = path.tangent(along(d), w)
       const b1 = perp(t), b2 = cross(t, b1)
-      let ok = true
-      for (let q = 0; q < 8 && ok; q++) {
+      let ok = true, clear = true
+      for (let q = 0; q < 8 && clear; q++) {
         const p = addS(addS(c, b1, Rs * Math.cos(q * Math.PI / 4)), b2, Rs * Math.sin(q * Math.PI / 4))
-        const n = H.path.near(p, a.s - W, a.s + W)
+        const n = H.path.near(p, lo, hi)
         if (n.d < n.r + jointGap * a.rs) ok = false
+        if (n.d < n.r + jointRoom(0) * a.rs) clear = false
       }
-      if (ok) {
+      if (clear) last = d
+      if (clear && tight < 0) {
         // The branch grows out of the tube where it leaves it: opposite its first clear ring, facing it. A branch that
         // runs along its tube a while (a shallow one) is merged into the tube till then, as the solid skin merges it.
-        const n = H.path.near(c, a.s - W, a.s + W)
+        tight = d
+        const n = H.path.near(c, lo, hi)
         if (!H.closed) n.x = Math.min(H.path.total, Math.max(0, n.x))
         const foot = H.path.at(n.x)
         if (len(sub(c, foot)) > 1e-9) { a.s = n.x; a.dir = unit(sub(c, foot)) }
-        a.cleared = true
-        return d
       }
+      if (tight >= 0 && (ok || d >= tight + reach)) { a.cleared = true; return d }
     }
   }
   // Twigs wholly inside the tube they leave are dropped, and the branches they carry move onto that tube.

@@ -12,7 +12,7 @@ import { centreLines, stlFile, subdNetObj, threeMf } from './lib/exports'
 import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
 import { floorOf } from './lib/print'
-import { FILLET, fitHeight } from './lib/skin'
+import { FILLET, JOINT, fitHeight } from './lib/skin'
 import { rootsFor, withRoots } from './lib/tree'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
@@ -98,7 +98,7 @@ export function App() {
   const [fillet, setFillet] = useState(0)
   const [smoothing, setSmoothing] = useState(2)
   // Smooth tubes: Joint size, how soft the forks are (lib/subd), 0 to 1.
-  const [joint, setJoint] = useState(0)
+  const [joint, setJoint] = useState(JOINT)
   // Solid tubes: rebuild the triangles evenly (Remesh Studio's engine).
   const [even, setEven] = useState(false)
   // Preview print: the printable tubes in the view, built in the export worker at Draft detail.

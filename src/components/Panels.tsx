@@ -247,7 +247,7 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onStep, onPng, onSa
         { value: 'finest', label: 'Finest', tip: 'The finest grid, 3.2 points across the finest tip: the least grain on thin veins and big prints, and the largest file.' },
       ]} />
       <RangeField label="Joint size" value={joint} min={0} max={1} step={0.05} digits={2} unavailable={tubes === 'voxel' && 'Joint size is for Smooth tubes. Solid tubes round their joints with Fillet size.'}
-        tip="How soft the forks are, as MultiPipe’s EndOffset: how far out each branch’s first ring sits past where it leaves its tube. 0 is the tightest; 0.5 a soft blend; 1 a long one. STEP NURBS and the OBJ SubD net use it too." onChange={setJoint} />
+        tip="How soft the forks are, as MultiPipe’s EndOffset: how far out each branch’s first ring sits past where it leaves its tube. 0 is the tightest; 0.5, where it starts, a soft blend; 1 a long one. STEP NURBS and the OBJ SubD net use it too." onChange={setJoint} />
       <RangeField label="Fillet size" value={fillet} min={0} max={1.5} step={0.05} digits={2} unavailable={tubes === 'subd' && 'Smooth tubes blend their forks already. Fillets are for Solid tubes.'}
         tip="Round the joints where veins meet, as a branch swells into a collar where it leaves its trunk: the fillet's size as a share of the thinner vein's radius. 0 is none; 0.6 suits most trees; more blends forks and the trunk's foot further. A trunk runs on through its forks, so only its branches get a collar." onChange={v => setFillet(Math.round(v * 100) / 100)} />
       <RangeField label="Surface smoothing" value={smoothing} min={0} max={10} step={1} digits={0} unavailable={tubes === 'subd' && 'Smooth tubes are smooth surfaces already.'}

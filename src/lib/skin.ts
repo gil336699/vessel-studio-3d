@@ -10,6 +10,8 @@ import { BLEND_MAX_SAMPLES, MAX_SAMPLES, tubeSkin, tubeVoxel } from './tubes'
 
 // Fillets as wide as this share of the thinner tube's radius, as the contest's jewelry tree had.
 export const FILLET = 0.6
+// Smooth tubes' Joint size to start with (lib/subd): a soft fork. 0 is the tightest, as before 1.10.1.
+export const JOINT = 0.5
 
 export type TubeStyle = 'subd' | 'voxel'
 export type SkinInput = { name: string; color: string; segs: Float64Array }
