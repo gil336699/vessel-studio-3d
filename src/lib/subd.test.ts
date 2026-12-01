@@ -308,3 +308,32 @@ describe('Joint size', () => {
     for (const joint of [JOINT, 1]) expect(volume(joint)).toBeGreaterThan(0.97 * v0)
   })
 })
+
+describe('Crowded forks', () => {
+  // Closed, one piece, and no crossing within it, at the Joint size the app starts at.
+  const clean = (segs: number[]) => {
+    const m = skinNet(pipeNet(Float64Array.from(segs), undefined, { joint: JOINT }).net, 2)
+    expect(edgeProblems(m.indices)).toBe(0)
+    expect(pieces(m.indices, m.positions.length / 3)).toBe(1)
+    expect(selfCrossings(m, { withinPieces: true }).pairs).toBe(0)
+  }
+  it('grows a twig that leaves a branch still inside its trunk out of the trunk', () => {
+    // A branch leaves its trunk at 30°, so it runs inside the trunk for a while, and a twig leaves the branch there.
+    // 1.10.1 moved the twig's face along the branch, past the branch's first ring, and the band from there back to the
+    // twig's first ring passed through the branch: 31, 24 and 15 crossing pairs.
+    const t = Math.PI / 6
+    for (const g of [1, 2, 3]) {
+      const f: P = [g * Math.cos(t), g * Math.sin(t), 0]
+      clean([...chain(line([-10, 0, 0], [10, 0, 0], 20), 1), ...chain([[0, 0, 0], f, ...line(f, [12 * Math.cos(t), 12 * Math.sin(t), 0], 12).slice(1)], 0.7), ...chain(line(f, [f[0], f[1], 8], 8), 0.4)])
+    }
+  })
+  it('runs a short stem on into the straighter vein of the fork it ends at', () => {
+    // A stem 1 mm long leaves a trunk and splits in two at ±55° or ±58°. 1.10.1 made the split's two veins one tube
+    // through the fork, and the stem a bridge too short to clear it or the trunk, its one ring inside both: 82 to 114
+    // crossing pairs. Run on into the straighter of them, the stem is no bridge.
+    for (const a of [55, 58]) for (const r of [1, 1.3]) {
+      const t = (a * Math.PI) / 180, v: P = [0, 1, 0]
+      clean([...chain(line([-10, 0, 0], [10, 0, 0], 20), r), ...chain([[0, 0, 0], v], 1), ...chain(line(v, [10 * Math.sin(t), 1 + 10 * Math.cos(t), 0], 10), 0.8), ...chain(line(v, [-10 * Math.sin(t), 1 + 10 * Math.cos(t), 0], 10), 0.8)])
+    }
+  })
+})

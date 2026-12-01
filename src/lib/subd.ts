@@ -12,6 +12,12 @@
 // Each ring is a square, sized so that the smooth surface is as wide as the vein: the limit of a square ring is
 // RING_LIMIT of its radius. A tube's faces are turned, a little at a time, so that a face looks straight at each branch
 // that leaves it.
+//
+// Where forks crowd, two rules keep the bands from a branch's face to its first ring from passing through other tubes.
+// A vein too short to clear both tubes it joins, at a fork where it runs on straighter into one of the two veins there
+// than they run through each other, runs on into that one: it is no bridge with its one ring inside both tubes. And a
+// branch that leaves its tube where that tube is still inside the tube it leaves in turn, so far in that its face would
+// sit PUSH of its radii or more along from its fork, grows out of that tube instead, its first ring clear of both.
 import type { MeshData } from './mesh'
 
 // The radius of a long tube's limit surface over the radius of its square rings: between 0.648 (at a face's middle) and
@@ -37,6 +43,9 @@ type V3 = [number, number, number]
 const QUARTER = Math.PI / 2
 // A branch at least this share of its tube's width grows out of a whole face.
 const FULL = 0.5
+// A branch whose face would sit this many of its radii along its tube from its fork, past that tube's first ring (where
+// the tube is still inside the tube it leaves), grows out of that tube instead.
+const PUSH = 4
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const addS = (a: V3, b: V3, s: number): V3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s]
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -102,6 +111,8 @@ class Path {
 type Attach = {
   limb: number; atStart: boolean; host: number; s: number; dir: V3; rs: number; clear: number; cleared: boolean
   inner: number[] | null
+  // Tubes it was moved off, which its ring must clear too, each with the stretch of it to look along.
+  also?: { host: number; lo: number; hi: number }[]
 }
 type Station = { x: number; c: V3; t: V3; rho: number; R: number; r: V3; phi: number }
 type Limb = {
@@ -126,6 +137,15 @@ export type PipeOptions = { joint?: number }
 export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
+  // A first look finds the short bridges that run on into a vein at a fork instead; then the net is built.
+  const paired = new Map<number, [number, number]>()
+  build(segs, undefined, options, paired, true)
+  if (trace && paired.size) (trace.why ??= []).push(`${paired.size} short bridges run on through their forks`)
+  return build(segs, trace, options, paired, false)!
+}
+
+// paired: forks whose pair of veins that runs through is set. look: only find the short bridges to pair, into paired.
+function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOptions, paired: Map<number, [number, number]>, look: boolean): { net: QuadNet; stats: PipeStats } | null {
   const jointGap = jointRoom(options.joint)
   // The graph: segment ends welded where they meet exactly, as the veins share their points.
   const ids = new Map<string, number>()
@@ -159,6 +179,8 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOpti
   for (let v = 0; v < V; v++) {
     const es = inc[v]
     if (es.length < 2) continue
+    const pair = paired.get(v)
+    if (pair) { thru[2 * v] = pair[0]; thru[2 * v + 1] = pair[1]; continue }
     if (es.length === 2) { thru[2 * v] = es[0]; thru[2 * v + 1] = es[1]; continue }
     const p = pos(v)
     const dirs = es.map(e => unit(sub(pos(other(e, v)), p)))
@@ -272,9 +294,11 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOpti
       let ok = true, clear = true
       for (let q = 0; q < 8 && clear; q++) {
         const p = addS(addS(c, b1, Rs * Math.cos(q * Math.PI / 4)), b2, Rs * Math.sin(q * Math.PI / 4))
-        const n = H.path.near(p, lo, hi)
-        if (n.d < n.r + jointGap * a.rs) ok = false
-        if (n.d < n.r + jointRoom(0) * a.rs) clear = false
+        for (const [T, l, h] of [[H, lo, hi] as const, ...(a.also ?? []).map(o => [limbs[o.host], o.lo, o.hi] as const)]) {
+          const n = T.path.near(p, l, h)
+          if (n.d < n.r + jointGap * a.rs) ok = false
+          if (n.d < n.r + jointRoom(0) * a.rs) clear = false
+        }
       }
       if (clear) last = d
       if (clear && tight < 0) {
@@ -357,8 +381,58 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOpti
       }
     }
   }
-  stats.bumps = limbs.filter(L => L.bump && L.start && !L.dropped).length
   const live = (a: Attach) => (a.atStart ? limbs[a.limb].start : limbs[a.limb].end) === a
+  // A branch that leaves its tube short of that tube's first ring (or past its last), where the tube is still inside the
+  // tube it leaves, would have its face moved along its tube past that ring, and its band from there back to its own
+  // ring would pass through the tube. So far in that the face would sit PUSH of its radii along, it grows out of that
+  // tube instead, from where its fork is nearest it, and its ring clears both. (Nearer in, the face moves.) Never back
+  // onto a tube it left, nor off a bridge too short to clear its tubes, whose one ring sits in its middle.
+  for (let pass = 0; pass < 6; pass++) {
+    let moved = false
+    for (const a of attaches) {
+      const L = limbs[a.limb], H = limbs[a.host]
+      if (!live(a) || L.dropped || H.dropped || H.closed || L.bump) continue
+      if (H.start && H.end && H.start.clear + H.end.clear > H.path.total) continue
+      const Rs = a.rs / RING_LIMIT, need = Math.max(0.6 * seg, (Rs >= FULL * (H.path.radius(a.s) / RING_LIMIT) ? 1.41 : 1.86) * Rs)
+      const h = H.start && a.s < H.start.clear && H.start.clear + need / 2 - a.s >= PUSH * a.rs ? H.start
+        : H.end && a.s > H.path.total - H.end.clear && a.s - (H.path.total - H.end.clear - need / 2) >= PUSH * a.rs ? H.end : null
+      if (!h || h.host === a.limb || limbs[h.host].dropped || a.also?.some(o => o.host === h.host)) continue
+      // Not onto the tube its other end joins: with both its ends on one tube, a bridge can find no face for either.
+      const far = a.atStart ? L.end : L.start
+      if (far?.host === h.host) continue
+      const T = limbs[h.host], fork = L.path.at(a.atStart ? 0 : L.path.total)
+      const W = 4 * Math.max(T.path.radius(h.s), h.rs) + 3 * seg + h.clear
+      const onT = T.path.near(fork, h.s - W, h.s + W), onH = H.path.near(fork, a.s - W, a.s + W)
+      const Wh = 4 * Math.max(H.path.radius(onH.x), a.rs) + 3 * seg
+      ;(a.also ??= []).push({ host: a.host, lo: onH.x - Wh, hi: onH.x + Wh })
+      if (trace) (trace.why ??= []).push(`${a.limb} ${a.atStart ? 'start' : 'end'}: moved off ${a.host} onto ${h.host}`)
+      a.host = h.host; a.s = T.closed ? onT.x : Math.min(T.path.total, Math.max(0, onT.x)); a.clear = clearOf(a)
+      moved = true
+    }
+    if (!moved) break
+  }
+  if (look) {
+    // A bridge too short to clear both its tubes keeps one ring in its middle, inside them. Where it runs on straighter
+    // into one of the two veins at its fork than they run through each other, it runs on into that one instead.
+    for (const L of limbs) {
+      if (L.closed || L.dropped || !L.start || !L.end || L.start.clear + L.end.clear <= L.path.total) continue
+      let best: { v: number; pair: [number, number]; score: number } | null = null
+      for (const atStart of [true, false]) {
+        const v = atStart ? L.verts[0] : L.verts[L.verts.length - 1], e = atStart ? L.edges[0] : L.edges[L.edges.length - 1]
+        const t0 = thru[2 * v], t1 = thru[2 * v + 1]
+        if (t0 < 0 || t1 < 0 || paired.has(v)) continue
+        const p = pos(v), d = unit(sub(pos(other(e, v)), p))
+        const now = (1 - dot(unit(sub(pos(other(t0, v)), p)), unit(sub(pos(other(t1, v)), p)))) / 2
+        for (const t of [t0, t1]) {
+          const score = (1 - dot(d, unit(sub(pos(other(t, v)), p)))) / 2
+          if (score > now && (!best || score > best.score)) best = { v, pair: [e, t], score }
+        }
+      }
+      if (best) paired.set(best.v, best.pair)
+    }
+    return null
+  }
+  stats.bumps = limbs.filter(L => L.bump && L.start && !L.dropped).length
   for (const a of attaches) if (live(a) && !limbs[a.limb].dropped && !limbs[a.host].dropped) limbs[a.host].hosted.push(a)
   for (const a of attaches) if (live(a) && limbs[a.host].dropped) {
     // A branch whose new tube was also dropped (a chain of twigs inside one tube) caps instead.
