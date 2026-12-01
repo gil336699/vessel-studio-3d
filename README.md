@@ -98,7 +98,7 @@ Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment
 
 ### Preview and smoothing (1.6.0)
 
-**Preview print** (Export tab, key 5) shows the printable tubes in the view, as set below it, at Draft detail; it builds again in the export worker when a setting changes. For Solid tubes, **Fillet size** (0–1.5 of the thinner vein's radius) rounds the forks and the trunk's foot, **Surface smoothing** (0–10 passes) takes out grain, and **Finest** detail suits big prints. For Smooth tubes, **Joint size** (0–1) softens the forks. **Stub length** (Grow tab) leaves out longer twigs. In Tree mode, **Climb from**, **Climb to** (Solid tubes) and **Collar** set how the roots meet the trunk.
+**Preview print** (Export tab, key 5) shows the printable tubes in the view, as set below it, at Draft detail; it builds again in the export worker when a setting changes. For Solid tubes, **Fillet size** (0–1.5 of the thinner vein's radius) rounds the forks and the trunk's foot, **Surface smoothing** (0–10 passes) takes out grain, and **Finest** detail suits big prints. For Smooth tubes, **Joint size** (0–1, 0.5 to start) softens the forks. **Stub length** (Grow tab) leaves out longer twigs. In Tree mode, **Climb from**, **Climb to** (Solid tubes) and **Collar** set how the roots meet the trunk.
 
 | Preset | Preview, Smooth | Solid | Solid with fillets |
 | --- | --- | --- | --- |
@@ -160,8 +160,8 @@ Each solid's volume is within 0.7 % of the Smooth STL's. The STEP follows Fit to
 
 **Joint size** (0–1) sets how soft the forks of Smooth tubes are, as MultiPipe's EndOffset does. Each branch's first ring sits further out past where it leaves its tube, so the blend is longer:
 
-- 0 is the tight fork from before.
-- 0.5 is a soft one.
+- 0 is the tightest fork, as before 1.10.0.
+- 0.5, where it starts since 1.10.1, is a soft one.
 - 1 is a long one.
 
 The STEP and the OBJ SubD net use it too.
@@ -176,6 +176,23 @@ The STEP and the OBJ SubD net use it too.
 | Preview print, Smooth tubes | built in 0.4 s | built in 0.4 s |
 
 The pieces overlap at the trunk's foot. Your slicer joins them as it slices. In a CAD app, join them with Combine (Fusion) or BooleanUnion (Rhino). With Joint size at 0 to 1, the MultiPipe examples above stay one closed piece that never crosses itself.
+
+### Joint size at crowded forks (1.10.1)
+
+Joint size moves each branch's first ring out along the branch, by up to 1.6 × Joint size × the branch's radius (0.8 of it at 0.5), past where the ring first clears the tube. The branch still grows out of the tube where it does at 0, and its ring never passes its tip.
+
+In 1.10.0 the ring moved out until it sat that much further from the tube, measured straight out from it. A thick branch that leaves at a shallow angle runs beside its tube a long way, so its ring went far along it, merged into the tube till then. On the Tree preset, where the crown's main limbs leave the trunk at 10–20°, the top of the trunk flattened into a sheared plate. Measured at Joint size 0.5, grown and built at Normal:
+
+| | 1.10.0 | 1.10.1 |
+| --- | --- | --- |
+| Volume against Joint size 0, the eight presets, the first design and Tree mode | −1.2 % to −8.9 % | −3.5 % to +0.2 % |
+| Twigs turned into bumps beyond those at 0, on the first design | 230 | none |
+| Crossing pairs inside a piece, Tree preset (2,909 at 0) | 4,344 | 3,577 |
+| Crossing pairs inside a piece, Lattice (45,469 at 0) | 63,439 | 48,641 |
+| Crossing pairs inside a piece, the six other presets and the first design | fewer than at 0 | fewer than at 0 |
+| Volume lost where three limbs 9 mm across leave a 12 mm trunk at 10° | 24 % | 1 % |
+
+Every design stays closed, in as many pieces as at 0. At 0 the tubes are the same as before. The MultiPipe examples are within 0.2 % of their 1.10.0 volume.
 
 ### Editing the tubes in another app
 

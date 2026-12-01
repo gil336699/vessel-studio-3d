@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.1 2026-12-01
+
+Softer forks to start with, and clean ones where thick branches leave at a shallow angle.
+
+- **Joint size starts at 0.5,** a soft fork, instead of 0. 0 still gives the tightest fork.
+- **Joint size measures along the branch:** each branch's first ring moves out along it, by up to 0.8 of its radius at 0.5. The branch still leaves its tube where it does at 0.
+  - Before, the ring moved out until it was that much further from the tube, measured straight out. A thick branch leaving at a shallow angle runs beside its tube a long way, so its ring went far along it. On the Tree preset, the top of the trunk flattened into a sheared plate.
+  - Short twigs no longer turn into bumps at bigger Joint sizes. On the first design, 230 did at 0.5.
+  - At 0.5 the tubes hold between 3.5 % less and 0.2 % more than at 0. Before, they held 1.2 % to 8.9 % less. They cross themselves less than at 0 on the first design and six of the eight presets. On the Tree preset they cross 23 % more, down from 49 %, and on Lattice 7 % more, down from 40 %.
+  - At 0 the tubes are the same as before.
+
 ## 1.10.0 2026-12-01
 
 Softer forks and clean solids for Smooth tubes. This follows a rebuild of three MultiPipe examples and Tree mode's tree.
