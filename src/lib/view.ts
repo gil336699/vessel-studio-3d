@@ -2,8 +2,8 @@
 // coloured by system. Join trims the dead ends when Trim dead ends is on; stubs are left out when Leave out stubs is on
 // (with Loops, or without them); Interweave narrows tubes where two systems pass closer than the gap; Smooth centre
 // lines and Smooth taper reshape the veins (lib/shape). One function for both, so an export always matches the view.
-import { pruneStubs, separateWidths, trimDeadEnds, veinWidths } from '../veins/network'
-import { interweaving, joining, widthSettings, type Settings } from './settings'
+import { pipeWidths, pruneStubs, separateWidths, trimDeadEnds, veinWidths } from '../veins/network'
+import { interweaving, joining, pipeSizes, widthSettings, type Settings } from './settings'
 import { smoothLines, taperWidths, throughChildren } from './shape'
 
 export type VeinNet = {
@@ -36,7 +36,7 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
   // Trimming needs joins to keep: before the trees meet, every end is a dead end, and trimming would leave nothing.
   let keep = joining(s) && s.trim && net.links.length > 0 ? trimDeadEnds(net.parent, n, net.links) : null
   if (opts.settled !== false && !joining(s) && (s.loops ? s.tidy : s.tidyOpen)) keep = pruneStubs(net.parent, n, net.joins, s.stubSegments, net.fixed, keep)
-  let widths = veinWidths(net.parent, n, widthSettings(s), keep)
+  let widths = s.widthRule === 'pipe' ? pipeWidths(net.x, net.y, net.z, net.parent, n, net.joins, net.links, pipeSizes(s), keep) : veinWidths(net.parent, n, widthSettings(s), keep)
   let narrowed = 0, closest = Infinity
   if (interweaving(s) && opts.separate !== false) {
     const sep = separateWidths(net.x, net.y, net.z, net.parent, net.sys, n, widths, s.gap)
@@ -58,7 +58,7 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
       const room = Math.max(s.clearance, 0.5 * s.segment), cap = 0.5 * (s.mode === 'surface' ? Math.min(room, s.tipWidth / 2) : room)
       ;({ x: X, y: Y, z: Z } = smoothLines(net.x, net.y, net.z, net.parent, n, keep, through, still, { cap, sin: Math.sin((s.minRise * Math.PI) / 180) }))
     }
-    if (s.taper) ({ widths, start } = taperWidths(X, Y, Z, net.parent, n, keep, widths, through, isRoot, 6 * s.segment))
+    if (s.taper && s.widthRule !== 'pipe') ({ widths, start } = taperWidths(X, Y, Z, net.parent, n, keep, widths, through, isRoot, 6 * s.segment))
   }
   let count = 0
   for (let v = 0; v < n; v++) if (net.parent[v] >= 0 && (!keep || keep[v])) count++
@@ -82,4 +82,25 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
     system[k++] = LINK
   }
   return { segs, system, count: k, grown: count, x: X, y: Y, z: Z, widths, keep, narrowed, closest }
+}
+
+// Where the curve network joins and ends: points where three veins or more meet (nodes), and points only one reaches
+// (open ends), with the system each belongs to. Points are matched exactly, as the SubD tubes weld them.
+export function curveNodes(view: { segs: ArrayLike<number>; system: ArrayLike<number>; count: number }): { nodes: number[]; ends: number[]; nodeSystems: number[]; endSystems: number[] } {
+  const S = view.segs, next = new Map<string, { at: number[]; sys: number; to: Set<string> }>()
+  for (let i = 0; i < view.count; i++) {
+    const o = i * 8, a = `${S[o]},${S[o + 1]},${S[o + 2]}`, b = `${S[o + 3]},${S[o + 4]},${S[o + 5]}`
+    if (a === b) continue
+    for (const [k, other, at] of [[a, b, o], [b, a, o + 3]] as const) {
+      const p = next.get(k)
+      if (p) p.to.add(other)
+      else next.set(k, { at: [S[at], S[at + 1], S[at + 2]], sys: view.system[i], to: new Set([other]) })
+    }
+  }
+  const out = { nodes: [] as number[], ends: [] as number[], nodeSystems: [] as number[], endSystems: [] as number[] }
+  for (const p of next.values()) {
+    if (p.to.size >= 3) { out.nodes.push(...p.at); out.nodeSystems.push(p.sys) }
+    else if (p.to.size === 1) { out.ends.push(...p.at); out.endSystems.push(p.sys) }
+  }
+  return out
 }

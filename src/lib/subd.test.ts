@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { edgeProblems, pieces, signedVolume } from './mesh'
-import { limitPositions, pipeNet, RING_LIMIT, skinNet, subdivide, subdSkin, triangulate, type PipeTrace } from './subd'
+import { limitPositions, pipeNet, RING_LIMIT, skinNet, subdivide, subdSkin, triangulate, type PipeOptions, type PipeTrace } from './subd'
 import { selfCrossings } from './crossings'
 import { JOINT } from './skin'
 import { applyPreset, DEFAULTS, growthParams, scatterSpec, defaultRootRule, PRESETS, type PresetName, type Settings } from './settings'
@@ -335,5 +335,117 @@ describe('Crowded forks', () => {
       const t = (a * Math.PI) / 180, v: P = [0, 1, 0]
       clean([...chain(line([-10, 0, 0], [10, 0, 0], 20), r), ...chain([[0, 0, 0], v], 1), ...chain(line(v, [10 * Math.sin(t), 1 + 10 * Math.cos(t), 0], 10), 0.8), ...chain(line(v, [-10 * Math.sin(t), 1 + 10 * Math.cos(t), 0], 10), 0.8)])
     }
+  })
+})
+
+// MultiPipe's Segment, Kink angle, Cap type and Fit, on simple veins.
+describe('SubD pipes, MultiPipe options', () => {
+  const tube = (segs: number[], o: PipeOptions, levels = 2) => { const { net, stats } = pipeNet(Float64Array.from(segs), undefined, o); return { net, stats, mesh: skinNet(net, levels) } }
+  const points = (m: { positions: ArrayLike<number> }) => Array.from({ length: m.positions.length / 3 }, (_, i): P => [m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]])
+  // Distance from p to a polyline.
+  const toLine = (pts: P[], p: P) => Math.min(...pts.slice(1).map((b, i) => {
+    const a = pts[i], ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]]
+    const t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2)))
+    return Math.hypot(ap[0] - t * ab[0], ap[1] - t * ab[1], ap[2] - t * ab[2])
+  }))
+  const straight = chain(line([-20, 0, 0], [20, 0, 0], 40), 1)
+
+  it('leaves the tubes as they were with every option at its default', () => {
+    const segs = Float64Array.from([...straight, ...chain(line([0, 0, 0], [6, 8, 0], 10), 0.5), ...chain(line([5, 0, 0], [12, -4, 3], 10), 0.6)])
+    const plain = pipeNet(segs, undefined, { joint: JOINT }).net
+    const set = pipeNet(segs, undefined, { joint: JOINT, segment: 0, kink: 180, cap: 'round', fit: false }).net
+    expect(Array.from(set.positions)).toEqual(Array.from(plain.positions))
+    expect(Array.from(set.quads)).toEqual(Array.from(plain.quads))
+    expect(set.open).toBeUndefined()
+  })
+
+  it('spaces the rings along a tube as Segment says, and keeps its width', () => {
+    // Four quads a band; each cap is a band and a face.
+    const bands = (segment: number) => (tube(straight, { segment }).net.quads.length / 4 - 10) / 4
+    expect(bands(5)).toBe(8)
+    expect(bands(2)).toBe(20)
+    expect(bands(0)).toBe(26) // Auto: about one tube width apart
+    expect(bands(0.01)).toBe(200) // never closer than a fifth of a vein's segment
+    const r = points(tube(straight, { segment: 5 }).mesh).filter(p => Math.abs(p[0]) < 15).map(p => Math.hypot(p[1], p[2]))
+    expect(Math.min(...r)).toBeGreaterThan(0.985)
+    expect(Math.max(...r)).toBeLessThan(1.015)
+  })
+
+  it('turns a bend sharper than Kink angle at a mitred corner, and keeps it from crossing itself', () => {
+    for (const [turn, sharp] of [[90, 1.15], [120, 1.45]]) {
+      const a = (turn * Math.PI) / 180, path = [...line([-20, 0, 0], [0, 0, 0], 20), ...line([0, 0, 0], [20 * Math.cos(a), 20 * Math.sin(a), 0], 20).slice(1)]
+      // How far the tube reaches out past the corner, on the outside of the bend: a mitred square pipe's corner reaches
+      // 1 / cos(turn / 2) of its radius; a smooth bend cuts in well inside that.
+      const l = Math.hypot(1 - Math.cos(a), Math.sin(a)), out = [(1 - Math.cos(a)) / l, -Math.sin(a) / l]
+      const corner = (m: { positions: ArrayLike<number> }) => Math.max(...points(m).filter(p => { const d = Math.hypot(...p); return d > 0.1 && (p[0] * out[0] + p[1] * out[1]) / d > 0.995 }).map(p => Math.hypot(...p)))
+      const smooth = tube(chain(path, 1), {}), kinked = tube(chain(path, 1), { kink: turn - 10 })
+      expect(smooth.stats.kinks).toBe(0)
+      expect(kinked.stats.kinks).toBe(1)
+      expect(corner(smooth.mesh)).toBeLessThan(0.6)
+      expect(corner(kinked.mesh)).toBeGreaterThan(sharp)
+      expect(edgeProblems(kinked.mesh.indices)).toBe(0)
+      expect(selfCrossings(kinked.mesh).pairs).toBe(0)
+      // A bend gentler than Kink angle still flows round.
+      expect(tube(chain(path, 1), { kink: turn + 10 }).stats.kinks).toBe(0)
+    }
+    // At 120° the smooth bend folds through itself on the inside; the mitre doesn't.
+    const a = (120 * Math.PI) / 180, path = [...line([-20, 0, 0], [0, 0, 0], 20), ...line([0, 0, 0], [20 * Math.cos(a), 20 * Math.sin(a), 0], 20).slice(1)]
+    expect(selfCrossings(tube(chain(path, 1), {}).mesh).pairs).toBeGreaterThan(0)
+    // With Fit as well, the rings beside each mitre stay on the vein: fitted too, they pinch the tube, and on a zigzag
+    // of 5 mm legs turning 60° with rings 2 mm apart, it crossed itself.
+    const zig: P[] = [[0, 0, 0]]
+    for (let k = 0, dir = 0; k < 8; k++, dir += k % 2 ? 60 : -60) {
+      const t = (dir * Math.PI) / 180
+      for (let j = 0; j < 10; j++) { const p = zig[zig.length - 1]; zig.push([p[0] + 0.5 * Math.cos(t), p[1] + 0.5 * Math.sin(t), 0]) }
+    }
+    const fitted = tube(chain(zig, 0.6), { kink: 50, segment: 2, fit: true })
+    expect(fitted.stats.kinks).toBeGreaterThan(3)
+    expect(edgeProblems(fitted.mesh.indices)).toBe(0)
+    expect(selfCrossings(fitted.mesh).pairs).toBe(0)
+  })
+
+  it('closes a vein’s tips round, flat or not at all, as Cap type says', () => {
+    const round = tube(straight, { cap: 'round' }), flat = tube(straight, { cap: 'flat' }), none = tube(straight, { cap: 'none' })
+    const reach = (m: { positions: ArrayLike<number> }) => Math.max(...points(m).map(p => p[0]))
+    // The end face: how wide the part of it within 0.02 mm of its end is.
+    const face = (m: { positions: ArrayLike<number> }) => { const x = reach(m); return Math.max(...points(m).filter(p => p[0] > x - 0.02).map(p => Math.hypot(p[1], p[2]))) }
+    for (const c of [round, flat]) expect(edgeProblems(c.mesh.indices)).toBe(0)
+    expect(face(round.mesh)).toBeLessThan(0.3)
+    expect(face(flat.mesh)).toBeGreaterThan(0.75)
+    expect(reach(flat.mesh)).toBeLessThan(20.25)
+    expect(reach(round.mesh)).toBeGreaterThan(20.5)
+    // None leaves both ends open: a rim of 16 edges each at two subdivisions, as round as the tube.
+    expect(none.net.open).toBe(true)
+    expect(edgeProblems(none.mesh.indices)).toBe(32)
+    expect(pieces(none.mesh.indices, none.mesh.positions.length / 3)).toBe(1)
+    const rim = points(none.mesh).filter(p => Math.abs(p[0]) > 19.99).map(p => Math.hypot(p[1], p[2]))
+    expect(rim.length).toBe(32)
+    expect(Math.min(...rim)).toBeGreaterThan(0.98)
+    expect(Math.max(...rim)).toBeLessThan(1.02)
+    // Only free ends open: a branch still grows out of its tube, closed, and its tip is open.
+    const t = tube([...straight, ...chain(line([0, 0, 0], [0, 10, 0], 10), 0.5)], { cap: 'none' })
+    expect(edgeProblems(t.mesh.indices)).toBe(48)
+    expect(pieces(t.mesh.indices, t.mesh.positions.length / 3)).toBe(1)
+  })
+
+  it('runs the smooth surface through the vein with Fit', () => {
+    // A wave about as tight as the tube: the smooth surface cuts inside each crest, unless it's fitted.
+    const wave = Array.from({ length: 81 }, (_, k): P => [k * 0.5 - 20, 1.6 * Math.sin((k * 0.5 * 2 * Math.PI) / 8), 0])
+    const off = (fit: boolean) => Math.max(...points(tube(chain(wave, 1), { fit }).mesh).filter(p => Math.abs(p[0]) < 14).map(p => Math.abs(toLine(wave, p) - 1)))
+    const loose = off(false), fitted = off(true)
+    expect(loose).toBeGreaterThan(0.3)
+    expect(fitted).toBeLessThan(0.16)
+    expect(selfCrossings(tube(chain(wave, 1), { fit: true }).mesh).pairs).toBe(0)
+    // With branches off the wave, the rings round each branch's face stay where they are, or the face tips into the
+    // branch and the two cross.
+    const trunk = Array.from({ length: 81 }, (_, k): P => [k * 0.5 - 20, 2 * Math.sin((k * 0.5 * 2 * Math.PI) / 8), 0])
+    const segs: number[] = chain(trunk, 1)
+    for (let k = 6; k < 76; k += 5) {
+      const p = trunk[k], up = k % 10 < 5 ? 1 : -1
+      segs.push(...chain(Array.from({ length: 9 }, (_, j): P => [p[0] + 0.3 * j, p[1] + up * 0.8 * j, p[2] + 0.3 * j * ((k % 3) - 1)]), 0.7))
+    }
+    const branched = tube(segs, { joint: JOINT, fit: true })
+    expect(edgeProblems(branched.mesh.indices)).toBe(0)
+    expect(selfCrossings(branched.mesh).pairs).toBe(0)
   })
 })

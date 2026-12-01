@@ -11,6 +11,7 @@ import type { Net, Stats } from '../useVeins'
 import type { DomainInfo } from '../worker/runner'
 import { Button } from './Controls'
 import { Icon } from './Icon'
+import type { Stage } from './Viewport'
 
 // The floating bars round the model: tools and what's shown on top, growth controls and status below, and the
 // measurements panel.
@@ -32,13 +33,20 @@ const TOUCH_CAPTION = {
   roots: 'Tap the model to add a root · Drag to orbit',
 }
 
-export function ViewBar({ s, rooting, setRooting, system, setSystem, toggle, onFit, onView }: {
+export function ViewBar({ s, rooting, setRooting, system, setSystem, toggle, stage, setStage, noSurface, onFit, onView }: {
   s: Settings; rooting: boolean; setRooting: (on: boolean) => void; system: number; setSystem: (t: number) => void
-  toggle: (key: ViewKey) => void; onFit: () => void; onView: (dir: [number, number, number]) => void
+  toggle: (key: ViewKey) => void; stage: Stage; setStage: (stage: Stage) => void; noSurface: string | false
+  onFit: () => void; onView: (dir: [number, number, number]) => void
 }) {
   const systems = s.systems
   return <div className="viewport-bars">
     <div className="viewport-bar-row">
+      <div className="floating-bar glass" role="group" aria-label="Stage">
+        <Button pressed={stage === 'curves'} shortcut="5" label="Curves: the curve network on its own"
+          tip="Stage 1: the curve network the veins make, its nodes as dots and its open ends as rings. Refine it on the Grow tab." onClick={() => setStage('curves')}>Curves</Button>
+        <Button pressed={stage === 'surface'} shortcut="5" label="Surface: the tubes built round the curves" unavailable={noSurface}
+          tip="Stage 2: the SubD MultiPipe surface built round the curves, as it will print. Tune it on the Surface tab." onClick={() => setStage('surface')}>Surface</Button>
+      </div>
       <div className="floating-bar glass" role="toolbar" aria-label="Tools">
         <Button pressed={rooting} shortcut="O" label="Roots tool" tip="Click the model to add a root, where a vein starts. Inside, it enters the model there." onClick={() => setRooting(!rooting)}>
           <Icon name="pin" /><span className="compact-label">Roots</span></Button>

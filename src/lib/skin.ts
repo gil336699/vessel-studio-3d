@@ -4,14 +4,17 @@
 // Solid tubes are cut on the grid; Smooth tubes have what lies below pressed flat onto the base, so they stay closed.
 // Fillets round the Solid tubes' joints (lib/tubes); Smooth tubes blend their forks already.
 import { edgeProblems, pressFlat } from './mesh'
-import { subdLevels } from './settings'
-import { pipeNet, skinNet } from './subd'
+import { SUBD_MAX_TRIANGLES, subdLevels } from './settings'
+import { pipeNet, skinNet, type PipeOptions } from './subd'
 import { BLEND_MAX_SAMPLES, MAX_SAMPLES, tubeSkin, tubeVoxel } from './tubes'
 
 // Fillets as wide as this share of the thinner tube's radius, as the contest's jewelry tree had.
 export const FILLET = 0.6
 // Smooth tubes' Joint size to start with (lib/subd): a soft fork. 0 is the tightest, as before 1.10.1.
 export const JOINT = 0.5
+// Smooth tubes' MultiPipe settings to start with: Joint size 0.5, rings spaced by Auto, no kinks (every bend flows
+// round), round caps, and the surface not fitted to the veins: the tubes as before these settings.
+export const PIPE: Required<PipeOptions> = { joint: JOINT, segment: 0, kink: 180, cap: 'round', fit: false }
 
 export type TubeStyle = 'subd' | 'voxel'
 export type SkinInput = { name: string; color: string; segs: Float64Array }
@@ -23,12 +26,12 @@ export type Skins = { parts: SkinPart[]; voxel: number; tipLimited: boolean; lev
 // perTip: Solid tubes' grid points across the thinnest tip's radius; levels: Smooth tubes' subdivisions; floor: the flat
 // base's height, or null for none; blend: Solid tubes' fillets, as a share of the thinner tube's radius, or 0.
 // smooth: Solid tubes' smoothing passes (Taubin, which keeps the volume), 2 unless set.
-// joint: Smooth tubes' Joint size (lib/subd), 0 to 1.
-export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null, blend = 0, smooth = 2, joint = 0): Skins {
+// pipe: Smooth tubes' MultiPipe settings (lib/subd). most: the triangle budget Smooth tubes are subdivided within.
+export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number, levels: number, floor: number | null = null, blend = 0, smooth = 2, pipe: PipeOptions = {}, most = SUBD_MAX_TRIANGLES): Skins {
   if (style === 'subd') {
     // Every part's net first: together they set how many subdivisions the budget allows.
-    const nets = inputs.map(p => pipeNet(p.segs, undefined, { joint }).net)
-    const used = subdLevels(nets.reduce((n, net) => n + net.quads.length / 4, 0), levels)
+    const nets = inputs.map(p => pipeNet(p.segs, undefined, pipe).net)
+    const used = subdLevels(nets.reduce((n, net) => n + net.quads.length / 4, 0), levels, most)
     const parts = inputs.map((p, i) => {
       const mesh = floor === null ? skinNet(nets[i], used) : pressFlat(skinNet(nets[i], used), floor)
       return { name: p.name, color: p.color, positions: mesh.positions, indices: mesh.indices, problems: edgeProblems(mesh.indices) }

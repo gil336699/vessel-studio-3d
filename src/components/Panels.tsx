@@ -1,8 +1,11 @@
-// The side panel's tabs: Model (where and what veins grow in), Grow (presets, systems and growth), Look (widths and
-// colours) and Export (files to print and for other apps).
+// The side panel's tabs, in the order of the work: Model (where and what veins grow in), Grow (presets, systems, growth
+// and refining the curves it makes), Surface (the SubD MultiPipe surface built round the curves: its sizes and how it's
+// built), Look (colours) and Export (files to print and for other apps).
 import { count, mm } from '../lib/format'
 import { MODELS, type ModelId } from '../lib/models'
 import { inTreeMode, interweaving, joining, LIMITS, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from '../lib/settings'
+import type { CapType, PipeOptions } from '../lib/subd'
+import type { CurveLook, Stage } from './Viewport'
 import type { DomainInfo } from '../worker/runner'
 import { Button, ColorField, NumberField, RangeField, Section, Segmented, SwitchField } from './Controls'
 import { Icon } from './Icon'
@@ -10,7 +13,7 @@ import { Icon } from './Icon'
 type Change = (patch: Partial<Settings>, key?: string | null) => void
 
 // Why the climbs are off with Smooth tubes (lib/tree's bed join).
-const CLIMB_SOLID = 'With Smooth tubes, each root runs along the bed into the trunk’s foot as a tube of its own. Climbs are for Solid tubes (Export tab).'
+const CLIMB_SOLID = 'With Smooth tubes, each root runs along the bed into the trunk’s foot as a tube of its own. Climbs are for Solid tubes (Surface tab).'
 
 export function ModelPanel({ s, change, modelName, triangles, open, info, size, onSize, onModel, onOpenStl, onDefaultRoots, onRimRoots, onClearRoots, roots, busy, rootPlace, setRootPlace, onMode, onTree, smoothTubes = false }: {
   smoothTubes?: boolean
@@ -97,7 +100,7 @@ function TreeSections({ s, onTree, smoothTubes }: { s: Settings; onTree: (patch:
       {mmField('crownWidth', 'Width', 'The crown at its widest.')}
       {mmField('crownBase', 'Crown base', 'How far the crown’s underside rises from the trunk to its widest. Rising at least as far as it reaches out lets every branch grow with Min rise at 45°.')}
       {mmField('trunkHeight', 'Trunk height', 'Bare trunk below the crown.')}
-      {mmField('trunkWidth', 'Trunk width', 'The room the trunk grows up through. Its width comes from Murray’s law (Look tab).')}
+      {mmField('trunkWidth', 'Trunk width', 'The room the trunk grows up through. Its width comes from Murray’s law (Surface tab).')}
     </Section>
     <Section title="Roots on the bed" tip="Roots grown across the bed from the trunk's foot, each climbing to the trunk's side at its own height, with a flared collar at the foot.">
       <SwitchField label="Roots" checked={s.roots} tip="Grow roots across the bed and join them to the trunk. They lie on the bed, so they print with no supports, and they widen the tree's footing." onChange={roots => onTree({ roots })} />
@@ -148,12 +151,6 @@ export function GrowPanel({ s, change, onPreset }: { s: Settings; change: Change
       <RangeField label="Kill distance" value={s.kill} min={LIMITS.kill[0]} max={Math.min(LIMITS.kill[1], 30)} step={0.05} digits={2} suffix="mm" tip="An attractor this close to a vein is reached. Larger leaves more space between veins." onChange={kill => change({ kill }, 'kill')} />
       <RangeField label="Attraction distance" value={s.attraction} min={0} max={200} step={0.5} digits={1} suffix="mm" tip="How far a vein senses attractors; 0 means no limit. A limit makes veins grow out from the roots in waves." onChange={attraction => change({ attraction }, 'attraction')} />
       <SwitchField label="Loops" checked={s.loops && !join} unavailable={join && 'Join closes the network itself, where the two trees meet.'} tip="Veins that reach the same attractor from two sides join there, closing loops into a net." onChange={loops => change({ loops })} />
-      {!join && <SwitchField label="Leave out stubs" checked={s.loops ? s.tidy : s.tidyOpen}
-        tip={s.loops ? 'Leave out vein ends of one or two segments, left where a vein set out toward an attractor another vein reached first; longer free ends stay. The view tidies once growth pauses, and the exports hold what it shows.'
-          : `Leave out twigs of one or two segments, left where a vein set out toward an attractor another vein reached first; longer twigs stay.${tree ? ' The roots leave out twigs shorter than three times their root’s radius, which look like knobs, and tips that hook back.' : ''} The view tidies once growth pauses, and the exports hold what it shows.`}
-        onChange={on => change(s.loops ? { tidy: on } : { tidyOpen: on })} />}
-      {!join && (s.loops ? s.tidy : s.tidyOpen) && <RangeField label="Stub length" value={s.stubSegments} min={1} max={5} step={1} digits={0} suffix="segments"
-        tip="The longest stub left out, in segments. Longer leaves out the short twigs that make small forks look knobby." onChange={v => change({ stubSegments: Math.round(v) })} />}
       <RangeField label="Keep heading" value={s.inertia} min={0} max={LIMITS.inertia[1]} step={0.05} digits={2} tip="How much of its last direction a vein keeps. More makes long, smooth vessels." onChange={inertia => change({ inertia }, 'inertia')} />
       <RangeField label="Wiggle" value={s.wiggle} min={0} max={LIMITS.wiggle[1]} step={0.05} digits={2} tip="A wobble added to each step, so veins wander." onChange={wiggle => change({ wiggle }, 'wiggle')} />
       <RangeField label="Pull" value={s.pull} min={0} max={1} step={0.05} digits={2} tip="A steady pull on every step, in the direction below." onChange={pull => change({ pull }, 'pull')} />
@@ -169,6 +166,17 @@ export function GrowPanel({ s, change, onPreset }: { s: Settings; change: Change
       <SwitchField label="Keep veins apart" checked={s.apart} tip="A vein can’t grow onto another vein of its own system." onChange={apart => change({ apart })} />
       <RangeField label="Speed" value={s.speed} min={LIMITS.speed[0]} max={LIMITS.speed[1]} step={1} digits={0} suffix="/frame" tip="Growth steps per frame on screen. It changes how fast you see growth, not the result." onChange={speed => change({ speed: Math.round(speed) }, 'speed')} />
     </Section>
+    <Section title="Refine curves" tip="Stage 1: the curve network the veins make, before a surface is built round it. Changes show once growth pauses, and the surface (Surface tab) follows them.">
+      {!join && <SwitchField label="Leave out stubs" checked={s.loops ? s.tidy : s.tidyOpen}
+        tip={s.loops ? 'Leave out vein ends of one or two segments, left where a vein set out toward an attractor another vein reached first; longer free ends stay. The view tidies once growth pauses, and the exports hold what it shows.'
+          : `Leave out twigs of one or two segments, left where a vein set out toward an attractor another vein reached first; longer twigs stay.${tree ? ' The roots leave out twigs shorter than three times their root’s radius, which look like knobs, and tips that hook back.' : ''} The view tidies once growth pauses, and the exports hold what it shows.`}
+        onChange={on => change(s.loops ? { tidy: on } : { tidyOpen: on })} />}
+      {!join && (s.loops ? s.tidy : s.tidyOpen) && <RangeField label="Stub length" value={s.stubSegments} min={1} max={5} step={1} digits={0} suffix="segments"
+        tip="The longest stub left out, in segments. Longer leaves out the short twigs that make small forks look knobby." onChange={v => change({ stubSegments: Math.round(v) })} />}
+      <SwitchField label="Smooth centre lines" checked={s.smoothLines && !interweaving(s)} unavailable={interweaving(s) && 'Interwoven systems keep the Gap by narrowing where they pass close; smoothing could undo it.'}
+        tip="Smooth the small zig-zag along each vein, as it runs on through its forks. Tips, roots and joins stay put, a point moves at most half the edge clearance, and with Min rise no vein grows flatter than it. The view smooths once growth pauses, and the exports hold what it shows."
+        onChange={smoothLines => change({ smoothLines })} />
+    </Section>
   </>
 }
 
@@ -178,26 +186,6 @@ const FDM_MIN = 0.8, RESIN_MIN = 0.3
 export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   const colours: [keyof Settings, string][] = [['colorA', 'System A'], ['colorB', 'System B'], ['colorC', 'System C']]
   return <>
-    <Section title="Widths" tip="How wide the veins are. Exports and the view use the same widths.">
-      <Segmented label="Width rule" value={s.widthRule} onChange={widthRule => change({ widthRule })} options={[
-        { value: 'murray', label: 'Murray’s law', tip: 'Veins thicken toward the roots: at each fork, the widths follow Murray’s law, as in blood vessels.' },
-        { value: 'even', label: 'Even', tip: 'Every vein the same width.' },
-      ]} />
-      <RangeField label="Tip width" value={s.tipWidth} min={LIMITS.tipWidth[0]} max={Math.min(LIMITS.tipWidth[1], 10)} step={0.05} digits={2} suffix="mm" tip="The width of the finest veins, at their tips." onChange={tipWidth => change({ tipWidth }, 'tipWidth')} />
-      {s.tipWidth < RESIN_MIN
-        ? <p className="hint warning">Tips under {RESIN_MIN} mm are too thin to print on most printers.</p>
-        : s.tipWidth < FDM_MIN && <p className="hint">Tips under {FDM_MIN} mm suit resin printers; a filament printer needs about {FDM_MIN} mm.</p>}
-      <RangeField label="Widest" value={s.maxWidth} min={LIMITS.maxWidth[0]} max={Math.min(LIMITS.maxWidth[1], 30)} step={0.05} digits={2} suffix="mm" unavailable={s.widthRule === 'even' && 'Even widths use the tip width everywhere.'} tip="The widest a vein can be, near the roots." onChange={maxWidth => change({ maxWidth }, 'maxWidth')} />
-      <RangeField label="Murray exponent" value={s.exponent} min={LIMITS.exponent[0]} max={LIMITS.exponent[1]} step={0.05} digits={2} unavailable={s.widthRule === 'even' && 'Even widths don’t use it.'} tip="Lower thickens veins faster toward the roots; 3 is blood vessels’ value." onChange={exponent => change({ exponent }, 'exponent')} />
-    </Section>
-    <Section title="Smoothing" tip="Smoother veins for the view and every export, once growth pauses.">
-      <SwitchField label="Smooth centre lines" checked={s.smoothLines && !interweaving(s)} unavailable={interweaving(s) && 'Interwoven systems keep the Gap by narrowing where they pass close; smoothing could undo it.'}
-        tip="Smooth the small zig-zag along each vein, as it runs on through its forks. Tips, roots and joins stay put, a point moves at most half the edge clearance, and with Min rise no vein grows flatter than it. The view smooths once growth pauses, and the exports hold what it shows."
-        onChange={smoothLines => change({ smoothLines })} />
-      <SwitchField label="Smooth taper" checked={s.taper && !interweaving(s)} unavailable={interweaving(s) && 'Interwoven systems keep the Gap by narrowing where they pass close; a smooth taper could undo it.'}
-        tip="Veins narrow evenly along their length instead of stepping down at each fork, and a side branch starts at its own width, so a fork is a clean Y. The view tapers once growth pauses, and the exports hold what it shows."
-        onChange={taper => change({ taper })} />
-    </Section>
     <Section title="Colours" tip="Colours for the view, the picture and the 3MF file.">
       {colours.slice(0, s.systems).map(([key, label]) => <ColorField key={key} label={s.systems > 1 ? label : 'Veins'} value={s[key] as string} tip={`The colour of ${s.systems > 1 ? label : 'the veins'}.`} onChange={v => change({ [key]: v } as Partial<Settings>, key)} />)}
       {joining(s) && <ColorField label="Joins" value={s.linkColor} tip="The colour of the joins where the two trees met." onChange={linkColor => change({ linkColor }, 'linkColor')} />}
@@ -212,59 +200,123 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onStep, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillet, setFillet, joint, setJoint, smoothing, setSmoothing, even, setEven, preview, setPreview, previewNote, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
-  s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onStep: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
-  detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
-  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillet: number; setFillet: (v: number) => void; joint: number; setJoint: (v: number) => void
-  smoothing: number; setSmoothing: (v: number) => void; even: boolean; setEven: (on: boolean) => void; preview: boolean; setPreview: (on: boolean) => void; previewNote: string
-  fit: boolean; setFit: (on: boolean) => void; fitTo: number; setFitTo: (mm: number) => void
-  transparent: boolean; setTransparent: (on: boolean) => void
-  exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
+// Stage 2: the surface built round the curves. Smooth tubes are SubD pipes, as Rhino's MultiPipe makes them, with its
+// settings; Solid tubes are one watertight solid made on a grid.
+export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, note, tubes, setTubes, detail, setDetail, pipe, setPipe, fillet, setFillet, smoothing, setSmoothing, even, setEven, flat, setFlat, flatOff, nothing }: {
+  s: Settings; change: Change; stage: Stage; setStage: (stage: Stage) => void; curves: CurveLook; setCurves: (look: CurveLook) => void; note: string
+  tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void; detail: Detail; setDetail: (d: Detail) => void
+  pipe: Required<PipeOptions>; setPipe: (patch: Partial<PipeOptions>) => void
+  fillet: number; setFillet: (v: number) => void; smoothing: number; setSmoothing: (v: number) => void; even: boolean; setEven: (on: boolean) => void
+  flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; nothing: string | false
 }) {
-  const busy = exporting
+  const smooth = tubes === 'subd', on = stage === 'surface'
+  const forSmooth = !smooth && 'MultiPipe’s settings are for Smooth tubes. Solid tubes are made on a grid instead.'
+  const forSolid = smooth && 'For Solid tubes. Smooth tubes blend their forks, and are smooth and even, already.'
+  const sizes = s.widthRule === 'pipe'
+  const thinnest = sizes ? 2 * Math.min(s.nodeSize, s.strutSize, s.endSize) : s.tipWidth
   return <>
-    <Section title="To print" tip="The veins as closed tubes, ready for a slicer.">
-      <SwitchField label="Preview print" checked={preview} unavailable={nothing}
-        tip="Show the tubes as they will print in place of the veins, exactly as the STL will be: the same tubes, Detail, fillets, smoothing, remesh and flat base. It builds again when a setting changes (5)." onChange={setPreview} />
-      {preview && previewNote && <p className="hint">{previewNote}</p>}
-      {s.mode === 'surface' && <Segmented label="Print" value={joined && !open ? 'joined' : 'alone'} onChange={v => setJoined(v === 'joined')} options={[
-        { value: 'alone', label: 'Veins alone', tip: 'Just the veins, as one lattice where they join: a lamp shade or a vase of veins.' },
-        { value: 'joined', label: 'With the model', unavailable: open && 'An open sheet has no thickness to join veins to. Print the veins alone, or close the model in your CAD app.', tip: 'The model and its raised veins together, as two parts of one object that your slicer joins as it slices.' },
-      ]} />}
+    <Section title="Surface" tip="Stage 2: the tubes built round the curve network, as they will print. Turn the surface on once the curves are as you want them; it follows every change to them.">
+      <SwitchField label="Show the surface" checked={on} unavailable={nothing} tip="Build the tubes round the curves and show them, as the STL will be. They build again when anything changes, at Draft detail first while you adjust, then at your Detail (5)." onChange={v => setStage(v ? 'surface' : 'curves')} />
+      {on && note && <p className="hint">{note}</p>}
+      <Segmented label="Curves over it" value={curves} onChange={setCurves} unavailable={!on && 'Show the surface first. On their own, the curves are always shown.'} options={[
+        { value: 'show', label: 'Show', tip: 'The curve network drawn over the surface, its nodes and ends too.' },
+        { value: 'dim', label: 'Dim', tip: 'The curves drawn faintly over the surface.' },
+        { value: 'hide', label: 'Hide', tip: 'The surface alone.' },
+      ]} />
       <Segmented label="Tubes" value={tubes} onChange={setTubes} options={[
-        { value: 'subd', label: 'Smooth', tip: 'SubD tubes, like Rhino’s MultiPipe: clean quads and smooth forks, each vein its own width, a little off only at tight bends. Where two tubes pass through each other they cross; your slicer joins them. In Tree mode, each root runs along the bed into the trunk’s foot as a tube of its own.' },
+        { value: 'subd', label: 'Smooth', tip: 'SubD MultiPipe: a quad net round the curves, smoothed as Catmull–Clark subdivision does, like Rhino’s MultiPipe: clean quads and smooth forks, each vein its own width. Where two tubes pass through each other they cross; your slicer joins them. In Tree mode, each root runs along the bed into the trunk’s foot as a tube of its own.' },
         { value: 'voxel', label: 'Solid', tip: 'Every tube made together on a fine grid: one watertight solid that never crosses itself, in a larger file.' },
       ]} />
-      <Segmented label="Detail" value={detail} onChange={setDetail} options={tubes === 'subd' ? [
-        { value: 'draft', label: 'Draft', tip: 'The net subdivided once: a small file.' },
-        { value: 'normal', label: 'Normal', tip: 'Subdivided twice: smooth tubes for most prints.' },
-        { value: 'fine', label: 'Fine', tip: 'Subdivided three times: the smoothest tubes, and a large file.' },
-        { value: 'finest', label: 'Finest', tip: 'Subdivided four times, within the triangle budget: for very large prints.' },
+      <Segmented label="Detail" value={detail} onChange={setDetail} options={smooth ? [
+        { value: 'draft', label: 'Draft', tip: 'Subdivision level 1: the net subdivided once, a small file.' },
+        { value: 'normal', label: 'Normal', tip: 'Subdivision level 2: smooth tubes for most prints.' },
+        { value: 'fine', label: 'Fine', tip: 'Subdivision level 3: the smoothest tubes, and a large file.' },
+        { value: 'finest', label: 'Finest', tip: 'Subdivision level 4, within the triangle budget: for very large prints.' },
       ] : [
         { value: 'draft', label: 'Draft', tip: 'A coarser surface and a smaller file, quick to make.' },
         { value: 'normal', label: 'Normal', tip: 'Smooth tubes for most prints.' },
         { value: 'fine', label: 'Fine', tip: 'Finer tubes: 2.4 grid points across the finest tip.' },
         { value: 'finest', label: 'Finest', tip: 'The finest grid, 3.2 points across the finest tip: the least grain on thin veins and big prints, and the largest file.' },
       ]} />
-      <RangeField label="Joint size" value={joint} min={0} max={1} step={0.05} digits={2} unavailable={tubes === 'voxel' && 'Joint size is for Smooth tubes. Solid tubes round their joints with Fillet size.'}
-        tip="How soft the forks are, as MultiPipe’s EndOffset: how far out each branch’s first ring sits past where it leaves its tube. 0 is the tightest; 0.5, where it starts, a soft blend; 1 a long one. STEP NURBS and the OBJ SubD net use it too." onChange={setJoint} />
-      <RangeField label="Fillet size" value={fillet} min={0} max={1.5} step={0.05} digits={2} unavailable={tubes === 'subd' && 'Smooth tubes blend their forks already. Fillets are for Solid tubes.'}
-        tip="Round the joints where veins meet, as a branch swells into a collar where it leaves its trunk: the fillet's size as a share of the thinner vein's radius. 0 is none; 0.6 suits most trees; more blends forks and the trunk's foot further. A trunk runs on through its forks, so only its branches get a collar." onChange={v => setFillet(Math.round(v * 100) / 100)} />
-      <RangeField label="Surface smoothing" value={smoothing} min={0} max={10} step={1} digits={0} unavailable={tubes === 'subd' && 'Smooth tubes are smooth surfaces already.'}
-        tip="Smoothing passes over the Solid skin, which nearly keep its volume: more takes out the grain on thin veins and big prints. 2 is the default; Tree mode uses 4." onChange={v => setSmoothing(Math.round(v))} />
-      <SwitchField label="Even remesh" checked={even && tubes === 'voxel'} unavailable={tubes === 'subd' && 'Smooth tubes are even already. Even remesh is for Solid tubes.'}
-        tip="Snap the Solid skin onto the tubes' true surface away from joints, then rebuild its triangles evenly on it (Remesh Studio's engine): no grid staircase on thin veins or along the flat base's rim, no creases where roots meet a trunk, and the rim stays sharp. About 3× the triangles, and a few seconds to tens of seconds more." onChange={setEven} />
       <SwitchField label="Flat base" checked={flat} unavailable={flatOff}
-        tip={tubes === 'subd' ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
+        tip={smooth ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
         onChange={setFlat} />
-      <SwitchField label="Fit to height" checked={fit} tip="Scale the STL and 3MF so the whole print stands this tall, as for your printer's build height: 180 mm for a Bambu A1 mini, 250 for an A1. The design itself keeps its size." onChange={setFit} />
+    </Section>
+    <Section title="Sizes" tip="How wide the tubes are round the curves. The surface and every export use the same widths.">
+      <Segmented label="Width rule" value={s.widthRule} onChange={widthRule => change({ widthRule })} options={[
+        { value: 'murray', label: 'Murray’s law', tip: 'Veins thicken toward the roots: at each fork, the widths follow Murray’s law, as in blood vessels.' },
+        { value: 'even', label: 'Even', tip: 'Every vein the same width.' },
+        { value: 'pipe', label: 'Node and strut', tip: 'MultiPipe’s sizes: a radius at the nodes, where three curves or more meet; another along the struts between them; and another at the open ends.' },
+      ]} />
+      {sizes ? <>
+        <RangeField label="Node size" value={s.nodeSize} min={LIMITS.nodeSize[0]} max={Math.min(LIMITS.nodeSize[1], 15)} step={0.05} digits={2} suffix="mm" tip="MultiPipe’s Node size: the tube’s radius where three curves or more meet. Bigger than Strut size makes a knot at each node; smaller, a waist." onChange={nodeSize => change({ nodeSize }, 'nodeSize')} />
+        <RangeField label="Strut size" value={s.strutSize} min={LIMITS.strutSize[0]} max={Math.min(LIMITS.strutSize[1], 15)} step={0.05} digits={2} suffix="mm" tip="MultiPipe’s Strut size: the tube’s radius along the curves between nodes, eased from the node’s within twice the bigger of the two." onChange={strutSize => change({ strutSize }, 'strutSize')} />
+        <RangeField label="End size" value={s.endSize} min={LIMITS.endSize[0]} max={Math.min(LIMITS.endSize[1], 15)} step={0.05} digits={2} suffix="mm" tip="MultiPipe’s End size: the tube’s radius at the network’s open ends, its tips and roots." onChange={endSize => change({ endSize }, 'endSize')} />
+      </> : <>
+        <RangeField label="Tip width" value={s.tipWidth} min={LIMITS.tipWidth[0]} max={Math.min(LIMITS.tipWidth[1], 10)} step={0.05} digits={2} suffix="mm" tip="The width of the finest veins, at their tips." onChange={tipWidth => change({ tipWidth }, 'tipWidth')} />
+        <RangeField label="Widest" value={s.maxWidth} min={LIMITS.maxWidth[0]} max={Math.min(LIMITS.maxWidth[1], 30)} step={0.05} digits={2} suffix="mm" unavailable={s.widthRule === 'even' && 'Even widths use the tip width everywhere.'} tip="The widest a vein can be, near the roots." onChange={maxWidth => change({ maxWidth }, 'maxWidth')} />
+        <RangeField label="Murray exponent" value={s.exponent} min={LIMITS.exponent[0]} max={LIMITS.exponent[1]} step={0.05} digits={2} unavailable={s.widthRule === 'even' && 'Even widths don’t use it.'} tip="Lower thickens veins faster toward the roots; 3 is blood vessels’ value." onChange={exponent => change({ exponent }, 'exponent')} />
+      </>}
+      {thinnest < RESIN_MIN
+        ? <p className="hint warning">Tubes under {RESIN_MIN} mm wide are too thin to print on most printers.</p>
+        : thinnest < FDM_MIN && <p className="hint">Tubes under {FDM_MIN} mm wide suit resin printers; a filament printer needs about {FDM_MIN} mm.</p>}
+      <SwitchField label="Smooth taper" checked={s.taper && !interweaving(s) && !sizes} unavailable={sizes ? 'Node and strut sizes set the widths, eased between nodes already.' : interweaving(s) && 'Interwoven systems keep the Gap by narrowing where they pass close; a smooth taper could undo it.'}
+        tip="Veins narrow evenly along their length instead of stepping down at each fork, and a side branch starts at its own width, so a fork is a clean Y. The view tapers once growth pauses, and the exports hold what it shows."
+        onChange={taper => change({ taper })} />
+    </Section>
+    <Section title="MultiPipe" tip="How the Smooth tubes are built round the curves, with Rhino’s MultiPipe settings. STEP NURBS and the OBJ SubD net use them too.">
+      <RangeField label="Joint size" value={pipe.joint} min={0} max={1} step={0.05} digits={2} unavailable={forSmooth}
+        tip="How soft the forks are, as MultiPipe’s EndOffset: how far out each branch’s first ring sits past where it leaves its tube. 0 is the tightest; 0.5, where it starts, a soft blend; 1 a long one." onChange={joint => setPipe({ joint })} />
+      <RangeField label="Segment" value={pipe.segment} min={0} max={20} step={0.1} digits={1} suffix="mm" unavailable={forSmooth}
+        tip="MultiPipe’s Segment: how far apart the rings are along each tube, so how dense the SubD net is. Shorter follows the curves more closely, in a bigger file. 0 is Auto." onChange={segment => setPipe({ segment })} />
+      {smooth && pipe.segment === 0 && <p className="hint">Auto: about one tube’s width apart.</p>}
+      <RangeField label="Kink angle" value={pipe.kink} min={10} max={180} step={1} digits={0} suffix="°" unavailable={forSmooth}
+        tip="MultiPipe’s Kink angle: a bend sharper than this turns at a sharp, mitred corner, rather than flowing round in a smooth curve. Bends past 135° always flow round. 180° is off." onChange={kink => setPipe({ kink: Math.round(kink) })} />
+      {smooth && pipe.kink >= 180 && <p className="hint">Off: every bend flows round smoothly.</p>}
+      <Segmented<CapType> label="Cap type" value={pipe.cap} onChange={cap => setPipe({ cap })} unavailable={forSmooth} options={[
+        { value: 'round', label: 'Round', tip: 'Each open end closed in a round dome.' },
+        { value: 'flat', label: 'Flat', tip: 'Each open end cut flat, with a crisp rim.' },
+        { value: 'none', label: 'None', tip: 'Open ends left open, to join to other parts in CAD. A slicer needs them closed: the STL and 3MF are open there.' },
+      ]} />
+      <SwitchField label="Fit" checked={pipe.fit} unavailable={forSmooth}
+        tip="Fit the surface more tightly to the curves: the rings move so the smooth surface runs through each curve at every ring, rather than cutting inside its bends. The rings round a branch’s fork stay put." onChange={fit => setPipe({ fit })} />
+    </Section>
+    <Section title="Solid tubes" tip="How the Solid tubes are made on their grid.">
+      <RangeField label="Fillet size" value={fillet} min={0} max={1.5} step={0.05} digits={2} unavailable={forSolid}
+        tip="Round the joints where veins meet, as a branch swells into a collar where it leaves its trunk: the fillet's size as a share of the thinner vein's radius. 0 is none; 0.6 suits most trees; more blends forks and the trunk's foot further. A trunk runs on through its forks, so only its branches get a collar." onChange={v => setFillet(Math.round(v * 100) / 100)} />
+      <RangeField label="Surface smoothing" value={smoothing} min={0} max={10} step={1} digits={0} unavailable={forSolid}
+        tip="Smoothing passes over the Solid skin, which nearly keep its volume: more takes out the grain on thin veins and big prints. 2 is the default; Tree mode uses 4." onChange={v => setSmoothing(Math.round(v))} />
+      <SwitchField label="Even remesh" checked={even && !smooth} unavailable={forSolid}
+        tip="Snap the Solid skin onto the tubes' true surface away from joints, then rebuild its triangles evenly on it (Remesh Studio's engine): no grid staircase on thin veins or along the flat base's rim, no creases where roots meet a trunk, and the rim stays sharp. About 3× the triangles, and a few seconds to tens of seconds more." onChange={setEven} />
+    </Section>
+  </>
+}
+
+export function ExportPanel({ s, onStl, on3mf, onMeshObj, onObj, onNet, onStep, onPng, onSave, onOpen, tubes, pipe, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+  s: Settings; onStl: () => void; on3mf: () => void; onMeshObj: () => void; onObj: () => void; onNet: () => void; onStep: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
+  tubes: 'subd' | 'voxel'; pipe: Required<PipeOptions>
+  fit: boolean; setFit: (on: boolean) => void; fitTo: number; setFitTo: (mm: number) => void
+  transparent: boolean; setTransparent: (on: boolean) => void
+  exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
+}) {
+  const busy = exporting
+  const thinnest = s.widthRule === 'pipe' ? 2 * Math.min(s.nodeSize, s.strutSize, s.endSize) : s.tipWidth
+  return <>
+    <Section title="To print" tip="The surface (Surface tab) as closed tubes, ready for a slicer.">
+      {s.mode === 'surface' && <Segmented label="Print" value={joined && !open ? 'joined' : 'alone'} onChange={v => setJoined(v === 'joined')} options={[
+        { value: 'alone', label: 'Veins alone', tip: 'Just the veins, as one lattice where they join: a lamp shade or a vase of veins.' },
+        { value: 'joined', label: 'With the model', unavailable: open && 'An open sheet has no thickness to join veins to. Print the veins alone, or close the model in your CAD app.', tip: 'The model and its raised veins together, as two parts of one object that your slicer joins as it slices.' },
+      ]} />}
+      <SwitchField label="Fit to height" checked={fit} tip="Scale the STL, 3MF and OBJ so the whole print stands this tall, as for your printer's build height: 180 mm for a Bambu A1 mini, 250 for an A1. The design itself keeps its size." onChange={setFit} />
       {fit && <NumberField label="Print height" value={fitTo} min={5} max={1000} step={1} digits={1} suffix="mm" tip="How tall the print stands, from the bed to its top." onChange={v => setFitTo(Math.min(1000, Math.max(5, v)))} />}
       <p className="hint">{estimate}</p>
-      <div className="button-row">
+      <div className="button-row three">
         <Button unavailable={busy || nothing} tip={tubes === 'subd' ? 'An STL of the closed tubes, in millimetres, for any slicer.' : 'A watertight STL of the tubes, in millimetres, for any slicer.'} onClick={onStl}><Icon name="export" />STL</Button>
         <Button unavailable={busy || nothing} tip={s.systems > 1 ? 'A 3MF with each system as its own coloured part, for multi-colour printers.' : 'A 3MF of the tubes, in millimetres, with their colour.'} onClick={on3mf}><Icon name="export" />3MF</Button>
+        <Button unavailable={busy || nothing} tip="The same closed triangle mesh as the STL, as an OBJ in millimetres, with each system as its own object: for slicers, Blender and other 3D apps." onClick={onMeshObj}><Icon name="export" />OBJ</Button>
       </div>
-      {s.tipWidth < FDM_MIN && <p className="hint">Tips are {mm(s.tipWidth, 2)} wide: fine on a resin printer; a filament printer needs about {FDM_MIN} mm (Look tab).</p>}
+      {tubes === 'subd' && pipe.cap === 'none' && <p className="hint warning">Cap type None leaves the open ends open, so the STL, 3MF and OBJ are open there. Choose Round or Flat (Surface tab) to print them.</p>}
+      {thinnest < FDM_MIN && <p className="hint">The thinnest tubes are {mm(thinnest, 2)} wide: fine on a resin printer; a filament printer needs about {FDM_MIN} mm (Surface tab).</p>}
     </Section>
     <Section title="For other apps" tip="NURBS solids for CAD, the SubD net, centre lines and pictures, for Fusion, Rhino, Blender, Houdini and illustration.">
       <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes as NURBS solids in a STEP file, in millimetres, for CAD: Fusion, Rhino, SolidWorks, Onshape and FreeCAD. Each quad of the SubD net becomes one smooth patch, and the patches meet exactly. Where two tubes pass through each other, join them in your CAD app." onClick={onStep}><Icon name="export" />STEP NURBS</Button>

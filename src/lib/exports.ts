@@ -1,5 +1,5 @@
-// Export formats: the tube skin as binary STL or 3MF (one coloured object per system, for multi-colour printers), and
-// the centre lines as OBJ, with each vein's width in its group's name, for Blender, Rhino and Houdini.
+// Export formats: the tube skin as binary STL, 3MF (one coloured object per system, for multi-colour printers) or an OBJ
+// mesh, and the centre lines as OBJ, with each vein's width in its group's name, for Blender, Rhino and Houdini.
 import type { MeshData } from './mesh'
 import { writeStl } from './stl'
 import { zip } from './zip'
@@ -102,4 +102,22 @@ export function subdNetObj(nets: { name: string; positions: ArrayLike<number>; q
     base += n.positions.length / 3
   }
   return `${lines.join('\n')}\n`
+}
+
+// OBJ mesh: the same closed triangle mesh as the STL, one object a part (each system its own), in millimetres with Z up,
+// for slicers, Blender and other 3D apps. Written in pieces, so millions of triangles never make one huge string.
+export function meshObj(parts: (MeshData & { name: string })[]): Blob {
+  const pieces: string[] = ['# Vessel Studio 3D tubes: a closed triangle mesh, millimetres, Z up\n']
+  let rows: string[] = []
+  const put = (row: string) => { rows.push(row); if (rows.length >= 4000) { pieces.push(`${rows.join('\n')}\n`); rows = [] } }
+  let base = 1
+  for (const p of parts) {
+    put(`o ${p.name.replace(/\s+/g, '_')}`)
+    const P = p.positions, I = p.indices
+    for (let i = 0; i < P.length; i += 3) put(`v ${P[i].toFixed(4)} ${P[i + 1].toFixed(4)} ${P[i + 2].toFixed(4)}`)
+    for (let i = 0; i < I.length; i += 3) put(`f ${I[i] + base} ${I[i + 1] + base} ${I[i + 2] + base}`)
+    base += P.length / 3
+  }
+  if (rows.length) pieces.push(`${rows.join('\n')}\n`)
+  return new Blob(pieces, { type: 'model/obj' })
 }

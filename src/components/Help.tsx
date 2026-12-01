@@ -8,9 +8,9 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
   return <section className="quick-start glass" aria-labelledby="quick-start-title">
     <h2 id="quick-start-title">Quick start</h2>
     <ol>
-      <li><b>Grow:</b> {touch ? 'tap Grow' : <>press <kbd>Space</kbd></>} and watch vessels grow from the root through the model, toward attractors scattered inside it.</li>
-      <li><b>Model:</b> pick a shape or open your own STL, choose Inside or On the surface, and {touch ? 'tap' : 'click'} the model with the Roots tool to add roots.</li>
-      <li><b>Export:</b> save the tubes to print as an STL or 3MF, smooth (SubD) or solid; the SubD net or the centre lines as OBJ for Rhino, Blender or Fusion; or a picture.</li>
+      <li><b>Grow the curves:</b> {touch ? 'tap Grow' : <>press <kbd>Space</kbd></>} and watch vessels grow from the root toward attractors scattered through the model, as a network of curves: dots where they fork, rings where they end. Pick a shape or open your own STL on the Model tab.</li>
+      <li><b>Turn on the surface:</b> {touch ? 'tap Surface' : <>press <kbd>5</kbd>, or Surface</>} above the model to build smooth SubD tubes round the curves, as Rhino’s MultiPipe does, and tune their sizes, joints and caps on the Surface tab.</li>
+      <li><b>Export:</b> save the tubes to print as STL, 3MF or OBJ; STEP NURBS or the SubD net for Fusion, Rhino or Blender; the centre lines; or a picture.</li>
     </ol>
     <p>{touch ? 'Tap a greyed-out control to see why it can’t be used yet.' : 'Hover over any control to see what it does.'}</p>
     <button type="button" className="primary" data-tip="Hide this guide, which the ? button opens again." onClick={onClose}>Got it</button>
@@ -27,6 +27,7 @@ const SHORTCUTS: [string, string][] = [
   ['Scroll, pinch', 'Zoom'],
   ['F', 'Fit the model in the view'],
   ['1  2  3  4', 'Show veins, attractors, model, roots'],
+  ['5', 'Curves or surface: the curve network, or the tubes built round it'],
   ['⌘Z  ⇧⌘Z', 'Undo, redo'],
   ['⌘S  ⌘O', 'Save, open project'],
   ['Esc', 'Close, or leave the Roots tool'],

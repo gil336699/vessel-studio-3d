@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dock, Inspector, ViewBar, type ViewKey } from './components/Bars'
 import { ConfirmDialog, HelpDialog, QuickStart, type Pending } from './components/Help'
-import { ExportPanel, GrowPanel, LookPanel, ModelPanel } from './components/Panels'
+import { ExportPanel, GrowPanel, LookPanel, ModelPanel, SurfacePanel } from './components/Panels'
 import { TabPanel, Tabs } from './components/Tabs'
 import { TooltipLayer } from './components/Tooltip'
-import { Viewport, type Pick, type ViewHandle } from './components/Viewport'
+import { Viewport, type CurveLook, type Pick, type Stage, type ViewHandle } from './components/Viewport'
 import { builtInModel, defaultRequests, longestSide, modelDoc, rootRequests, scaleMesh, type Design } from './lib/design'
-import { centreLines, stlFile, subdNetObj, threeMf } from './lib/exports'
+import { centreLines, meshObj, stlFile, subdNetObj, threeMf } from './lib/exports'
 import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
 import { floorOf } from './lib/print'
-import { FILLET, JOINT, fitHeight } from './lib/skin'
+import { FILLET, PIPE, fitHeight } from './lib/skin'
+import type { PipeOptions } from './lib/subd'
 import { rootsFor, withRoots } from './lib/tree'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
@@ -77,7 +78,7 @@ export function App() {
   const model = useVeins(firstDesign, setStatus)
   const { design, stats, net, running } = model
   const s = design.settings
-  const [tab, setTab] = useState<'model' | 'grow' | 'look' | 'export'>('model')
+  const [tab, setTab] = useState<'model' | 'grow' | 'surface' | 'look' | 'export'>('model')
   const [showHelp, setShowHelp] = useState(false)
   const [showQuickStart, setShowQuickStart] = useState(() => storage.get(QUICK_START_KEY) !== '1')
   const [pending, setPending] = useState<Pending | null>(null)
@@ -97,12 +98,15 @@ export function App() {
   // Solid tubes: fillet size (a share of the thinner vein's radius, 0 for none) and smoothing passes.
   const [fillet, setFillet] = useState(0)
   const [smoothing, setSmoothing] = useState(2)
-  // Smooth tubes: Joint size, how soft the forks are (lib/subd), 0 to 1.
-  const [joint, setJoint] = useState(JOINT)
+  // Smooth tubes: MultiPipe's settings (lib/subd): Joint size, Segment, Kink angle, Cap type and Fit.
+  const [pipe, setPipeAll] = useState<Required<PipeOptions>>(PIPE)
+  const setPipe = useCallback((patch: Partial<PipeOptions>) => setPipeAll(p => ({ ...p, ...patch })), [])
   // Solid tubes: rebuild the triangles evenly (Remesh Studio's engine).
   const [even, setEven] = useState(false)
-  // Preview print: the printable tubes in the view, built in the export worker at Draft detail.
-  const [preview, setPreview] = useState(false)
+  // The two stages: the curve network on its own, then the surface built round it, in the view (5); and over the
+  // surface, the curves shown, dimmed or hidden.
+  const [stage, setStage] = useState<Stage>('curves')
+  const [curves, setCurves] = useState<CurveLook>('dim')
   const [previewMesh, setPreviewMesh] = useState<{ parts: MeshData[]; key: string } | null>(null)
   // Scale the print to stand this tall, as for a printer's build height.
   const [fit, setFit] = useState(false)
@@ -284,11 +288,11 @@ export function App() {
     return reply
   }
   const buildSkin = async (view: ReturnType<typeof veinView>) => {
-    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, joint: tubes === 'subd' ? joint : 0 })
+    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, pipe: tubes === 'subd' ? pipe : {} })
     if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
     return done
   }
-  const exportSkin = async (kind: 'stl' | '3mf') => {
+  const exportSkin = async (kind: 'stl' | '3mf' | 'obj') => {
     if (nothing || busy.current) return
     busy.current = true
     setExporting('Building the tube skin…')
@@ -306,12 +310,12 @@ export function App() {
       const scaled = fit ? parts.map(p => ({ ...p, positions: Float32Array.from(p.positions) })) : parts
       const factor = fit ? fitHeight(scaled, fitTo) : 1
       parts.splice(0, parts.length, ...scaled)
-      const data = kind === 'stl' ? stlFile(parts, 'Vessel Studio 3D') : await threeMf(parts, baseName, withModel)
+      const data = kind === 'stl' ? stlFile(parts, 'Vessel Studio 3D') : kind === 'obj' ? meshObj(parts) : await threeMf(parts, baseName, withModel)
       const size = data instanceof Blob ? data.size : data.byteLength
-      const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : 'model/3mf', kind === 'stl' ? 'STL model' : '3MF model')
+      const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : kind === 'obj' ? 'model/obj' : 'model/3mf', kind === 'stl' ? 'STL model' : kind === 'obj' ? 'OBJ mesh' : '3MF model')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${fit ? ` Scaled ×${factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${skin.style === 'voxel' && even ? ' Triangles rebuilt evenly.' : ''}${skin.style === 'voxel' && fillet > 0 ? ` Joints filleted at ${fillet} of the thinner vein's radius.` : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
-        warning: problems > 0,
+        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges${skin.style === 'subd' && pipe.cap === 'none' ? ', as Cap type None leaves the ends open' : ''}` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${fit ? ` Scaled ×${factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${skin.style === 'voxel' && even ? ' Triangles rebuilt evenly.' : ''}${skin.style === 'voxel' && fillet > 0 ? ` Joints filleted at ${fillet} of the thinner vein's radius.` : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
+        warning: problems > 0 && !(skin.style === 'subd' && pipe.cap === 'none'),
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
     } catch (error) {
@@ -332,7 +336,7 @@ export function App() {
     setExporting('Building the SubD net…')
     try {
       await model.halt()
-      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), joint })
+      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), pipe })
       if (done.kind !== 'net') throw new Error('The export worker sent the wrong result.')
       const text = subdNetObj(done.nets)
       const quads = done.nets.reduce((n, p) => n + p.quads.length / 4, 0)
@@ -350,7 +354,7 @@ export function App() {
     setExporting('Building the NURBS tubes…')
     try {
       await model.halt()
-      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, product: baseName, joint })
+      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, product: baseName, pipe })
       if (done.kind !== 'step') throw new Error('The export worker sent the wrong result.')
       const result = await saveFile(`${baseName}.step`, done.text, 'model/step', 'STEP model')
       const { faces, solids, surfaces } = done.stats
@@ -372,9 +376,13 @@ export function App() {
 
   const estimate = useMemo(() => {
     if (tab !== 'export' || running || !view.count) return 'Grow some veins to see the file size.'
-    // Smooth tubes: about four quads of net for each vein segment, each subdivided into four, two triangles a quad.
+    // Smooth tubes: about four quads of net for each vein segment (with Segment set, a ring every Segment along the veins,
+    // and the rings round each fork), each subdivided into four, two triangles a quad.
     if (tubes === 'subd') {
-      const quads = 4 * view.count, wanted = SUBD_LEVELS[detail], levels = subdLevels(quads, wanted)
+      let length = 0
+      for (let o = 0; o < view.segs.length; o += 8) length += Math.hypot(view.segs[o + 3] - view.segs[o], view.segs[o + 4] - view.segs[o + 1], view.segs[o + 5] - view.segs[o + 2])
+      const quads = pipe.segment > 0 ? 4 * Math.max(0.3 * view.count, length / Math.max(pipe.segment, 0.2 * (length / view.count))) : 4 * view.count
+      const wanted = SUBD_LEVELS[detail], levels = subdLevels(quads, wanted)
       const tris = quads * 4 ** levels * 2
       const capped = levels < wanted ? ` ${LEVEL_NAMES[wanted]} would pass ${count(SUBD_MAX_TRIANGLES)} triangles, so it’s made at ${LEVEL_NAMES[levels]} detail.` : ''
       return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.${capped}`
@@ -390,32 +398,44 @@ export function App() {
     // Even remesh rebuilds them at 3/4 of the grid spacing: about 3 times as many, as measured on Tree mode.
     const tris = Math.min(samples * 0.15, (2.2 * area) / (v * v)) * (even ? 3 : 1)
     return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.`
-  }, [tab, running, view, detail, tubes, fillet, even])
+  }, [tab, running, view, detail, tubes, fillet, even, pipe.segment])
 
-  // Preview print: built at Draft detail whenever the veins or an export setting change and growth has paused; only the
-  // newest build is shown. Over PREVIEW_MAX triangles it isn't drawn, and the veins stay.
+  // The surface in the view (stage 2): built in the export worker whenever the veins or a surface setting change and
+  // growth has paused; only the newest build is shown. Smooth tubes build at Draft detail first, quickly, while you
+  // adjust, then at your Detail once nothing has changed for a moment. A surface over PREVIEW_MAX triangles isn't
+  // drawn: the Draft one stays, or the veins.
   const PREVIEW_MAX = 1_500_000
-  const previewKey = preview && !running && view.count && s.showVeins ? JSON.stringify([tubes, detail, fillet, smoothing, even, joint, flat && !flatOff, view.count, view.segs.length, view.segs[0], view.segs[view.segs.length - 1], view.segs[view.segs.length >> 1]]) : ''
-  const [previewNote, setPreviewNote] = useState('')
+  const surfaceOn = stage === 'surface'
+  const previewKey = surfaceOn && !running && view.count && s.showVeins ? JSON.stringify([tubes, detail, fillet, smoothing, even, pipe, flat && !flatOff, view.count, view.segs.length, view.segs[0], view.segs[view.segs.length - 1], view.segs[view.segs.length >> 1], view.segs[(view.segs.length >> 2) + 6]]) : ''
+  // The note is the build's for this key, so an old one never shows for a new surface.
+  const [previewNote, setPreviewNote] = useState({ key: '', text: '' })
   useEffect(() => {
     if (!previewKey) return
-    const id = ++jobs.current, t0 = performance.now()
-    const timer = window.setTimeout(() => {
-      setPreviewNote('Building the preview…')
-      runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, joint: tubes === 'subd' ? joint : 0 })
-        .then(done => {
-          if (id !== jobs.current || done.kind !== 'skin') return
-          const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
-          if (tris > PREVIEW_MAX) { setPreviewMesh(null); setPreviewNote(`The preview would be ${count(tris)} triangles, too many to draw: export to see it.`); return }
-          setPreviewMesh({ parts: done.parts, key: previewKey })
-          setPreviewNote(`Preview, as the STL will be: ${count(tris)} triangles, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`)
-        })
-        .catch((error: unknown) => { if (id === jobs.current) setPreviewNote(`The preview couldn’t be built: ${error instanceof Error ? error.message : String(error)}`) })
-    }, 300)
-    return () => window.clearTimeout(timer)
+    const id = ++jobs.current, t0 = performance.now(), full = SUBD_LEVELS[detail]
+    const quick = tubes === 'subd' && full > 1
+    let later = 0
+    const build = (levels: number, final: boolean) => runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, pipe: tubes === 'subd' ? pipe : {}, most: PREVIEW_MAX })
+      .then(done => {
+        if (id !== jobs.current || done.kind !== 'skin') return false
+        const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
+        if (tris > PREVIEW_MAX) { if (!quick) setPreviewMesh(null); setPreviewNote({ key: previewKey, text: `The surface would be ${count(tris)} triangles, too many to draw: export to see it.` }); return false }
+        setPreviewMesh({ parts: done.parts, key: previewKey })
+        const seconds = ((performance.now() - t0) / 1000).toFixed(1)
+        setPreviewNote({ key: previewKey, text: !final ? `Surface at Draft detail while you adjust: ${count(tris)} triangles. ${LEVEL_NAMES[full] ?? 'Your'} detail follows…`
+          : tubes === 'subd' && done.levels < full ? `Surface at ${LEVEL_NAMES[done.levels]} detail, to draw quickly: ${count(tris)} triangles, built in ${seconds} s. The STL is at ${LEVEL_NAMES[full] ?? 'your'} detail.`
+            : `Surface, as the STL will be: ${count(tris)} triangles, built in ${seconds} s.` })
+        return true
+      })
+      .catch((error: unknown) => { if (id === jobs.current) setPreviewNote({ key: previewKey, text: `The surface couldn’t be built: ${error instanceof Error ? error.message : String(error)}` }); return false })
+    const first = window.setTimeout(() => {
+      if (!quick) { void build(full, true); return }
+      void build(1, false).then(drawn => { if (drawn !== false && id === jobs.current) later = window.setTimeout(() => void build(full, true), 450) })
+    }, quick ? 120 : 300)
+    return () => { window.clearTimeout(first); window.clearTimeout(later) }
     // The key holds everything the build depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey])
+  const surfaceNote = !surfaceOn ? '' : running ? 'The surface builds when growth pauses.' : previewNote.key === previewKey ? previewNote.text : 'Building the surface…'
   const shownPreview = previewKey && previewMesh?.key === previewKey ? previewMesh.parts : null
 
   const canGrow: string | false = !model.ready ? 'The model is still being prepared.' : model.placingRoots ? 'The roots are being placed.'
@@ -454,7 +474,7 @@ export function App() {
       else if (key === '2') toggle('showAttractors')
       else if (key === '3') toggle('showModel')
       else if (key === '4') toggle('showRoots')
-      else if (key === '5') { if (!nothing) setPreview(on => !on) }
+      else if (key === '5') { if (!nothing) setStage(on => (on === 'curves' ? 'surface' : 'curves')) }
       else if (key === 'f') handle.current?.fit()
       else if (event.key === '?') setShowHelp(true)
     }
@@ -482,7 +502,7 @@ export function App() {
   return <main className="studio">
     <TooltipLayer />
     <div className="stage">
-      <Viewport mesh={design.model.mesh} settings={s} view={view} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} />
+      <Viewport mesh={design.model.mesh} settings={s} view={view} stage={stage} curves={curves} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} />
     </div>
 
     <header className="brand glass">
@@ -496,9 +516,10 @@ export function App() {
     <aside className="sidebar side-panel glass" aria-label="Design controls">
       <Tabs label="Design controls" idBase="design" value={tab} onChange={setTab} tabs={[
         { id: 'model', label: 'Model', title: 'Where veins grow, the model, the attractors and the roots.' },
-        { id: 'grow', label: 'Grow', title: 'Presets, systems and how the veins grow.' },
-        { id: 'look', label: 'Look', title: 'Vein widths by Murray’s law, and colours.' },
-        { id: 'export', label: 'Export', title: 'STL and 3MF to print, OBJ centre lines, pictures, and project files.', badge: atRisk ? 'unsaved changes' : undefined },
+        { id: 'grow', label: 'Grow', title: 'Stage 1: presets, systems, how the veins grow, and refining the curves they make.' },
+        { id: 'surface', label: 'Surface', title: 'Stage 2: the SubD MultiPipe surface built round the curves: its sizes, joints, caps and detail.' },
+        { id: 'look', label: 'Look', title: 'Colours, and how the model looks.' },
+        { id: 'export', label: 'Export', title: 'STL, 3MF and OBJ to print, STEP and the SubD net for other apps, pictures, and project files.', badge: atRisk ? 'unsaved changes' : undefined },
       ]} />
       <TabPanel idBase="design" id="model" value={tab}>
         <ModelPanel s={s} change={change} onMode={setMode} onTree={shapeTree} smoothTubes={tubes === 'subd'} modelName={modelName} triangles={design.model.mesh.indices.length / 3} open={open} info={model.info} size={size}
@@ -509,11 +530,17 @@ export function App() {
           onClearRoots={() => { void model.setRoots([], 'Roots cleared. Click the model with the Roots tool (O) to add your own.'); setRooting(true) }} />
       </TabPanel>
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
+      <TabPanel idBase="design" id="surface" value={tab}>
+        <SurfacePanel s={s} change={change} stage={stage} setStage={setStage} curves={curves} setCurves={setCurves} note={surfaceNote}
+          tubes={tubes} setTubes={setTubes} detail={detail} setDetail={setDetail} pipe={pipe} setPipe={setPipe}
+          fillet={fillet} setFillet={setFillet} smoothing={smoothing} setSmoothing={setSmoothing} even={even} setEven={setEven}
+          flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} nothing={nothing} />
+      </TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillet={fillet} setFillet={setFillet} joint={joint} setJoint={setJoint} smoothing={smoothing} setSmoothing={setSmoothing} even={even} setEven={setEven} preview={preview} setPreview={setPreview} previewNote={previewNote} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} onStep={() => void exportStep()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} tubes={tubes} pipe={pipe} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} onStep={() => void exportStep()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
           joined={joined} setJoined={setJoined} open={open}
-          onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
+          onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onMeshObj={() => void exportSkin('obj')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />
       </TabPanel>
       <input ref={stlInput} type="file" accept=".stl,model/stl,application/sla" hidden aria-label="Choose an STL model" onChange={event => {
@@ -529,7 +556,7 @@ export function App() {
     </aside>
 
     <div className="center">
-      <ViewBar s={s} rooting={rooting} setRooting={setRooting} system={system} setSystem={setSystem} toggle={toggle}
+      <ViewBar s={s} rooting={rooting} setRooting={setRooting} system={system} setSystem={setSystem} toggle={toggle} stage={stage} setStage={setStage} noSurface={nothing}
         onFit={() => handle.current?.fit()} onView={dir => handle.current?.view(dir)} />
       <div className="sheet-frame">{showQuickStart && !phone && <QuickStart onClose={closeQuickStart} />}</div>
       <Dock running={running} stopping={model.stopping} canGrow={canGrow}

@@ -76,6 +76,55 @@ export function veinWidths(parent: ArrayLike<number>, n: number, w: WidthSetting
   return out
 }
 
+// MultiPipe's sizes, as radii in mm: at nodes (a point where three veins or more meet), along the struts between them,
+// and at the network's open ends.
+export type PipeSizes = { node: number; strut: number; end: number }
+
+// Width (mm) at each point by MultiPipe's Node, Strut and End size, over the veins as a network: loop joins and the
+// joins between trees join it too. A node or an open end has its own size. Along a strut, the width eases from each
+// end's size to the strut's within twice the larger of the two (smoothstep), so a long strut runs at the strut's size
+// with a knot or a taper at each end, and a short one never quite reaches it. A loop with no node or end on it is all
+// strut. Points left out (`keep` 0) take the strut's size.
+export function pipeWidths(x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number>, parent: ArrayLike<number>, n: number,
+  joins: ArrayLike<number>, links: ArrayLike<number>, sizes: PipeSizes, keep?: Uint8Array | null): Float64Array {
+  const kept = (v: number) => v >= 0 && v < n && (!keep || keep[v] === 1)
+  const next: number[][] = Array.from({ length: n }, () => [])
+  const join = (a: number, b: number) => { if (a !== b && kept(a) && kept(b)) { next[a].push(b); next[b].push(a) } }
+  for (let v = 0; v < n; v++) join(parent[v], v)
+  for (const list of [joins, links]) for (let i = 0; i + 1 < list.length; i += 2) join(list[i], list[i + 1])
+  const radius = new Float64Array(n).fill(sizes.strut)
+  const anchor = (v: number) => next[v].length !== 2
+  for (let v = 0; v < n; v++) if (next[v].length) radius[v] = next[v].length >= 3 ? sizes.node : next[v].length === 1 ? sizes.end : sizes.strut
+  const dist = (a: number, b: number) => Math.hypot(x[a] - x[b], y[a] - y[b], z[a] - z[b])
+  const ease = (t: number) => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u) }
+  const seen = new Set<number>()
+  const key = (a: number, b: number) => (a < b ? a * n + b : b * n + a)
+  // A strut from anchor a to the next anchor, through points with two neighbours.
+  const strut = (a: number, b: number) => {
+    const run = [a], at = [0]
+    for (let p = a, q = b; ;) {
+      seen.add(key(p, q))
+      run.push(q); at.push(at[at.length - 1] + dist(p, q))
+      if (anchor(q)) break
+      const r = next[q][0] === p ? next[q][1] : next[q][0]
+      if (seen.has(key(q, r))) break
+      p = q; q = r
+    }
+    const length = at[at.length - 1], last = run[run.length - 1]
+    const ra = radius[a], rb = radius[last]
+    const ta = 2 * Math.max(ra, sizes.strut), tb = 2 * Math.max(rb, sizes.strut)
+    for (let i = 1; i + 1 < run.length; i++) {
+      const da = at[i], db = length - at[i]
+      radius[run[i]] = sizes.strut + (ra - sizes.strut) * (1 - ease(da / ta)) + (rb - sizes.strut) * (1 - ease(db / tb))
+    }
+  }
+  // A loop with no node or end on it keeps the strut's size it starts with.
+  for (let v = 0; v < n; v++) if (next[v].length && anchor(v)) for (const w of next[v]) if (!seen.has(key(v, w))) strut(v, w)
+  const out = new Float64Array(n)
+  for (let v = 0; v < n; v++) out[v] = 2 * Math.max(1e-3, radius[v])
+  return out
+}
+
 // The widest vein drawn: only points with a parent count, as each vein is as wide as the point it grows to.
 export function widestVein(parent: ArrayLike<number>, n: number, w: WidthSettings): number {
   if (n < 2) return 0

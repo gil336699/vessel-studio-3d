@@ -24,7 +24,8 @@ import type { MeshData } from './mesh'
 // 0.667 (at a ring's corner); this middle value keeps the width within 1.5 %.
 export const RING_LIMIT = 0.6574
 
-export type QuadNet = { positions: Float64Array; quads: Uint32Array }
+// open: the net has open rims (Cap type None), which subdivide and limitPositions treat as boundaries.
+export type QuadNet = { positions: Float64Array; quads: Uint32Array; open?: boolean }
 export type PipeStats = {
   // Tubes, and the branches grown out of another tube's side.
   limbs: number; branches: number
@@ -37,6 +38,8 @@ export type PipeStats = {
   bumps: number; stubs: number
   // Branch ends that found no face free on their tube: they start at their own fork, inside the tube, instead.
   loose: number
+  // Bends sharper than Kink angle, turned at a mitred ring.
+  kinks: number
 }
 
 type V3 = [number, number, number]
@@ -114,10 +117,14 @@ type Attach = {
   // Tubes it was moved off, which its ring must clear too, each with the stretch of it to look along.
   also?: { host: number; lo: number; hi: number }[]
 }
-type Station = { x: number; c: V3; t: V3; rho: number; R: number; r: V3; phi: number }
+// mitre: a ring at a kink, in the plane halfway between its two legs, stretched by k across the bend (along n) so the
+// tube keeps its width round the corner.
+type Station = { x: number; c: V3; t: V3; rho: number; R: number; r: V3; phi: number; mitre?: { n: V3; k: number } }
 type Limb = {
   verts: number[]; edges: number[]; closed: boolean; path: Path
   start: Attach | null; end: Attach | null; capStart: boolean; capEnd: boolean
+  // Ends that are a vein's free end (a tip or a root), closed as Cap type says. Other capped ends always close round.
+  openStart: boolean; openEnd: boolean
   hosted: Attach[]; dropped: boolean
   // A twig too short to clear its tube: one ring just outside the face it grows out of, then its cap, as a bump.
   bump: { c: V3; t: V3 } | null
@@ -133,7 +140,14 @@ export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?
 // The branch still grows out of its tube where it clears it at 0, and its ring moves out along it, at most as far as
 // the room added and never past its tip: so a branch leaving at a shallow angle, which runs beside its tube a long way,
 // isn't merged into it for longer, and a twig never becomes a bump.
-export type PipeOptions = { joint?: number }
+// (The tubes' widths are the veins' own: MultiPipe's Node, Strut and End size are a width rule, in lib/view.)
+// segment: how far apart the rings are along each tube, in mm, as MultiPipe's Segment. 0 is Auto: about a tube's
+// width apart, between 0.8 and 3 of the veins' segments.
+// kink: in degrees, a bend sharper than this turns at a mitred ring, rather than in a smooth curve; 180 is never.
+// cap: how a vein's tip is closed: round, flat, or none (left open, to join it to something else in CAD).
+// fit: rings moved so the smooth surface runs through the veins' centre lines, rather than cutting inside bends.
+export type CapType = 'round' | 'flat' | 'none'
+export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean }
 export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
@@ -147,6 +161,10 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOpti
 // paired: forks whose pair of veins that runs through is set. look: only find the short bridges to pair, into paired.
 function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOptions, paired: Map<number, [number, number]>, look: boolean): { net: QuadNet; stats: PipeStats } | null {
   const jointGap = jointRoom(options.joint)
+  const capType: CapType = options.cap ?? 'round', fitRings = options.fit === true
+  // Kink angle as the cosine of the turn between a point's two segments: a turn sharper than it is a kink. A hairpin
+  // sharper than MAX_KINK can't be mitred, and flows round.
+  const kinkCos = Math.cos((Math.min(180, Math.max(0, options.kink ?? 180)) * Math.PI) / 180), MAX_KINK = Math.cos((135 * Math.PI) / 180)
   // The graph: segment ends welded where they meet exactly, as the veins share their points.
   const ids = new Map<string, number>()
   const X: number[] = [], Y: number[] = [], Z: number[] = []
@@ -173,6 +191,8 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   const other = (e: number, v: number) => (ea[e] === v ? eb[e] : ea[e])
   const radiusAt = (e: number, v: number) => (ea[e] === v ? ra[e] : rb[e])
   const seg = median(Array.from({ length: E }, (_, e) => len(sub(pos(eb[e]), pos(ea[e]))))) || 1
+  // Segment: the rings' spacing along each tube, if it's set; never under a fifth of a vein's segment.
+  const spacing = options.segment && options.segment > 0 ? Math.max(options.segment, 0.2 * seg) : 0
 
   // At each point, the pair of veins that runs through: the straightest, favouring two of a like width.
   const thru = new Int32Array(V * 2).fill(-1)
@@ -219,7 +239,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       vs.unshift(...bv.reverse()); es.unshift(...be.reverse())
     }
     limbs.push({
-      verts: vs, edges: es, closed, path: null as unknown as Path, start: null, end: null, capStart: false, capEnd: false,
+      verts: vs, edges: es, closed, path: null as unknown as Path, start: null, end: null, capStart: false, capEnd: false, openStart: false, openEnd: false,
       hosted: [], dropped: false, bump: null, stations: [], rings: [], done: 0, cut: new Map(),
     })
   }
@@ -258,6 +278,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       // face would be its own last ring's, and it is capped.
       if (inc[v].length < 2 || host < 0 || host === id && !farOnOwnSide(L, L.path.S[hostAt[v]], atStart)) {
         if (atStart) L.capStart = true; else L.capEnd = true
+        if (inc[v].length < 2) { if (atStart) L.openStart = true; else L.openEnd = true }
         if (trace) (trace.why ??= []).push(`${id} ${atStart ? 'start' : 'end'}: ${inc[v].length < 2 ? 'tip' : host < 0 ? 'no tube through' : 'own side'}`)
         continue
       }
@@ -314,7 +335,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     }
   }
   // Twigs wholly inside the tube they leave are dropped, and the branches they carry move onto that tube.
-  const stats: PipeStats = { limbs: 0, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0 }
+  const stats: PipeStats = { limbs: 0, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0 }
   const attaches: Attach[] = limbs.flatMap(L => [L.start, L.end].filter((a): a is Attach => a !== null))
   for (const a of attaches) a.clear = clearOf(a)
   const room = (L: Limb) => L.path.total - (L.start ? L.start.clear : 0) - (L.end ? L.end.clear : 0)
@@ -463,7 +484,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     }
     const path = L.path
     const R = (x: number) => path.radius(x) / RING_LIMIT
-    const h = (x: number) => Math.min(3 * seg, Math.max(0.8 * seg, R(x)))
+    const h = (x: number) => spacing || Math.min(3 * seg, Math.max(0.8 * seg, R(x)))
     let x0 = L.start ? L.start.clear : 0
     let x1 = L.closed ? NaN : path.total - (L.end ? L.end.clear : 0)
     // A bridge too short to clear both its tubes keeps one ring, in the middle of the overlap; two, a face's length
@@ -507,6 +528,35 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
         zones[i - 1].L = Math.max(zones[i - 1].L, zones[i].L); zones[i - 1].a.push(...zones[i].a); zones.splice(i, 1)
       }
     }
+    // Kink angle: a bend sharper than it turns at a mitred ring, with a ring on each leg far enough out that its inner
+    // corners stay clear of the mitre's. Not where a branch grows out, nor in the stretch merged into the tube this one
+    // leaves.
+    const kinks: { s: number; L: number; t: V3; n: V3; k: number }[] = []
+    if (kinkCos > -1 && !L.bump && end - x0 > 1e-6 * seg) {
+      const P = path.P, m = P.length - 1, found: typeof kinks = []
+      for (let i = L.closed ? 0 : 1; i < m; i++) {
+        const a = sub(P[i], i > 0 ? P[i - 1] : P[m - 1]), b = sub(P[i + 1], P[i])
+        if (len(a) < 1e-9 * seg || len(b) < 1e-9 * seg) continue
+        const uin = unit(a), uout = unit(b), c = dot(uin, uout)
+        if (c >= kinkCos || c < MAX_KINK) continue
+        const theta = Math.acos(c), at = path.S[i], Rk = R(at)
+        const half = Math.max(0.25 * Rk, 1.15 * Rk * Math.tan(theta / 2))
+        found.push({ s: L.closed && at < x0 ? at + path.total : at, L: 2 * half, t: unit(addS(uin, uout, 1)), n: unit(sub(uout, uin)), k: 1 / Math.cos(theta / 2) })
+      }
+      found.sort((p, q) => p.s - q.s)
+      const gap = 1e-3 * seg
+      for (const k of found) {
+        const lo = k.s - k.L / 2, hi = k.s + k.L / 2, last = kinks[kinks.length - 1]
+        if (lo < x0 + gap || hi > end - gap || (last && lo < last.s + last.L / 2 + gap)) continue
+        if (zones.some(z => lo < z.s + z.L / 2 + gap && hi > z.s - z.L / 2 - gap)) continue
+        kinks.push(k)
+      }
+      stats.kinks += kinks.length
+    }
+    // The stretches rings are placed round: the branches' faces, in their own order (clamping can leave two out of
+    // order, and the rings are placed as before), and the kinks among them.
+    const marks = zones.map(z => ({ s: z.s, L: z.L, mitre: false }))
+    if (kinks.length) { marks.push(...kinks.map(k => ({ s: k.s, L: k.L, mitre: true }))); marks.sort((p, q) => p.s - q.s) }
     const xs: number[] = [x0]
     const push = (x: number) => { if (x > xs[xs.length - 1] + 1e-6 * seg) xs.push(x) }
     const fill = (a: number, b: number) => {
@@ -517,10 +567,11 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       for (let k = 1; k <= n; k++) push(from + (span * k) / n)
     }
     let prevHi = x0, prevS = -Infinity
-    for (const z of zones) {
+    for (const z of marks) {
       const lo = z.s - z.L / 2, hi = z.s + z.L / 2
       if (lo > prevHi + 1e-6 * seg) fill(prevHi, lo)
       else if (prevS > -Infinity) push((prevS + z.s) / 2)
+      if (z.mitre) push(z.s)
       prevHi = Math.max(hi, xs[xs.length - 1]); prevS = z.s
     }
     if (prevHi < end - 1e-6 * seg) fill(prevHi, end)
@@ -529,7 +580,37 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     if (L.closed && xs.length < 3) { const n = 3; xs.length = 0; for (let k = 0; k < n; k++) xs.push(x0 + (path.total * k) / n) }
     const w = (x: number) => Math.max(0.5 * seg, Math.min(6 * seg, R(x)))
     const st: Station[] = xs.map(x => ({ x, c: path.at(x), t: path.tangent(x, w(x)), rho: path.radius(x), R: R(x), r: [0, 0, 0], phi: 0 }))
+    for (const k of kinks) {
+      const q = st.find(p => Math.abs(p.x - k.s) < 1e-6 * seg)
+      if (q) { q.t = k.t; q.mitre = { n: k.n, k: k.k } }
+    }
     if (L.bump && L.start) { st.length = 1; Object.assign(st[0], { c: L.bump.c, t: L.bump.t, rho: 0.75 * L.start.rs, R: (0.75 * L.start.rs) / RING_LIMIT }) }
+    // Fit: the rings' centres moved so the smooth surface's centre runs through the vein at every ring. A ring's limit
+    // takes a sixth of each neighbour's centre and four sixths of its own, so that is solved for, a step at a time
+    // (each step halves the error at least). An open tube keeps its end rings, which meet a face or a cap. Without Fit,
+    // a kink's mitre is still fitted, so the corner is sharp rather than cut inside. The rings beside a mitre stay on
+    // the vein, with Fit or not: fitted too, they're pulled in, and pinch the tube there.
+    const n = st.length
+    const free = new Uint8Array(n)
+    if (fitRings) free.fill(1)
+    st.forEach((q, i) => { if (q.mitre) { free[i] = 1; free[(i + n - 1) % n] = free[(i + 1) % n] = 0 } })
+    if (!L.closed && n) { free[0] = 0; free[n - 1] = 0 }
+    // The rings round a branch's face stay too: moved, they'd tip the face it grows out of into the branch.
+    for (const z of zones) st.forEach((q, i) => { if (q.x > z.s - z.L / 2 - 1e-6 * seg && q.x < z.s + z.L / 2 + 1e-6 * seg) free[i] = 0 })
+    // The rings round a branch's face stay too: moved, they'd tip the face the branch grows out of into the branch.
+    if (n >= 3 && !L.bump && free.includes(1)) {
+      const target = st.map(q => q.c)
+      let c = target.map(q => [...q] as V3)
+      for (let step = 0; step < 40; step++) {
+        const next = c.map(q => [...q] as V3)
+        for (let i = 0; i < n; i++) if (free[i]) {
+          const a = c[(i - 1 + n) % n], b = c[(i + 1) % n]
+          for (let d = 0; d < 3; d++) next[i][d] = (6 * target[i][d] - a[d] - b[d]) / 4
+        }
+        c = next
+      }
+      st.forEach((q, i) => { q.c = c[i] })
+    }
     // Rotation-minimising frames, by double reflection.
     st[0].r = perp(st[0].t)
     for (let i = 0; i + 1 < st.length; i++) {
@@ -576,7 +657,8 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       const b2 = cross(s.t, s.r)
       return [0, 1, 2, 3].map(k => {
         const a = s.phi + k * QUARTER
-        return addPoint(addS(addS(s.c, s.r, s.R * Math.cos(a)), b2, s.R * Math.sin(a)))
+        const p = addS(addS(s.c, s.r, s.R * Math.cos(a)), b2, s.R * Math.sin(a))
+        return addPoint(s.mitre ? addS(p, s.mitre.n, (s.mitre.k - 1) * dot(sub(p, s.c), s.mitre.n)) : p)
       })
     })
     // Cut a face for each branch: the one looking most straight at it, a smaller face inset into it.
@@ -647,14 +729,25 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     }
     for (let k = 0; k < 4; k++) quad(a[k], a[(k + 1) & 3], b[(k + 1 + shift) & 3], b[(k + shift) & 3])
   }
-  const cap = (ring: number[], s: Station, forward: boolean) => {
-    const b2 = cross(s.t, s.r), out = forward ? 0.45 : -0.45
-    const c = addS(s.c, s.t, out * s.R)
-    const inner = [0, 1, 2, 3].map(k => {
-      const a = s.phi + k * QUARTER
-      return addPoint(addS(addS(c, s.r, 0.55 * s.R * Math.cos(a)), b2, 0.55 * s.R * Math.sin(a)))
-    })
-    if (forward) { band(ring, inner); quad(inner[0], inner[1], inner[2], inner[3]) } else { band(inner, ring); quad(inner[3], inner[2], inner[1], inner[0]) }
+  // An end closed as Cap type says: round, a smaller ring 0.45 of the ring's radius past it, then a face; flat, a ring as
+  // wide 0.12 past it, then a smaller ring and a face in its plane, for a flat end with a crisp rim; or left open.
+  let opened = false
+  const cap = (ring: number[], s: Station, forward: boolean, kind: CapType = 'round') => {
+    if (kind === 'none') { opened = true; return }
+    const b2 = cross(s.t, s.r), out = forward ? 1 : -1
+    const loop = (along: number, size: number) => {
+      const c = addS(s.c, s.t, out * along * s.R)
+      return [0, 1, 2, 3].map(k => {
+        const a = s.phi + k * QUARTER
+        return addPoint(addS(addS(c, s.r, size * s.R * Math.cos(a)), b2, size * s.R * Math.sin(a)))
+      })
+    }
+    let last = ring
+    for (const next of kind === 'flat' ? [loop(0.12, 1), loop(0.12, 0.5)] : [loop(0.45, 0.55)]) {
+      if (forward) band(last, next); else band(next, last)
+      last = next
+    }
+    if (forward) quad(last[0], last[1], last[2], last[3]); else quad(last[3], last[2], last[1], last[0])
   }
   // An end whose tube had no face free for it, found once that tube was built: one more ring at its own fork, inside
   // the tube, and the cap there, so it can't float beside the tube.
@@ -690,15 +783,15 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       part = 'start'
       if (L.start?.inner) band(L.start.inner, first)
       else if (L.start) { stats.loose++; toFork(L, first, L.stations[0], 0, false) }
-      else cap(first, L.stations[0], false)
+      else cap(first, L.stations[0], false, L.openStart ? capType : 'round')
       part = 'end'
       if (L.end?.inner) band(end, [L.end.inner[0], L.end.inner[3], L.end.inner[2], L.end.inner[1]])
       else if (L.end) { stats.loose++; toFork(L, end, L.stations[n - 1], L.path.total, true) }
-      else cap(end, L.stations[n - 1], true)
+      else cap(end, L.stations[n - 1], true, L.openEnd ? capType : 'round')
     }
   }
   if (trace) trace.limbs = limbs.map(L => ({ closed: L.closed, start: L.start ? L.start.host : -1, end: L.end ? L.end.host : -1, verts: L.verts.length, at: L.verts.map(v => [X[v], Y[v], Z[v]]) }))
-  return { net: { positions: Float64Array.from(positions), quads: Uint32Array.from(quads) }, stats }
+  return { net: { positions: Float64Array.from(positions), quads: Uint32Array.from(quads), ...(opened ? { open: true } : {}) }, stats }
 }
 
 // One step of Catmull–Clark subdivision of a closed all-quad net: every quad becomes four.
@@ -740,12 +833,22 @@ export function subdivide(net: QuadNet): QuadNet {
       out[v * 3 + a] = n < 3 ? P[v * 3 + a] : (sf[v * 3 + a] / nf[v] + 2 * se[v * 3 + a] / n + (n - 3) * P[v * 3 + a]) / n
     }
   }
+  // An open rim is a cubic B-spline of its own: each point on it takes an eighth of its two neighbours on the rim and
+  // six eighths of itself, so the rim stays round and doesn't curl in. A point where rims meet stays put.
+  if (net.open) {
+    const nb = new Uint32Array(V), sb = new Float64Array(V * 3)
+    for (let e = 0; e < E; e++) if (f1[e] < 0) for (const [v, w] of [[e0[e], e1[e]], [e1[e], e0[e]]]) {
+      nb[v]++
+      for (let a = 0; a < 3; a++) sb[v * 3 + a] += P[w * 3 + a]
+    }
+    for (let v = 0; v < V; v++) if (nb[v]) for (let a = 0; a < 3; a++) out[v * 3 + a] = nb[v] === 2 ? (sb[v * 3 + a] + 6 * P[v * 3 + a]) / 8 : P[v * 3 + a]
+  }
   const quads = new Uint32Array(F * 16)
   for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
     const o = (f * 4 + k) * 4
     quads[o] = Q[f * 4 + k]; quads[o + 1] = V + fe[f * 4 + k]; quads[o + 2] = FP + f; quads[o + 3] = V + fe[f * 4 + ((k + 3) & 3)]
   }
-  return { positions: out, quads }
+  return { positions: out, quads, ...(net.open ? { open: true } : {}) }
 }
 
 // Each corner of an all-quad net moved to where the smooth surface passes it: (n²P + 4·Σedge + Σdiagonal) / n(n+5).
@@ -761,6 +864,19 @@ export function limitPositions(net: QuadNet): Float64Array {
   const out = new Float64Array(V * 3)
   for (let v = 0; v < V; v++) for (let a = 0; a < 3; a++) {
     out[v * 3 + a] = n[v] ? (n[v] * n[v] * P[v * 3 + a] + sum[v * 3 + a]) / (n[v] * (n[v] + 5)) : P[v * 3 + a]
+  }
+  // On an open rim the surface ends on the rim's own B-spline: a sixth of each neighbour on the rim, four sixths of the
+  // point. A rim edge is one no quad uses the other way round.
+  if (net.open) {
+    const used = new Set<number>()
+    for (let f = 0; f < Q.length; f += 4) for (let k = 0; k < 4; k++) used.add(Q[f + k] * V + Q[f + ((k + 1) & 3)])
+    const nb = new Uint32Array(V), sb = new Float64Array(V * 3)
+    for (let f = 0; f < Q.length; f += 4) for (let k = 0; k < 4; k++) {
+      const a = Q[f + k], b = Q[f + ((k + 1) & 3)]
+      if (used.has(b * V + a)) continue
+      for (const [v, w] of [[a, b], [b, a]]) { nb[v]++; for (let d = 0; d < 3; d++) sb[v * 3 + d] += P[w * 3 + d] }
+    }
+    for (let v = 0; v < V; v++) if (nb[v]) for (let d = 0; d < 3; d++) out[v * 3 + d] = nb[v] === 2 ? (sb[v * 3 + d] + 4 * P[v * 3 + d]) / 6 : P[v * 3 + d]
   }
   return out
 }

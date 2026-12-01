@@ -5,14 +5,17 @@ import { OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { type ComponentRef, type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
-  BackSide, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, FrontSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh,
-  MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, TOUCH, Vector3, MOUSE,
+  BackSide, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, FrontSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh,
+  MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, PointsMaterial, TOUCH, Vector3, MOUSE,
 } from 'three'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
 import type { MeshData, Vec3 } from '../lib/mesh'
 import { meshBounds } from '../lib/mesh'
 import type { Settings } from '../lib/settings'
-import { LINK, type VeinView } from '../lib/view'
+import { curveNodes, LINK, type VeinView } from '../lib/view'
 import type { Attractors } from '../veins/domain'
 import { SHARED } from '../veins/engine'
 import type { Net } from '../useVeins'
@@ -157,11 +160,69 @@ function VeinMesh({ view, colors }: { view: VeinView; colors: string[] }) {
   return <mesh geometry={geometry} material={material} frustumCulled={false} />
 }
 
+// A round sprite for the curve network's points: a filled dot for a node, a ring for an open end.
+function spriteTexture(ring: boolean): CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  g.beginPath()
+  g.arc(32, 32, ring ? 23 : 28, 0, 2 * Math.PI)
+  if (ring) { g.lineWidth = 11; g.strokeStyle = '#fff'; g.stroke() } else { g.fillStyle = '#fff'; g.fill() }
+  return new CanvasTexture(c)
+}
+
+// The curve network, as MultiPipe takes it in: each vein a line in its system's colour, each node a dark dot and each
+// open end a ring, so where the network joins and ends is plain to see. Over the surface it's drawn on top in dark ink,
+// as a CAD app draws curves over a shaded surface (in the tubes' own colour it would vanish into them), and dimmed if
+// asked, so the curves stay visible through the tubes.
+const INK = '#1d1f24'
+function CurveNetwork({ view, colors, dim, overlay }: { view: VeinView; colors: string[]; dim: boolean; overlay: boolean }) {
+  const { size } = useThree()
+  const palette = useMemo(() => (overlay ? colors.map(() => new Color(INK)) : colors.map(c => new Color(c))), [colors, overlay])
+  const [nodeSprite, endSprite] = useMemo(() => [spriteTexture(false), spriteTexture(true)], [])
+  const opacity = dim ? 0.3 : overlay ? 0.85 : 1
+  const lineMaterial = useMemo(() => new LineMaterial({ linewidth: 2, vertexColors: true, transparent: true, opacity, depthTest: !overlay }), [opacity, overlay])
+  const nodeMaterial = useMemo(() => new PointsMaterial({ size: 7, sizeAttenuation: false, map: nodeSprite, vertexColors: true, transparent: true, alphaTest: 0.4, opacity, depthTest: !overlay }), [nodeSprite, opacity, overlay])
+  const endMaterial = useMemo(() => new PointsMaterial({ size: 7, sizeAttenuation: false, map: endSprite, vertexColors: true, transparent: true, alphaTest: 0.4, opacity, depthTest: !overlay }), [endSprite, opacity, overlay])
+  const built = useMemo(() => {
+    const n = view.count, S = view.segs, P = new Float32Array(n * 6), C = new Float32Array(n * 6)
+    const tint = (sys: number) => (sys === LINK ? palette[3] : palette[Math.min(2, sys)])
+    for (let i = 0; i < n; i++) {
+      const c = tint(view.system[i])
+      for (let k = 0; k < 6; k++) P[i * 6 + k] = S[i * 8 + k]
+      for (let e = 0; e < 2; e++) C.set([c.r, c.g, c.b], i * 6 + e * 3)
+    }
+    const lineGeometry = new LineSegmentsGeometry()
+    if (n) { lineGeometry.setPositions(P); lineGeometry.setColors(C) }
+    const { nodes, ends, nodeSystems, endSystems } = curveNodes(view)
+    // Nodes darker than their lines, ends in the lines' own colour.
+    const dark = new Color('#000')
+    const points = (at: number[], systems: number[], shade: number) => {
+      const g = new BufferGeometry()
+      g.setAttribute('position', new BufferAttribute(Float32Array.from(at), 3))
+      g.setAttribute('color', new BufferAttribute(Float32Array.from(systems.flatMap(t => { const c = tint(t).clone().lerp(dark, shade); return [c.r, c.g, c.b] })), 3))
+      g.computeBoundingSphere()
+      return g
+    }
+    return { lineGeometry, nodes: points(nodes, nodeSystems, 0.45), ends: points(ends, endSystems, 0) }
+  }, [view, palette])
+  const lines = useMemo(() => new LineSegments2(built.lineGeometry, lineMaterial), [built, lineMaterial])
+  useLayoutEffect(() => { lineMaterial.resolution.set(size.width, size.height) }, [lineMaterial, size])
+  useEffect(() => () => { built.lineGeometry.dispose(); built.nodes.dispose(); built.ends.dispose() }, [built])
+  useEffect(() => () => { lineMaterial.dispose(); nodeMaterial.dispose(); endMaterial.dispose() }, [lineMaterial, nodeMaterial, endMaterial])
+  useEffect(() => () => { nodeSprite.dispose(); endSprite.dispose() }, [nodeSprite, endSprite])
+  return <group>
+    <primitive object={lines} renderOrder={overlay ? 10 : 0} />
+    <points geometry={built.ends} material={endMaterial} renderOrder={overlay ? 11 : 1} frustumCulled={false} />
+    <points geometry={built.nodes} material={nodeMaterial} renderOrder={overlay ? 12 : 2} frustumCulled={false} />
+  </group>
+}
+
 // A click on the model: where it lands on the skin, the skin's outward normal there, the middle of the model along the
 // line of sight (between where the ray enters and where it next leaves), and whether Shift was held.
 export type Pick = { point: Vec3; normal: Vec3; middle: Vec3 | null; shift: boolean }
 
-// Preview print: the printable tubes as built for export, in the veins' colour.
+// The surface (stage 2): the printable tubes as built for export, in the veins' colour.
 function PreviewMesh({ parts, color }: { parts: MeshData[]; color: string }) {
   const geometries = useMemo(() => parts.map(p => {
     const g = new BufferGeometry()
@@ -339,8 +400,13 @@ function Handle({ handleRef, box, controlsRef, fitKey }: { handleRef: MutableRef
   return null
 }
 
-export function Viewport({ mesh, settings, view, preview, net, attractors, picking, onPick, handleRef, fitKey }: {
-  mesh: MeshData; settings: Settings; view: VeinView; preview?: MeshData[] | null; net: Net; attractors: Attractors | null
+// stage: Curves shows the curve network alone; Surface the tubes built from it (the veins as round cones until they're
+// built), with the curves over them as `curves` says.
+export type Stage = 'curves' | 'surface'
+export type CurveLook = 'show' | 'dim' | 'hide'
+
+export function Viewport({ mesh, settings, view, stage, curves, preview, net, attractors, picking, onPick, handleRef, fitKey }: {
+  mesh: MeshData; settings: Settings; view: VeinView; stage: Stage; curves: CurveLook; preview?: MeshData[] | null; net: Net; attractors: Attractors | null
   picking: boolean; onPick: (pick: Pick) => void; handleRef: MutableRefObject<ViewHandle | null>; fitKey: string
 }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null)
@@ -351,8 +417,9 @@ export function Viewport({ mesh, settings, view, preview, net, attractors, picki
     <Canvas camera={{ position: [90, -150, 75], up: [0, 0, 1], fov: 35, near: 0.5, far: 5000 }} gl={RENDERER} dpr={[1, 2]} role="img"
       aria-label="3D view of the model and its veins. Drag to orbit, scroll to zoom, right-drag to pan.">
       <ambientLight intensity={0.85} /><CameraLamp />
-      {settings.showVeins && preview && <PreviewMesh parts={preview} color={settings.colorA} />}
-      {settings.showVeins && !preview && view.count > 0 && <VeinMesh view={view} colors={colors} />}
+      {settings.showVeins && stage === 'surface' && preview && <PreviewMesh parts={preview} color={settings.colorA} />}
+      {settings.showVeins && stage === 'surface' && !preview && view.count > 0 && <VeinMesh view={view} colors={colors} />}
+      {settings.showVeins && view.count > 0 && (stage === 'curves' || curves !== 'hide') && <CurveNetwork view={view} colors={colors} dim={stage === 'surface' && curves === 'dim'} overlay={stage === 'surface'} />}
       {settings.showAttractors && attractors && <AttractorPoints attractors={attractors} net={net} colors={colors} size={3} />}
       {settings.showRoots && <RootMarkers net={net} colors={colors} radius={Math.max(settings.maxWidth * 0.45, size * 0.008)} />}
       {settings.showModel && <ModelMesh mesh={mesh} look={settings.modelLook} color={settings.modelColor} picking={picking} onPick={onPick} />}

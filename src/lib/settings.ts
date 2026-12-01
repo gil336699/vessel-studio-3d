@@ -1,7 +1,7 @@
 // Every setting of a design, its default and the range it may take. Lengths are millimetres.
 import type { Coupling, GrowthParams, PullMode } from '../veins/engine'
 import type { InsidePlacement } from '../veins/inside'
-import type { WidthRule, WidthSettings } from '../veins/network'
+import type { PipeSizes, WidthRule, WidthSettings } from '../veins/network'
 import type { SurfacePlacement } from '../veins/surface'
 import type { ModelId } from './models'
 import type { TreeShape, TreeSpec } from './tree'
@@ -28,8 +28,9 @@ export type Settings = {
   inertia: number; wiggle: number; pull: number; pullMode: PullMode; apart: boolean; speed: number
   // Degrees: every grown step climbs at least this steeply from level, so the veins print without supports; 0 is off.
   minRise: number
-  // Look
-  widthRule: WidthRule; tipWidth: number; maxWidth: number; exponent: number
+  // Look. widthRule pipe: MultiPipe's Node, Strut and End size, radii in mm (veins/network pipeWidths).
+  widthRule: WidthRule | 'pipe'; tipWidth: number; maxWidth: number; exponent: number
+  nodeSize: number; strutSize: number; endSize: number
   // Smoothing for the view and the exports, once growth pauses: centre lines, and a taper with side branches at their
   // own width.
   smoothLines: boolean; taper: boolean
@@ -51,7 +52,7 @@ export const DEFAULTS: Settings = {
   systems: 1, coupling: 'join', gap: 0.6, repel: 0.3, tipPull: 0.6, trim: true,
   segment: 1, kill: 2, attraction: 0, loops: false, tidy: true, tidyOpen: false, stubSegments: 2,
   inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0,
-  widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, smoothLines: false, taper: false,
+  widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, nodeSize: 0.75, strutSize: 0.6, endSize: 0.5, smoothLines: false, taper: false,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
   modelLook: 'glass',
   treeShape: 'fir', crownHeight: 160, crownWidth: 104, crownBase: 45, trunkHeight: 8, trunkWidth: 14,
@@ -64,7 +65,7 @@ export const LIMITS = {
   systems: [1, 3], gap: [0, 20], repel: [0, 1], tipPull: [0, 1],
   segment: [0.1, 20], kill: [0.1, 100], attraction: [0, 2000],
   inertia: [0, 0.95], wiggle: [0, 1.5], pull: [0, 1], speed: [1, 40], minRise: [0, 80],
-  tipWidth: [0.05, 20], maxWidth: [0.05, 60], exponent: [1.5, 4],
+  tipWidth: [0.05, 20], maxWidth: [0.05, 60], exponent: [1.5, 4], nodeSize: [0.025, 30], strutSize: [0.025, 30], endSize: [0.025, 30],
   crownHeight: [30, 400], crownWidth: [10, 400], crownBase: [1, 300], trunkHeight: [0, 300], trunkWidth: [2, 100],
   rootSpread: [10, 600], rootCount: [50, 5000], stubSegments: [1, 5], rootClimbLow: [0, 300], rootClimbHigh: [0, 300], collar: [0, 1.5],
 } as const
@@ -76,7 +77,7 @@ const CHOICES = {
   surfacePlacement: ['even', 'random'],
   coupling: ['interweave', 'join'],
   pullMode: ['up', 'down', 'out', 'in'],
-  widthRule: ['murray', 'even'],
+  widthRule: ['murray', 'even', 'pipe'],
   modelLook: ['glass', 'solid'],
   treeShape: ['fir', 'goblet', 'round'],
 } as const
@@ -107,7 +108,12 @@ export function sanitizeSettings(raw: unknown): Settings {
 export const joining = (s: Pick<Settings, 'systems' | 'coupling'>) => s.systems === 2 && s.coupling === 'join'
 export const interweaving = (s: Pick<Settings, 'systems' | 'coupling'>) => s.systems > 1 && !joining(s)
 
-export const widthSettings = (s: Settings): WidthSettings => ({ rule: s.widthRule, tip: s.tipWidth, max: s.maxWidth, exponent: s.exponent })
+// Widths by Murray's law or even; with MultiPipe sizes, where only one width will do (the gap kept between systems as
+// they grow), the widest of the three.
+export const widthSettings = (s: Settings): WidthSettings => s.widthRule === 'pipe'
+  ? { rule: 'even', tip: 2 * Math.max(s.nodeSize, s.strutSize, s.endSize), max: s.maxWidth, exponent: s.exponent }
+  : { rule: s.widthRule, tip: s.tipWidth, max: s.maxWidth, exponent: s.exponent }
+export const pipeSizes = (s: Settings): PipeSizes => ({ node: s.nodeSize, strut: s.strutSize, end: s.endSize })
 
 // The engine's settings. Keep veins apart refuses new points closer than 0.45 of a segment to another vein.
 export function growthParams(s: Settings): GrowthParams {
@@ -159,7 +165,7 @@ export const PRESETS: { id: PresetName; label: string; tip: string; values: Pres
 export function scaledLengths(size: number): Partial<Settings> {
   const k = Math.max(0.05, size / 100)
   const r = (v: number, digits = 2) => Math.max(10 ** -digits, Number(v.toFixed(digits)))
-  return { segment: r(1 * k), kill: r(2 * k), clearance: r(1 * k), shell: r(6 * k), tipWidth: r(0.8 * k), maxWidth: r(5 * k), gap: r(0.6 * k) }
+  return { segment: r(1 * k), kill: r(2 * k), clearance: r(1 * k), shell: r(6 * k), tipWidth: r(0.8 * k), maxWidth: r(5 * k), gap: r(0.6 * k), nodeSize: r(0.75 * k), strutSize: r(0.6 * k), endSize: r(0.5 * k) }
 }
 
 export function applyPreset(s: Settings, name: PresetName, size: number): Settings {

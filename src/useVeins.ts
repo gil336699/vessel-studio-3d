@@ -102,7 +102,7 @@ export type Net = {
 const RESTART: (keyof Settings)[] = ['count', 'insidePlacement', 'surfacePlacement', 'shell', 'seed', 'clearance']
 const NEW_ROOTS: (keyof Settings)[] = ['mode', 'model', 'systems', 'coupling']
 // Settings the growth takes up as it goes.
-const LIVE: (keyof Settings)[] = ['segment', 'kill', 'attraction', 'loops', 'inertia', 'wiggle', 'pull', 'pullMode', 'minRise', 'apart', 'gap', 'repel', 'tipPull', 'widthRule', 'tipWidth', 'maxWidth', 'exponent']
+const LIVE: (keyof Settings)[] = ['segment', 'kill', 'attraction', 'loops', 'inertia', 'wiggle', 'pull', 'pullMode', 'minRise', 'apart', 'gap', 'repel', 'tipPull', 'widthRule', 'tipWidth', 'maxWidth', 'nodeSize', 'strutSize', 'endSize', 'exponent']
 
 const statsOf = (m: Mirror, revision: number, rate = 0): Stats =>
   ({ revision, step: m.step, points: m.points, live: m.live, done: m.done, rate, freeTips: m.freeTips, rootless: m.rootless })
