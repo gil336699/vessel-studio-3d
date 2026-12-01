@@ -177,6 +177,9 @@ button.wide { width: 100%; margin-top: 10px; }
 .field:has(:disabled) .field-label, .field:has(> .number-wrap [aria-disabled='true']) .field-label, .field:has(> .field-label .number-wrap [aria-disabled='true']) .field-label,
 .field:has(> [role='group']):not(:has(> [role='group'] button:not([aria-disabled='true']))) .field-label, .switch-row:has(:disabled), .color-row:has(:disabled) { color: var(--label-3); }
 .hint { margin-top: 8px; color: var(--label-2); font-size: 12px; line-height: 1.4; }
+.issue-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.issue-list li { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 12.5px; }
+.issue-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
 .hint b { color: var(--label); font-weight: 600; }
 .hint.error { color: var(--error-text); }
 .hint.warning { color: var(--warning-text); }

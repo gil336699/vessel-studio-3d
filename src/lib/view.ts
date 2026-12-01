@@ -4,6 +4,7 @@
 // lines and Smooth taper reshape the veins (lib/shape), and Resample and Bevel the curves they make (lib/curves). One
 // function for both, so an export always matches the view.
 import { pipeWidths, pruneStubs, separateWidths, trimDeadEnds, veinWidths } from '../veins/network'
+import { cleanCurves, type CleanStats } from './check'
 import { shapeCurves, type CurveStats } from './curves'
 import { interweaving, joining, pipeSizes, widthSettings, type Settings } from './settings'
 import { smoothLines, taperWidths, throughChildren } from './shape'
@@ -32,8 +33,9 @@ export type VeinView = {
   // The curves as they grew, before Smooth centre lines, Resample and Bevel moved them, to compare with; left out when
   // nothing moved them.
   original?: { segs: Float64Array; system: Uint8Array; count: number }
-  // What Resample and Bevel made, when either is on.
+  // What Resample and Bevel made, when either is on, and what Clean up fixed, when it's on.
   shape?: CurveStats
+  cleaned?: CleanStats
 }
 
 // How far Smooth centre lines may move a point: half the edge clearance (or half a segment's length, if more), so it
@@ -111,12 +113,32 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
   return { segs, system, count: k, grown: count, x: X, y: Y, z: Z, widths, keep, narrowed, closest, ...(original ? { original } : {}) }
 }
 
+// The roots and entry points, where the view draws them, [x, y, z] each: shaping and cleaning never move them.
+export function pinnedPoints(view: Pick<VeinView, 'x' | 'y' | 'z'>, net: VeinNet): number[] {
+  const pinned: number[] = [], fixed = net.fixed
+  for (let v = 0; v < net.points; v++) if (net.parent[v] < 0 || (fixed && (fixed[v] || fixed[net.parent[v]]))) pinned.push(view.x[v], view.y[v], view.z[v])
+  return pinned
+}
+
+// Clean up (lib/check), on the finished view, Tree mode's roots and all, once growth pauses, before Resample and Bevel
+// shape what it leaves.
+export function cleanedView(view: VeinView, net: VeinNet, s: Settings, settled = true): VeinView {
+  if (!settled || !s.clean || !view.count) return view
+  const roots = view.roots ? view.roots.length / 8 : 0
+  const out = cleanCurves({ segs: view.segs, system: view.system, count: view.count, grown: view.grown, roots }, pinnedPoints(view, net))
+  return {
+    ...view, segs: out.segs, system: out.system, count: out.count, grown: out.grown,
+    ...(view.roots ? { roots: out.segs.slice((out.count - out.roots) * 8) } : {}),
+    original: view.original ?? { segs: view.segs, system: view.system, count: view.count },
+    cleaned: out.fixed,
+  }
+}
+
 // Resample and Bevel (lib/curves), on the finished view, Tree mode's roots and all, once growth pauses; not with
 // interwoven systems, whose tubes keep the Gap by narrowing where they pass close. Roots and entry points stay put.
 export function shapedView(view: VeinView, net: VeinNet, s: Settings, settled = true): VeinView {
   if (!settled || interweaving(s) || !(s.resample || s.bevel) || !view.count) return view
-  const pinned: number[] = [], fixed = net.fixed
-  for (let v = 0; v < net.points; v++) if (net.parent[v] < 0 || (fixed && (fixed[v] || fixed[net.parent[v]]))) pinned.push(view.x[v], view.y[v], view.z[v])
+  const pinned = pinnedPoints(view, net)
   const roots = view.roots ? view.roots.length / 8 : 0
   const out = shapeCurves({ segs: view.segs, system: view.system, count: view.count, grown: view.grown, roots }, pinned,
     { spacing: s.resample ? s.spacing : 0, bevel: s.bevel ? s.bevelSize : 0, segments: s.bevelSegments })

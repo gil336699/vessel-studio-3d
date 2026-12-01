@@ -22,7 +22,8 @@ import { jobRunner } from './lib/jobs'
 import { inTreeMode, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { countSamples } from './lib/tubes'
-import { LINK, shapedView, veinView } from './lib/view'
+import { cleanedView, LINK, pinnedPoints, shapedView, veinView } from './lib/view'
+import { checkCurves, type CurveCheck } from './lib/check'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
 import type { NetJob, SkinJob, SkinResult, StepJob, TubeStyle } from './worker/export.worker'
@@ -138,7 +139,7 @@ export function App() {
     const roots = opts.settled === false || !now.points || !inTreeMode(s) || !s.roots ? null
       : rootsFor({ spread: s.rootSpread, count: s.rootCount, seed: s.seed, tip: (1.6 * s.rootSpread) / 84, exponent: 2.5, widest: s.trunkWidth, tidy: s.loops ? s.tidy : s.tidyOpen })
     const whole = roots ? withRoots(v, now, roots, s.crownHeight / 160, { low: s.rootClimbLow, high: s.rootClimbHigh, collar: s.collar, mode: opts.join ?? (tubes === 'subd' ? 'bed' : 'climb') }) : v
-    return shapedView(whole, now, s, opts.settled !== false)
+    return shapedView(cleanedView(whole, now, s, opts.settled !== false), now, s, opts.settled !== false)
   }, [s, tubes])
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
   const view = useMemo(() => printView(net, { separate: !running, settled: !running }), [net, running, printView])
@@ -146,6 +147,19 @@ export function App() {
   const compareOff: string | false = view.original ? false : running ? 'The curves are smoothed and shaped once growth pauses.'
     : 'The curves are as they grew: turn on Smooth centre lines, Resample or Bevel corners (Grow tab) to compare.'
   const shownCompare: Compare = compareOff ? 'shaped' : compare
+  // The curve check (lib/check), on the curves the surface is built from, once growth pauses: 0.3 s after they last
+  // changed, as it takes a tenth of a second or so on a big network. Its problems can be marked in the view.
+  const [curveCheck, setCurveCheck] = useState<{ view: typeof view; result: CurveCheck } | null>(null)
+  const [showIssues, setShowIssues] = useState(false)
+  useEffect(() => {
+    if (running || !view.count) return
+    const timer = window.setTimeout(() => {
+      const input = { segs: view.segs, system: view.system, count: view.count, grown: view.grown, roots: view.roots ? view.roots.length / 8 : 0 }
+      setCurveCheck({ view, result: checkCurves(input, pinnedPoints(view, net)) })
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [view, running, net])
+  const shownCheck = !running && curveCheck?.view === view ? curveCheck.result : null
   // Printed with the model, the veins sit on it and the model's own base stands on the bed.
   const withModel = s.mode === 'surface' && joined && !open
   const flatOff: string | false = withModel ? 'Printed with the model, the model’s own base stands on the bed, and the veins sit above it.' : false
@@ -514,7 +528,7 @@ export function App() {
   return <main className="studio">
     <TooltipLayer />
     <div className="stage">
-      <Viewport mesh={design.model.mesh} settings={s} view={view} stage={stage} curves={curves} compare={shownCompare} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} />
+      <Viewport mesh={design.model.mesh} settings={s} view={view} stage={stage} curves={curves} compare={shownCompare} issues={showIssues ? shownCheck : null} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} />
     </div>
 
     <header className="brand glass">
@@ -541,7 +555,8 @@ export function App() {
           onRimRoots={() => void model.setRoots([{ kind: 'rim', count: 6, systems: s.systems }], 'Six roots along the rim.')}
           onClearRoots={() => { void model.setRoots([], 'Roots cleared. Click the model with the Roots tool (O) to add your own.'); setRooting(true) }} />
       </TabPanel>
-      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} shape={view.shape} compare={shownCompare} setCompare={c => { setCompare(c); setStage('curves') }} compareOff={compareOff} /></TabPanel>
+      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} shape={view.shape} compare={shownCompare} setCompare={c => { setCompare(c); setStage('curves') }} compareOff={compareOff}
+        check={shownCheck} cleaned={view.cleaned} running={running} showIssues={showIssues} setShowIssues={setShowIssues} /></TabPanel>
       <TabPanel idBase="design" id="surface" value={tab}>
         <SurfacePanel s={s} change={change} stage={stage} setStage={setStage} curves={curves} setCurves={setCurves} note={surfaceNote}
           tubes={tubes} setTubes={setTubes} detail={detail} setDetail={setDetail} pipe={pipe} setPipe={setPipe}

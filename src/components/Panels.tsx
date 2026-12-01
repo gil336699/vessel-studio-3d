@@ -5,6 +5,7 @@ import { count, mm } from '../lib/format'
 import { MODELS, type ModelId } from '../lib/models'
 import { inTreeMode, interweaving, joining, LIMITS, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from '../lib/settings'
 import type { CapType, PipeOptions } from '../lib/subd'
+import { CLEANS, ISSUE_COLORS, ISSUES, type CleanStats, type CurveCheck, type IssueKind } from '../lib/check'
 import type { CurveStats } from '../lib/curves'
 import { smoothCap } from '../lib/view'
 import type { Compare, CurveLook, Stage } from './Viewport'
@@ -120,10 +121,12 @@ function TreeSections({ s, onTree, smoothTubes }: { s: Settings; onTree: (patch:
   </>
 }
 
-export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, compareOff }: {
+export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, compareOff, check, cleaned, running, showIssues, setShowIssues }: {
   s: Settings; change: Change; onPreset: (name: PresetName) => void
   // What Resample and Bevel made, and the curves shown: shaped, over the curves as they grew, or as they grew.
   shape?: CurveStats; compare: Compare; setCompare: (compare: Compare) => void; compareOff: string | false
+  // The curve check, what Clean up fixed, and whether its problems are marked in the view.
+  check: CurveCheck | null; cleaned?: CleanStats; running: boolean; showIssues: boolean; setShowIssues: (on: boolean) => void
 }) {
   const join = joining(s), weave = interweaving(s), tree = inTreeMode(s)
   const woven = weave && 'Interwoven systems keep the Gap by narrowing where they pass close; moving the curves could undo it.'
@@ -214,7 +217,48 @@ export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, com
         { value: 'original', label: 'Original', tip: 'The curves as they grew, before Smooth, Resample and Bevel. Press 6 to step through.' },
       ]} />
     </Section>
+    <Section title="Check the curves" tip="What may give MultiPipe trouble, once growth pauses, and a one-click cleanup.">
+      <CheckList check={check} running={running} />
+      <SwitchField label="Show them in the view" checked={showIssues} unavailable={!check && (running ? 'The curves are checked once growth pauses.' : 'Checking the curves…')}
+        tip="Mark each problem in the view: amber where Clean up fixes it, violet where it stays." onChange={setShowIssues} />
+      {s.clean
+        ? <SwitchField label="Clean up" checked tip="Leave out stubs, and drop duplicate, zero-length and very short segments and weld gaps, once growth pauses. Off puts them back." onChange={clean => change({ clean })} />
+        : <Button className="wide" unavailable={!check ? (running ? 'The curves are checked once growth pauses.' : 'Checking the curves…') : !CLEANS.some(k => check.counts[k] > 0) && 'Nothing to clean up: no stubs, gaps, duplicate or very short segments.'}
+          tip="In one click: leave out the stubs, drop duplicate, zero-length and very short segments, and weld gaps. The surface and every export take the cleaned curves; Undo, or Clean up switched off, puts them back." onClick={() => change({ clean: true })}>Clean up</Button>}
+      {s.clean && cleaned && <p className="hint">{cleanNote(cleaned)}</p>}
+    </Section>
   </>
+}
+
+// The check's rows: each kind it found, with a dot in its marker's colour, and a line for the kinds a grown network never
+// has, when it has none of them.
+const ISSUE_ROWS: Record<IssueKind, { label: string; tip: string }> = {
+  gap: { label: 'Gaps', tip: 'Two points closer than a hundredth of a segment that don’t meet. Clean up welds them.' },
+  duplicate: { label: 'Duplicate segments', tip: 'A segment twice, or one of no length. Clean up drops it.' },
+  short: { label: 'Very short segments', tip: 'A segment under a tenth of the median segment. Clean up collapses it onto its end with more segments.' },
+  stub: { label: 'Stubs', tip: 'Twigs shorter than the tube they leave is wide. The surface crosses itself at most of them (about two thirds of its crossings on the presets); Clean up leaves them out.' },
+  closeForks: { label: 'Close forks', tip: 'Forks closer together than their tubes are wide, so their joints overlap. They stay as they are: merging them made the surface cross itself more.' },
+  poke: { label: 'Ends inside another tube', tip: 'A vein that ends inside another vein’s tube. They stay as they are: joining or trimming them made the surface cross itself more.' },
+  fold: { label: 'Folds', tip: 'Two segments that leave a point within 10° of each other. They stay as they are: turning them into forks made some designs cross themselves more.' },
+  overlap: { label: 'Tubes passing through each other', tip: 'Two veins, far apart along the network, whose tubes pass through each other. A slicer joins them as it slices; a CAD app can’t make one solid of them.' },
+}
+function CheckList({ check, running }: { check: CurveCheck | null; running: boolean }) {
+  if (!check) return <p className="hint">{running ? 'The curves are checked once growth pauses.' : 'Checking the curves…'}</p>
+  const rows = ISSUES.filter(k => check.counts[k] > 0)
+  const none = (['gap', 'duplicate', 'short'] as IssueKind[]).every(k => !check.counts[k])
+  return <>
+    {none && <p className="hint">No gaps, duplicate or very short segments: the curves meet where they should.</p>}
+    {rows.length ? <ul className="issue-list">
+      {rows.map(k => <li key={k} data-tip={ISSUE_ROWS[k].tip}>
+        <span className="system-dot" style={{ background: CLEANS.includes(k) ? ISSUE_COLORS.fixed : ISSUE_COLORS.kept }} aria-hidden="true" />
+        <span>{ISSUE_ROWS[k].label}</span><span className="issue-count">{count(check.counts[k])}</span>
+      </li>)}
+    </ul> : <p className="hint">Nothing else to flag.</p>}
+  </>
+}
+function cleanNote(c: CleanStats): string {
+  const parts = [c.stubs && `left out ${count(c.stubs)} stubs`, c.duplicates && `dropped ${count(c.duplicates)} duplicate or zero-length segments`, c.short && `collapsed ${count(c.short)} very short segments`, c.gaps && `welded ${count(c.gaps)} gaps`].filter(Boolean)
+  return parts.length ? `Cleaned up: ${parts.join(', ')}.` : 'Nothing needed cleaning up.'
 }
 
 // What Resample and Bevel made, in a line.

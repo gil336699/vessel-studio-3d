@@ -15,6 +15,7 @@ import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-
 import type { MeshData, Vec3 } from '../lib/mesh'
 import { meshBounds } from '../lib/mesh'
 import type { Settings } from '../lib/settings'
+import { CLEANS, ISSUE_COLORS, ISSUES, type CurveCheck } from '../lib/check'
 import { curveNodes, LINK, type VeinView } from '../lib/view'
 import type { Attractors } from '../veins/domain'
 import { SHARED } from '../veins/engine'
@@ -240,6 +241,23 @@ function OriginalCurves({ original }: { original: Curves }) {
   return <primitive object={lines} renderOrder={-1} />
 }
 
+// The curve check's problems, marked where they are: a ring in amber where Clean up fixes it, in violet where it stays,
+// drawn over everything so they show through the tubes.
+function IssueMarkers({ check }: { check: CurveCheck }) {
+  const ring = useMemo(() => spriteTexture(true), [])
+  const groups = useMemo(() => (['fixed', 'kept'] as const).map(which => {
+    const at: number[] = []
+    for (const k of ISSUES) if (CLEANS.includes(k) === (which === 'fixed')) at.push(...check.at[k])
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(Float32Array.from(at), 3))
+    g.computeBoundingSphere()
+    return { g, material: new PointsMaterial({ size: 14, sizeAttenuation: false, map: ring, color: ISSUE_COLORS[which], transparent: true, alphaTest: 0.4, depthTest: false }) }
+  }), [check, ring])
+  useEffect(() => () => groups.forEach(({ g, material }) => { g.dispose(); material.dispose() }), [groups])
+  useEffect(() => () => ring.dispose(), [ring])
+  return <>{groups.map(({ g, material }, i) => <points key={i} geometry={g} material={material} renderOrder={20} frustumCulled={false} />)}</>
+}
+
 // A click on the model: where it lands on the skin, the skin's outward normal there, the middle of the model along the
 // line of sight (between where the ray enters and where it next leaves), and whether Shift was held.
 export type Pick = { point: Vec3; normal: Vec3; middle: Vec3 | null; shift: boolean }
@@ -429,8 +447,8 @@ export type CurveLook = 'show' | 'dim' | 'hide'
 // Stage 1's comparison: the shaped curves, the shaped curves over the curves as they grew, or the curves as they grew.
 export type Compare = 'shaped' | 'both' | 'original'
 
-export function Viewport({ mesh, settings, view, stage, curves, compare = 'shaped', preview, net, attractors, picking, onPick, handleRef, fitKey }: {
-  mesh: MeshData; settings: Settings; view: VeinView; stage: Stage; curves: CurveLook; compare?: Compare; preview?: MeshData[] | null; net: Net; attractors: Attractors | null
+export function Viewport({ mesh, settings, view, stage, curves, compare = 'shaped', issues = null, preview, net, attractors, picking, onPick, handleRef, fitKey }: {
+  mesh: MeshData; settings: Settings; view: VeinView; stage: Stage; curves: CurveLook; compare?: Compare; issues?: CurveCheck | null; preview?: MeshData[] | null; net: Net; attractors: Attractors | null
   picking: boolean; onPick: (pick: Pick) => void; handleRef: MutableRefObject<ViewHandle | null>; fitKey: string
 }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null)
@@ -446,6 +464,7 @@ export function Viewport({ mesh, settings, view, stage, curves, compare = 'shape
       {settings.showVeins && view.count > 0 && (stage === 'curves' || curves !== 'hide') && <CurveNetwork view={stage === 'curves' && compare === 'original' && view.original ? view.original : view}
         colors={colors} dim={stage === 'surface' && curves === 'dim'} overlay={stage === 'surface'} />}
       {settings.showVeins && stage === 'curves' && compare === 'both' && view.original && <OriginalCurves original={view.original} />}
+      {settings.showVeins && issues && <IssueMarkers check={issues} />}
       {settings.showAttractors && attractors && <AttractorPoints attractors={attractors} net={net} colors={colors} size={3} />}
       {settings.showRoots && <RootMarkers net={net} colors={colors} radius={Math.max(settings.maxWidth * 0.45, size * 0.008)} />}
       {settings.showModel && <ModelMesh mesh={mesh} look={settings.modelLook} color={settings.modelColor} picking={picking} onPick={onPick} />}
