@@ -1,0 +1,169 @@
+// STEP export: the Smooth tubes as NURBS solids, for CAD apps (Fusion, Rhino, SolidWorks, Onshape, FreeCAD).
+//
+// Each quad of the SubD net becomes one bicubic B-spline face, by Loop and Schaefer's "Approximating Catmull–Clark
+// subdivision surfaces with bicubic patches" (2008):
+// - Corners are the limit points.
+// - A face's four interior points are (n·v + 2·(v's two neighbours on the face) + the opposite corner) / (n + 5), for
+//   a corner v with n quads round it.
+// - Each edge's two edge points are halfway between the interior points on either side of it.
+// Where all four corners of a quad have four quads round them, the patch is the subdivision surface exactly. Next to
+// a star point (three, five or more quads round a corner), it is a close fit. Neighbouring faces share their corner
+// and edge points, so they meet exactly, and each closed piece of the net is one closed shell, a solid. The faces are
+// untrimmed, so the file needs no curves on them.
+import { limitPositions, type QuadNet } from './subd'
+
+export type StepPart = { name: string; positions: ArrayLike<number>; quads: ArrayLike<number> }
+// solids: closed pieces; surfaces: pieces with an open edge, written as surfaces (Smooth tubes' nets are closed).
+export type StepStats = { faces: number; solids: number; surfaces: number }
+
+// A face's 16 control points, x y z each, row by row: point (i, j) at (i * 4 + j) * 3, with i running from corner 0
+// to corner 1 of the quad and j from corner 0 to corner 3.
+export function quadPatches(net: QuadNet): Float64Array {
+  const P = net.positions, Q = net.quads, V = P.length / 3, F = Q.length / 4
+  const valence = new Uint32Array(V)
+  for (let i = 0; i < Q.length; i++) valence[Q[i]]++
+  const twin = new Map<number, number>()
+  for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) twin.set(Q[f * 4 + k] * V + Q[f * 4 + ((k + 1) & 3)], f * 4 + k)
+  const inner = new Float64Array(F * 12)
+  for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
+    const v = Q[f * 4 + k], a = Q[f * 4 + ((k + 1) & 3)], b = Q[f * 4 + ((k + 3) & 3)], c = Q[f * 4 + ((k + 2) & 3)], n = valence[v]
+    for (let d = 0; d < 3; d++) inner[(f * 4 + k) * 3 + d] = (n * P[v * 3 + d] + 2 * (P[a * 3 + d] + P[b * 3 + d]) + P[c * 3 + d]) / (n + 5)
+  }
+  const lim = limitPositions(net), out = new Float64Array(F * 48)
+  const put = (f: number, i: number, j: number, src: ArrayLike<number>, at: number) => {
+    for (let d = 0; d < 3; d++) out[f * 48 + (i * 4 + j) * 3 + d] = src[at * 3 + d]
+  }
+  // The edge point by corner k of face f, on its edge to corner `to` (k+1 or k−1): halfway between f's interior point
+  // at k and the interior point at the same corner of the face across that edge. An open edge keeps f's own.
+  const edgePoint = (f: number, k: number, to: number, i: number, j: number) => {
+    const a = Q[f * 4 + k], b = Q[f * 4 + to]
+    const g = to === ((k + 1) & 3) ? twin.get(b * V + a) : twin.get(a * V + b)
+    const gk = g === undefined ? -1 : to === ((k + 1) & 3) ? (g & ~3) + (((g & 3) + 1) & 3) : g
+    for (let d = 0; d < 3; d++) {
+      const own = inner[(f * 4 + k) * 3 + d]
+      out[f * 48 + (i * 4 + j) * 3 + d] = gk < 0 ? own : (own + inner[gk * 3 + d]) / 2
+    }
+  }
+  for (let f = 0; f < F; f++) {
+    put(f, 0, 0, lim, Q[f * 4]); put(f, 3, 0, lim, Q[f * 4 + 1]); put(f, 3, 3, lim, Q[f * 4 + 2]); put(f, 0, 3, lim, Q[f * 4 + 3])
+    put(f, 1, 1, inner, f * 4); put(f, 2, 1, inner, f * 4 + 1); put(f, 2, 2, inner, f * 4 + 2); put(f, 1, 2, inner, f * 4 + 3)
+    edgePoint(f, 0, 1, 1, 0); edgePoint(f, 1, 0, 2, 0) // corner 0 → 1: j = 0
+    edgePoint(f, 1, 2, 3, 1); edgePoint(f, 2, 1, 3, 2) // corner 1 → 2: i = 3
+    edgePoint(f, 2, 3, 2, 3); edgePoint(f, 3, 2, 1, 3) // corner 2 → 3: j = 3
+    edgePoint(f, 3, 0, 0, 2); edgePoint(f, 0, 3, 0, 1) // corner 3 → 0: i = 0
+  }
+  return out
+}
+
+// A point on face f's patch at (u, v) in [0, 1]², u along i and v along j.
+export function patchPoint(patches: Float64Array, f: number, u: number, v: number): [number, number, number] {
+  const bern = (t: number) => { const s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t] }
+  const bu = bern(u), bv = bern(v), p: [number, number, number] = [0, 0, 0]
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let d = 0; d < 3; d++) p[d] += bu[i] * bv[j] * patches[f * 48 + (i * 4 + j) * 3 + d]
+  return p
+}
+
+// STEP reals need a decimal point; 5 decimals is 10 nm in millimetres.
+const num = (x: number) => { const s = String(+x.toFixed(5)); return s.includes('.') || s.includes('e') ? s : `${s}.` }
+// STEP strings: plain ASCII, quotes doubled.
+const text = (s: string) => s.replace(/[^\x20-\x7e]/g, '_').replace(/'/g, "''")
+
+// The parts' nets as one STEP file (AP214, millimetres): each closed piece of a net a solid of its own.
+export function stepFile(parts: StepPart[], product: string, stamp = new Date().toISOString().slice(0, 19)): { text: string; stats: StepStats } {
+  const L: string[] = []
+  let id = 0
+  const e = (s: string) => { L.push(`#${++id}=${s};`); return id }
+  const ref = (ids: number[]) => ids.map(x => `#${x}`).join(',')
+  const name = text(product)
+  const app = e(`APPLICATION_CONTEXT('core data for automotive mechanical design processes')`)
+  e(`APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#${app})`)
+  const pc = e(`PRODUCT_CONTEXT('',#${app},'mechanical')`)
+  const prod = e(`PRODUCT('${name}','${name}','',(#${pc}))`)
+  const pdf = e(`PRODUCT_DEFINITION_FORMATION('','',#${prod})`)
+  const pdc = e(`PRODUCT_DEFINITION_CONTEXT('part definition',#${app},'design')`)
+  const pd = e(`PRODUCT_DEFINITION('design','',#${pdf},#${pdc})`)
+  const pds = e(`PRODUCT_DEFINITION_SHAPE('','',#${pd})`)
+  const mm = e(`(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))`)
+  const rad = e(`(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))`)
+  const sr = e(`(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())`)
+  const unc = e(`UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-03),#${mm},'distance_accuracy_value','confusion accuracy')`)
+  const ctx = e(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#${unc}))GLOBAL_UNIT_ASSIGNED_CONTEXT((#${mm},#${rad},#${sr}))REPRESENTATION_CONTEXT('Context3D','3D Context with UNIT and UNCERTAINTY'))`)
+  const origin = e(`CARTESIAN_POINT('',(0.,0.,0.))`)
+  const axis = e(`AXIS2_PLACEMENT_3D('',#${origin},#${e(`DIRECTION('',(0.,0.,1.))`)},#${e(`DIRECTION('',(1.,0.,0.))`)})`)
+  const items: number[] = [axis]
+  const stats: StepStats = { faces: 0, solids: 0, surfaces: 0 }
+  let surfaceModel = false
+  for (const part of parts) {
+    const net: QuadNet = { positions: Float64Array.from(part.positions), quads: Uint32Array.from(part.quads) }
+    const V = net.positions.length / 3, F = net.quads.length / 4
+    if (F === 0) continue
+    const Q = net.quads, B = quadPatches(net)
+    // Pieces: quads joined through their edges.
+    const root = Int32Array.from({ length: F }, (_, i) => i)
+    const find = (x: number): number => { while (root[x] !== x) x = root[x] = root[root[x]]; return x }
+    const owner = new Map<number, number>()
+    for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
+      const a = Q[f * 4 + k], b = Q[f * 4 + ((k + 1) & 3)], key = Math.min(a, b) * V + Math.max(a, b), g = owner.get(key)
+      if (g === undefined) owner.set(key, f); else root[find(f)] = find(g)
+    }
+    const half = new Set<number>()
+    for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) half.add(Q[f * 4 + k] * V + Q[f * 4 + ((k + 1) & 3)])
+    const pieces = new Map<number, number[]>()
+    for (let f = 0; f < F; f++) { const r = find(f); let list = pieces.get(r); if (!list) pieces.set(r, list = []); list.push(f) }
+    // Points, vertices and edges are shared by the faces that meet there.
+    const pointOf = new Map<string, number>()
+    const point = (f: number, i: number, j: number) => {
+      const o = f * 48 + (i * 4 + j) * 3, key = `${num(B[o])},${num(B[o + 1])},${num(B[o + 2])}`
+      let p = pointOf.get(key)
+      if (p === undefined) pointOf.set(key, p = e(`CARTESIAN_POINT('',(${key}))`))
+      return p
+    }
+    const vertexOf = new Map<number, number>()
+    const vertex = (v: number, f: number, i: number, j: number) => {
+      let x = vertexOf.get(v)
+      if (x === undefined) vertexOf.set(v, x = e(`VERTEX_POINT('',#${point(f, i, j)})`))
+      return x
+    }
+    const edgeOf = new Map<number, { edge: number; from: number }>()
+    // The patch point (i, j) of corner k's place on face f: 0 (0,0), 1 (3,0), 2 (3,3), 3 (0,3).
+    const CORNER = [[0, 0], [3, 0], [3, 3], [0, 3]]
+    const ROW = [[[1, 0], [2, 0]], [[3, 1], [3, 2]], [[2, 3], [1, 3]], [[0, 2], [0, 1]]] // edge k's two inner points, k → k+1
+    const edge = (f: number, k: number) => {
+      const a = Q[f * 4 + k], b = Q[f * 4 + ((k + 1) & 3)], key = Math.min(a, b) * V + Math.max(a, b)
+      let got = edgeOf.get(key)
+      if (!got) {
+        const [c0, c1] = [CORNER[k], CORNER[(k + 1) & 3]], [r0, r1] = ROW[k]
+        const pts = [point(f, c0[0], c0[1]), point(f, r0[0], r0[1]), point(f, r1[0], r1[1]), point(f, c1[0], c1[1])]
+        const curve = e(`B_SPLINE_CURVE_WITH_KNOTS('',3,(${ref(pts)}),.UNSPECIFIED.,.F.,.F.,(4,4),(0.,1.),.UNSPECIFIED.)`)
+        got = { edge: e(`EDGE_CURVE('',#${vertex(a, f, c0[0], c0[1])},#${vertex(b, f, c1[0], c1[1])},#${curve},.T.)`), from: a }
+        edgeOf.set(key, got)
+      }
+      return e(`ORIENTED_EDGE('',*,*,#${got.edge},${got.from === a ? '.T.' : '.F.'})`)
+    }
+    for (const faces of pieces.values()) {
+      // Outward faces: the net's quads have the solid on their left; a net turned inside out has its faces flipped.
+      let volume = 0
+      for (const f of faces) for (const [a, b, c] of [[0, 1, 2], [0, 2, 3]]) {
+        const p = Q[f * 4 + a] * 3, q = Q[f * 4 + b] * 3, r = Q[f * 4 + c] * 3, P = net.positions
+        volume += P[p] * (P[q + 1] * P[r + 2] - P[q + 2] * P[r + 1]) - P[p + 1] * (P[q] * P[r + 2] - P[q + 2] * P[r]) + P[p + 2] * (P[q] * P[r + 1] - P[q + 1] * P[r])
+      }
+      const sense = volume >= 0 ? '.T.' : '.F.'
+      const ids = faces.map(f => {
+        const rows = [0, 1, 2, 3].map(i => `(${ref([0, 1, 2, 3].map(j => point(f, i, j)))})`).join(',')
+        const surface = e(`B_SPLINE_SURFACE_WITH_KNOTS('',3,3,(${rows}),.UNSPECIFIED.,.F.,.F.,.F.,(4,4),(4,4),(0.,1.),(0.,1.),.UNSPECIFIED.)`)
+        const loop = e(`EDGE_LOOP('',(${ref([0, 1, 2, 3].map(k => edge(f, k)))}))`)
+        // Turned faces turn their loop too, so it still runs anticlockwise round the outward normal.
+        return e(`ADVANCED_FACE('',(#${e(`FACE_OUTER_BOUND('',#${loop},${sense})`)}),#${surface},${sense})`)
+      })
+      stats.faces += ids.length
+      const closed = faces.every(f => [0, 1, 2, 3].every(k => half.has(Q[f * 4 + ((k + 1) & 3)] * V + Q[f * 4 + k])))
+      if (closed) { items.push(e(`MANIFOLD_SOLID_BREP('${text(part.name || product)}',#${e(`CLOSED_SHELL('',(${ref(ids)}))`)})`)); stats.solids++ }
+      else { items.push(e(`SHELL_BASED_SURFACE_MODEL('${text(part.name || product)}',(#${e(`OPEN_SHELL('',(${ref(ids)}))`)}))`)); stats.surfaces++; surfaceModel = true }
+    }
+  }
+  const rep = e(`${surfaceModel ? 'MANIFOLD_SURFACE_SHAPE_REPRESENTATION' : 'ADVANCED_BREP_SHAPE_REPRESENTATION'}('',(${ref(items)}),#${ctx})`)
+  e(`SHAPE_DEFINITION_REPRESENTATION(#${pds},#${rep})`)
+  const head = ['ISO-10303-21;', 'HEADER;', `FILE_DESCRIPTION(('${name}: NURBS tubes, one bicubic patch a quad of the SubD net'),'2;1');`,
+    `FILE_NAME('${name}.step','${stamp}',(''),(''),'Vessel Studio 3D','Vessel Studio 3D','');`, `FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));`, 'ENDSEC;', 'DATA;']
+  return { text: [...head, ...L, 'ENDSEC;', 'END-ISO-10303-21;', ''].join('\n'), stats }
+}

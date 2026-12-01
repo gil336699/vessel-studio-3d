@@ -208,8 +208,8 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillet, setFillet, smoothing, setSmoothing, even, setEven, preview, setPreview, previewNote, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
-  s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
+export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onStep, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillet, setFillet, smoothing, setSmoothing, even, setEven, preview, setPreview, previewNote, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+  s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onStep: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
   detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
   flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillet: number; setFillet: (v: number) => void
   smoothing: number; setSmoothing: (v: number) => void; even: boolean; setEven: (on: boolean) => void; preview: boolean; setPreview: (on: boolean) => void; previewNote: string
@@ -260,7 +260,8 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
       </div>
       {s.tipWidth < FDM_MIN && <p className="hint">Tips are {mm(s.tipWidth, 2)} wide: fine on a resin printer; a filament printer needs about {FDM_MIN} mm (Look tab).</p>}
     </Section>
-    <Section title="For other apps" tip="The SubD net, centre lines and pictures for Rhino, Blender, Fusion, Houdini and illustration.">
+    <Section title="For other apps" tip="NURBS solids for CAD, the SubD net, centre lines and pictures, for Fusion, Rhino, Blender, Houdini and illustration.">
+      <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes as NURBS solids in a STEP file, in millimetres, for CAD: Fusion, Rhino, SolidWorks, Onshape and FreeCAD. Each quad of the SubD net becomes one smooth patch, and the patches meet exactly. Where two tubes pass through each other, join them in your CAD app." onClick={onStep}><Icon name="export" />STEP NURBS</Button>
       <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes’ SubD net as an OBJ, all quads: in Rhino run ToSubD, in Blender add a Subdivision Surface modifier, in Fusion convert the quad mesh to T-Splines." onClick={onNet}><Icon name="export" />OBJ SubD net</Button>
       <Button className="wide" unavailable={nothing} tip="An OBJ of the veins’ centre lines, each group named for its system and width, for Blender, Rhino and Houdini." onClick={onObj}><Icon name="export" />OBJ centre lines</Button>
       <div className="button-row three">

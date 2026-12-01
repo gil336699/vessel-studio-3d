@@ -24,7 +24,7 @@ import { countSamples } from './lib/tubes'
 import { LINK, veinView } from './lib/view'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
-import type { NetJob, SkinJob, SkinResult, TubeStyle } from './worker/export.worker'
+import type { NetJob, SkinJob, SkinResult, StepJob, TubeStyle } from './worker/export.worker'
 import { version } from '../package.json'
 
 // Written into project files; it comes from package.json, so it moves with every release.
@@ -272,7 +272,7 @@ export function App() {
   const jobs = useRef(0)
   // Set before anything is awaited, so a second click while the first export starts can't start another.
   const busy = useRef(false)
-  const runJob = async (job: SkinJob | NetJob): Promise<Extract<SkinResult, { ok: true }>> => {
+  const runJob = async (job: SkinJob | NetJob | StepJob): Promise<Extract<SkinResult, { ok: true }>> => {
     exportJobs.current ??= jobRunner<SkinResult>(() => new Worker(new URL('./worker/export.worker.ts', import.meta.url), { type: 'module' }))
     const reply = await exportJobs.current(job, job.parts.map(p => p.segs.buffer))
     if (!reply.ok) throw new Error(reply.message)
@@ -336,6 +336,26 @@ export function App() {
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
     } catch (error) {
       setStatus({ text: `The SubD net couldn’t be made: ${error instanceof Error ? error.message : String(error)}`, warning: true })
+    } finally { busy.current = false; setExporting(false) }
+  }
+  // The Smooth tubes as NURBS for CAD apps: one bicubic patch a quad of their SubD net, each closed piece a solid.
+  const exportStep = async () => {
+    if (nothing || busy.current) return
+    busy.current = true
+    setExporting('Building the NURBS tubes…')
+    try {
+      await model.halt()
+      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(printView(model.mirror.view(), { separate: true })), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, product: baseName })
+      if (done.kind !== 'step') throw new Error('The export worker sent the wrong result.')
+      const result = await saveFile(`${baseName}.step`, done.text, 'model/step', 'STEP model')
+      const { faces, solids, surfaces } = done.stats
+      if (result === 'saved' || result === 'downloaded') setStatus({
+        text: `STEP ${result}: ${count(faces)} NURBS faces in ${solids} closed solid${solids === 1 ? '' : 's'}, ${bytes(done.text.length)}, made in ${(done.ms / 1000).toFixed(1)} s.${surfaces ? ` ${surfaces} open piece${surfaces === 1 ? ' is a surface' : 's are surfaces'}, not solid.` : ''}${fit ? ` Scaled ×${done.factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${flat && !flatOff ? ' Flat base isn’t in the STEP yet: its undersides stay round.' : ''}${withModel ? ' The STEP has the veins only, not the model.' : ''} Its shape is the Smooth tubes’ shape.`,
+        warning: surfaces > 0,
+      })
+      else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
+    } catch (error) {
+      setStatus({ text: `The NURBS tubes couldn’t be made: ${error instanceof Error ? error.message : String(error)}`, warning: true })
     } finally { busy.current = false; setExporting(false) }
   }
   const exportPng = async (scale: number) => {
@@ -486,7 +506,7 @@ export function App() {
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillet={fillet} setFillet={setFillet} smoothing={smoothing} setSmoothing={setSmoothing} even={even} setEven={setEven} preview={preview} setPreview={setPreview} previewNote={previewNote} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillet={fillet} setFillet={setFillet} smoothing={smoothing} setSmoothing={setSmoothing} even={even} setEven={setEven} preview={preview} setPreview={setPreview} previewNote={previewNote} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} onStep={() => void exportStep()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
           joined={joined} setJoined={setJoined} open={open}
           onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />

@@ -1,7 +1,8 @@
 // The export worker: builds the tubes to print off the page (lib/skin), as it can take many seconds for a big network,
-// and the Smooth tubes' SubD net for other apps.
+// the Smooth tubes' SubD net for other apps, and the same tubes as NURBS in a STEP file (lib/step).
 import { buildSkins, type SkinInput, type SkinPart, type TubeStyle } from '../lib/skin'
-import { pipeNet } from '../lib/subd'
+import { pipeNet, skinNet } from '../lib/subd'
+import { stepFile, type StepStats } from '../lib/step'
 import { evenRemesh, evenSize } from '../lib/even'
 import { snapToTubes } from '../lib/snap'
 import { edgeProblems } from '../lib/mesh'
@@ -11,13 +12,17 @@ export type { TubeStyle }
 export type SkinJob = { id: number; kind: 'skin'; style: TubeStyle; parts: SkinInput[]; perTip: number; levels: number; floor: number | null; blend: number; smooth: number; even: boolean }
 export type NetJob = { id: number; kind: 'net'; parts: SkinInput[] }
 export type NetPart = { name: string; positions: Float64Array<ArrayBuffer>; quads: Uint32Array<ArrayBuffer> }
+// fitTo: scale the tubes about the middle of their base to stand this tall, as the STL is, or null; levels: the STL's
+// subdivisions, whose smooth surface sets the height.
+export type StepJob = { id: number; kind: 'step'; parts: SkinInput[]; levels: number; fitTo: number | null; product: string }
 export type SkinResult =
   // levels: how many times Smooth tubes were subdivided, fewer than asked if that would pass the triangle budget.
   | { id: number; ok: true; kind: 'skin'; style: TubeStyle; parts: SkinPart[]; voxel: number; tipLimited: boolean; levels: number; ms: number }
   | { id: number; ok: true; kind: 'net'; nets: NetPart[]; ms: number }
+  | { id: number; ok: true; kind: 'step'; text: string; stats: StepStats; factor: number; ms: number }
   | { id: number; ok: false; message: string }
 
-const scope = self as unknown as { postMessage: (message: unknown, transfer: Transferable[]) => void; onmessage: ((event: MessageEvent<SkinJob | NetJob>) => void) | null }
+const scope = self as unknown as { postMessage: (message: unknown, transfer: Transferable[]) => void; onmessage: ((event: MessageEvent<SkinJob | NetJob | StepJob>) => void) | null }
 scope.onmessage = async ({ data }) => {
   const t0 = performance.now()
   try {
@@ -28,6 +33,31 @@ scope.onmessage = async ({ data }) => {
       })
       const result: SkinResult = { id: data.id, ok: true, kind: 'net', nets, ms: performance.now() - t0 }
       scope.postMessage(result, nets.flatMap(n => [n.positions.buffer, n.quads.buffer]))
+      return
+    }
+    if (data.kind === 'step') {
+      const nets = data.parts.map(p => ({ name: p.name, ...pipeNet(p.segs).net }))
+      let factor = 1
+      if (data.fitTo) {
+        // The STL's fit: the smooth surface's height, scaled about the middle of its base. Scaling the net scales its
+        // surface the same way.
+        let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+        for (const n of nets) {
+          const P = skinNet(n, Math.min(data.levels, 3)).positions
+          for (let i = 0; i < P.length; i += 3) {
+            x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); lo = Math.min(lo, P[i + 2]); hi = Math.max(hi, P[i + 2])
+          }
+        }
+        if (hi > lo) {
+          factor = data.fitTo / (hi - lo)
+          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+          for (const n of nets) for (let i = 0; i < n.positions.length; i += 3) {
+            n.positions[i] = cx + (n.positions[i] - cx) * factor; n.positions[i + 1] = cy + (n.positions[i + 1] - cy) * factor; n.positions[i + 2] = lo + (n.positions[i + 2] - lo) * factor
+          }
+        }
+      }
+      const { text, stats } = stepFile(nets, data.product)
+      scope.postMessage({ id: data.id, ok: true, kind: 'step', text, stats, factor, ms: performance.now() - t0 } satisfies SkinResult, [])
       return
     }
     const built = buildSkins(data.style, data.parts, data.perTip, data.levels, data.floor, data.blend, data.smooth)
