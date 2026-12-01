@@ -2,10 +2,12 @@
 // and the Smooth tubes' SubD net for other apps.
 import { buildSkins, type SkinInput, type SkinPart, type TubeStyle } from '../lib/skin'
 import { pipeNet } from '../lib/subd'
+import { evenRemesh, evenSize } from '../lib/even'
+import { edgeProblems } from '../lib/mesh'
 
 export type { TubeStyle }
 // floor: a flat base at this height, or null for none; blend: Solid tubes' fillets, or 0.
-export type SkinJob = { id: number; kind: 'skin'; style: TubeStyle; parts: SkinInput[]; perTip: number; levels: number; floor: number | null; blend: number; smooth: number }
+export type SkinJob = { id: number; kind: 'skin'; style: TubeStyle; parts: SkinInput[]; perTip: number; levels: number; floor: number | null; blend: number; smooth: number; even: boolean }
 export type NetJob = { id: number; kind: 'net'; parts: SkinInput[] }
 export type NetPart = { name: string; positions: Float64Array<ArrayBuffer>; quads: Uint32Array<ArrayBuffer> }
 export type SkinResult =
@@ -15,7 +17,7 @@ export type SkinResult =
   | { id: number; ok: false; message: string }
 
 const scope = self as unknown as { postMessage: (message: unknown, transfer: Transferable[]) => void; onmessage: ((event: MessageEvent<SkinJob | NetJob>) => void) | null }
-scope.onmessage = ({ data }) => {
+scope.onmessage = async ({ data }) => {
   const t0 = performance.now()
   try {
     if (data.kind === 'net') {
@@ -27,7 +29,14 @@ scope.onmessage = ({ data }) => {
       scope.postMessage(result, nets.flatMap(n => [n.positions.buffer, n.quads.buffer]))
       return
     }
-    const { parts, voxel, tipLimited, levels } = buildSkins(data.style, data.parts, data.perTip, data.levels, data.floor, data.blend, data.smooth)
+    const built = buildSkins(data.style, data.parts, data.perTip, data.levels, data.floor, data.blend, data.smooth)
+    const { voxel, tipLimited, levels } = built
+    let parts = built.parts
+    // Even remesh, for Solid tubes: the triangles rebuilt evenly on the skin's surface.
+    if (data.even && data.style === 'voxel') parts = await Promise.all(parts.map(async p => {
+      const m = await evenRemesh(p, evenSize(voxel), 60, data.floor)
+      return { ...p, positions: m.positions as Float32Array<ArrayBuffer>, indices: m.indices as Uint32Array<ArrayBuffer>, problems: edgeProblems(m.indices) }
+    }))
     const result: SkinResult = { id: data.id, ok: true, kind: 'skin', style: data.style, parts, voxel, tipLimited, levels, ms: performance.now() - t0 }
     scope.postMessage(result, parts.flatMap(p => [p.positions.buffer, p.indices.buffer]))
   } catch (error) {

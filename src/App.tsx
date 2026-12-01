@@ -97,6 +97,8 @@ export function App() {
   // Solid tubes: fillet size (a share of the thinner vein's radius, 0 for none) and smoothing passes.
   const [fillet, setFillet] = useState(0)
   const [smoothing, setSmoothing] = useState(2)
+  // Solid tubes: rebuild the triangles evenly (Remesh Studio's engine).
+  const [even, setEven] = useState(false)
   // Preview print: the printable tubes in the view, built in the export worker at Draft detail.
   const [preview, setPreview] = useState(false)
   const [previewMesh, setPreviewMesh] = useState<{ parts: MeshData[]; key: string } | null>(null)
@@ -161,7 +163,7 @@ export function App() {
       if (tree) return
       const next = treeValues(s)
       void model.change(next, null, { model: builtInModel('crown', treeSpec(next)) })
-      setTubes('voxel'); setFillet(FILLET); setSmoothing(4); setFlat(true)
+      setTubes('voxel'); setFillet(FILLET); setSmoothing(4); setEven(true); setFlat(true)
       setStatus({ text: 'Tree mode: shape the crown and the roots on the Model tab, then press Grow. It grows with Min rise 45°, to print with no supports.' })
       return
     }
@@ -277,7 +279,7 @@ export function App() {
     return reply
   }
   const buildSkin = async (view: ReturnType<typeof veinView>) => {
-    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing })
+    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even })
     if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
     return done
   }
@@ -303,7 +305,7 @@ export function App() {
       const size = data instanceof Blob ? data.size : data.byteLength
       const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : 'model/3mf', kind === 'stl' ? 'STL model' : '3MF model')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${fit ? ` Scaled ×${factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${skin.style === 'voxel' && fillet > 0 ? ` Joints filleted at ${fillet} of the thinner vein's radius.` : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
+        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${fit ? ` Scaled ×${factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${skin.style === 'voxel' && even ? ' Triangles rebuilt evenly.' : ''}${skin.style === 'voxel' && fillet > 0 ? ` Joints filleted at ${fillet} of the thinner vein's radius.` : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
         warning: problems > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
@@ -360,27 +362,28 @@ export function App() {
     }
     const v = Math.max(1e-3, tip / DETAIL_PER_TIP[detail])
     const samples = countSamples(view.segs, v, tubes === 'voxel' ? fillet : 0)
-    const tris = Math.min(samples * 0.15, (2.2 * area) / (v * v))
+    // Even remesh rebuilds them at 3/4 of the grid spacing: about 3 times as many, as measured on Tree mode.
+    const tris = Math.min(samples * 0.15, (2.2 * area) / (v * v)) * (even ? 3 : 1)
     return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.`
-  }, [tab, running, view, detail, tubes, fillet])
+  }, [tab, running, view, detail, tubes, fillet, even])
 
   // Preview print: built at Draft detail whenever the veins or an export setting change and growth has paused; only the
   // newest build is shown. Over PREVIEW_MAX triangles it isn't drawn, and the veins stay.
   const PREVIEW_MAX = 1_500_000
-  const previewKey = preview && !running && view.count && s.showVeins ? JSON.stringify([tubes, fillet, smoothing, flat && !flatOff, view.count, view.segs.length, view.segs[0], view.segs[view.segs.length - 1], view.segs[view.segs.length >> 1]]) : ''
+  const previewKey = preview && !running && view.count && s.showVeins ? JSON.stringify([tubes, detail, fillet, smoothing, even, flat && !flatOff, view.count, view.segs.length, view.segs[0], view.segs[view.segs.length - 1], view.segs[view.segs.length >> 1]]) : ''
   const [previewNote, setPreviewNote] = useState('')
   useEffect(() => {
     if (!previewKey) return
     const id = ++jobs.current, t0 = performance.now()
     const timer = window.setTimeout(() => {
       setPreviewNote('Building the preview…')
-      runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP.draft, levels: SUBD_LEVELS.draft, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing })
+      runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even })
         .then(done => {
           if (id !== jobs.current || done.kind !== 'skin') return
           const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
           if (tris > PREVIEW_MAX) { setPreviewMesh(null); setPreviewNote(`The preview would be ${count(tris)} triangles, too many to draw: export to see it.`); return }
           setPreviewMesh({ parts: done.parts, key: previewKey })
-          setPreviewNote(`Preview at Draft detail: ${count(tris)} triangles, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`)
+          setPreviewNote(`Preview, as the STL will be: ${count(tris)} triangles, built in ${((performance.now() - t0) / 1000).toFixed(1)} s.`)
         })
         .catch((error: unknown) => { if (id === jobs.current) setPreviewNote(`The preview couldn’t be built: ${error instanceof Error ? error.message : String(error)}`) })
     }, 300)
@@ -483,7 +486,7 @@ export function App() {
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} /></TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillet={fillet} setFillet={setFillet} smoothing={smoothing} setSmoothing={setSmoothing} preview={preview} setPreview={setPreview} previewNote={previewNote} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} detail={detail} setDetail={setDetail} tubes={tubes} setTubes={setTubes} flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} fillet={fillet} setFillet={setFillet} smoothing={smoothing} setSmoothing={setSmoothing} even={even} setEven={setEven} preview={preview} setPreview={setPreview} previewNote={previewNote} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
           joined={joined} setJoined={setJoined} open={open}
           onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />

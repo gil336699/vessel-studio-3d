@@ -113,6 +113,15 @@ Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment
 
 Grain, the mean angle between neighbouring faces (lower is smoother): Gil's 1.5.0 trees 9.9° (180 mm) and 11.1° (391 mm); with 1.6.0, Normal, fillet 0.6 and 4 passes: 9.6° and 8.6°; Fine (or Finest for 391 mm), fillet 0.8 and 6 passes: 6.3° and 5.6°. All watertight and in one piece.
 
+### Even remesh (1.7.0)
+
+**Even remesh** (Export tab, Solid tubes; on in Tree mode) rebuilds the skin's triangles evenly with Remesh Studio's engine: [pmp-library](https://www.pmp-library.org)'s isotropic remeshing (MIT), built to WebAssembly (`src/engine`). The size is 3/4 of the grid spacing; edges sharper than 60°, such as the flat base's rim, stay. On Tree mode's default tree at Fine with fillet 0.6:
+
+| Skin | Triangles | Grain | Sharp creases above the bed | Closed, pieces |
+| --- | --- | --- | --- | --- |
+| Solid, 1.6.0 | 307k | 6.39° | 38 | yes, 1 |
+| Solid at Finest, 8 passes, Even remesh | 1.03M | 3.21° | 2 | yes, 1 |
+
 ### Editing the tubes in another app
 
 ![Surface vessels on the heart as smooth SubD tubes, with the net's edges drawn on them as Rhino draws a SubD: trunks run on through their forks, branches grow out of their sides, and every face is a quad.](docs/subd-pipes.jpg)
@@ -535,6 +544,7 @@ npm run build     # type-check and build to dist/
 
 - The method is from Runions, Lane and Prusinkiewicz (2007), *Modeling trees with a space colonization algorithm*, and, for loops, Runions, Fuhrer, Lane, Federl, Rolland-Lagan and Prusinkiewicz (2005), *Modeling and visualization of leaf venation patterns*.
 - Min rise borrows the gravitropic set-point angle of Digby and Firn (1995), *The gravitropic set-point angle (GSA): the identification of an important developmentally controlled variable governing plant architecture*, Plant, Cell & Environment 18, 1434–1440.
+- Even remesh is Remesh Studio's engine: pmp-library (Sieger and Botsch), MIT, in `src/engine` with its license.
 - Fillets use Inigo Quilez's polynomial smooth minimum, and the Solid tubes' round cones his exact distance.
 - Join follows Kinstlinger et al. (2020), *Generation of model tissues with dendritic vascular networks via sacrificial laser-sintered carbohydrate templates*, Nature Biomedical Engineering 4, 916–932, and Nervous System's interpenetrating networks.
 - Interweave's gap follows Hohl, Ebrahem, Jessen, ten Eikelder and Schillinger (2025), *A multi-compartment homogenized perfusion model for deforming hierarchical vasculature*, Biomechanics and Modeling in Mechanobiology 25, 10. Guy et al. (2020), IEEE Transactions on Biomedical Engineering 67, 1650, move colliding vessels apart instead.

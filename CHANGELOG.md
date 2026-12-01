@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0 2026-11-30
+
+Smooth Solid tubes without defects, with Remesh Studio's engine, and a preview that is the STL.
+
+- **Even remesh,** a new switch for Solid tubes on the Export tab, on in Tree mode: after the skin is built, its triangles are rebuilt evenly on its own surface by Remesh Studio's engine (pmp-library's isotropic remeshing, as WebAssembly), at 3/4 of the grid spacing. It takes out the staircase of facets on thin veins and keeps the flat base's rim sharp. On Tree mode's default tree at Fine: sharp creases above the bed (faces turned over 45°) 38 → 2, grain (the mean angle between neighbouring faces) 6.39° → 3.21°, watertight and in one piece, at about 3× the triangles and 20–30 s more.
+- **Preview print is built as the STL will be,** at your Detail and with the remesh, not at Draft: Tree mode's default tree previews in 13 s at Normal.
+- Tried and left out: pulling the skin's corners onto the tubes' exact surface. It smoothed the grain, but made a ragged seam ring where roots meet the trunk (117 creases, 460 with refining), where the fillet's width changes from one tube to the next.
+- The estimate on the Export tab counts the remesh's triangles.
+
 ## 1.6.0 2026-11-30
 
 See the print before you export it, and smooth it to taste, after Gil's 1.5.0 trees showed a ring at the trunk's foot, grain on thin veins and knobby small forks.

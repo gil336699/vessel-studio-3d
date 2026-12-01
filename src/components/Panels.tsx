@@ -208,11 +208,11 @@ export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillet, setFillet, smoothing, setSmoothing, preview, setPreview, previewNote, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOpen, detail, setDetail, tubes, setTubes, flat, setFlat, flatOff, fillet, setFillet, smoothing, setSmoothing, even, setEven, preview, setPreview, previewNote, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
   s: Settings; onStl: () => void; on3mf: () => void; onObj: () => void; onNet: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
   detail: Detail; setDetail: (d: Detail) => void; tubes: 'subd' | 'voxel'; setTubes: (t: 'subd' | 'voxel') => void
   flat: boolean; setFlat: (on: boolean) => void; flatOff: string | false; fillet: number; setFillet: (v: number) => void
-  smoothing: number; setSmoothing: (v: number) => void; preview: boolean; setPreview: (on: boolean) => void; previewNote: string
+  smoothing: number; setSmoothing: (v: number) => void; even: boolean; setEven: (on: boolean) => void; preview: boolean; setPreview: (on: boolean) => void; previewNote: string
   fit: boolean; setFit: (on: boolean) => void; fitTo: number; setFitTo: (mm: number) => void
   transparent: boolean; setTransparent: (on: boolean) => void
   exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
@@ -221,7 +221,7 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
   return <>
     <Section title="To print" tip="The veins as closed tubes, ready for a slicer.">
       <SwitchField label="Preview print" checked={preview} unavailable={nothing}
-        tip="Show the tubes as they will print in place of the veins: Smooth or Solid, with the fillets, smoothing and flat base set here, at Draft detail. It builds again when a setting changes (5)." onChange={setPreview} />
+        tip="Show the tubes as they will print in place of the veins, exactly as the STL will be: the same tubes, Detail, fillets, smoothing, remesh and flat base. It builds again when a setting changes (5)." onChange={setPreview} />
       {preview && previewNote && <p className="hint">{previewNote}</p>}
       {s.mode === 'surface' && <Segmented label="Print" value={joined && !open ? 'joined' : 'alone'} onChange={v => setJoined(v === 'joined')} options={[
         { value: 'alone', label: 'Veins alone', tip: 'Just the veins, as one lattice where they join: a lamp shade or a vase of veins.' },
@@ -246,6 +246,8 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
         tip="Round the joints where veins meet, as a branch swells into a collar where it leaves its trunk: the fillet's size as a share of the thinner vein's radius. 0 is none; 0.6 suits most trees; more blends forks and the trunk's foot further. A trunk runs on through its forks, so only its branches get a collar." onChange={v => setFillet(Math.round(v * 100) / 100)} />
       <RangeField label="Surface smoothing" value={smoothing} min={0} max={10} step={1} digits={0} unavailable={tubes === 'subd' && 'Smooth tubes are smooth surfaces already.'}
         tip="Smoothing passes over the Solid skin, which nearly keep its volume: more takes out the grain on thin veins and big prints. 2 is the default; Tree mode uses 4." onChange={v => setSmoothing(Math.round(v))} />
+      <SwitchField label="Even remesh" checked={even && tubes === 'voxel'} unavailable={tubes === 'subd' && 'Smooth tubes are even already. Even remesh is for Solid tubes.'}
+        tip="Rebuild the Solid skin's triangles evenly, on its own surface (Remesh Studio's engine): no staircase of facets on thin veins, no creases where roots meet a trunk, and the flat base's rim stays sharp. About 3× the triangles, and a few seconds to tens of seconds more." onChange={setEven} />
       <SwitchField label="Flat base" checked={flat} unavailable={flatOff}
         tip={tubes === 'subd' ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
         onChange={setFlat} />
