@@ -84,7 +84,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 
 ### Tree mode
 
-Choose **Tree** under Where veins grow, then press Grow. The tree grows up its trunk into a crown made from its measurements, climbing at 45° or more, and roots grow across the bed and climb to the trunk's side.
+Choose **Tree** under Where veins grow, then press Grow. The tree grows up its trunk into a crown made from its measurements, climbing at 45° or more, and roots grow across the bed. With Solid tubes, the roots climb to the trunk's side. With Smooth tubes, each root runs along the bed into the trunk's foot as a tube of its own.
 
 | Control | What it sets | Default |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment
 
 ### Preview and smoothing (1.6.0)
 
-**Preview print** (Export tab, key 5) shows the printable tubes in the view, as set below it, at Draft detail; it builds again in the export worker when a setting changes. For Solid tubes, **Fillet size** (0–1.5 of the thinner vein's radius) rounds the forks and the trunk's foot, **Surface smoothing** (0–10 passes) takes out grain, and **Finest** detail suits big prints. **Stub length** (Grow tab) leaves out longer twigs. In Tree mode, **Climb from**, **Climb to** and **Collar** set how the roots meet the trunk.
+**Preview print** (Export tab, key 5) shows the printable tubes in the view, as set below it, at Draft detail; it builds again in the export worker when a setting changes. For Solid tubes, **Fillet size** (0–1.5 of the thinner vein's radius) rounds the forks and the trunk's foot, **Surface smoothing** (0–10 passes) takes out grain, and **Finest** detail suits big prints. For Smooth tubes, **Joint size** (0–1) softens the forks. **Stub length** (Grow tab) leaves out longer twigs. In Tree mode, **Climb from**, **Climb to** (Solid tubes) and **Collar** set how the roots meet the trunk.
 
 | Preset | Preview, Smooth | Solid | Solid with fillets |
 | --- | --- | --- | --- |
@@ -155,6 +155,27 @@ A quick test rebuilt three MultiPipe examples from their paths. Each STEP was ch
 | Tree mode's tree, through the Export tab | 3,102 | 4.4 MB, made in 0.1 s | the same, 141.4 mm tall (179.95 mm with Fit to height at 180) | about 1.6 % of the surface, where the roots climb the trunk |
 
 Each solid's volume is within 0.7 % of the Smooth STL's. The STEP follows Fit to height as the STL does. It holds the veins only, and it has no flat base yet, so its undersides stay round. Where tubes pass through each other, the STEP crosses itself too. Join them in your CAD app, or use Solid tubes for printing.
+
+### Joint size and roots for Smooth tubes (1.10.0)
+
+**Joint size** (0–1) sets how soft the forks of Smooth tubes are, as MultiPipe's EndOffset does. Each branch's first ring sits further out past where it leaves its tube, so the blend is longer:
+
+- 0 is the tight fork from before.
+- 0.5 is a soft one.
+- 1 is a long one.
+
+The STEP and the OBJ SubD net use it too.
+
+**Tree mode's roots** climb alongside the trunk with Solid tubes. SubD pipes can't join tubes that run alongside each other without crossing, so with Smooth tubes, and in every SubD net and STEP, each root now runs along the bed into the trunk's foot as a tube of its own. Measured on Tree mode's tree:
+
+| | 1.9.0 (roots climb) | 1.10.0 (roots on the bed) |
+| --- | --- | --- |
+| Crossing pairs inside a piece | 1,514 | 0 |
+| Pieces | 1 | 11: the trunk and crown, and 10 roots |
+| STEP in OpenCascade | 1 solid that crosses itself | 11 valid solids; joined one at a time, 1 valid solid (1 shell, no free edges) |
+| Preview print, Smooth tubes | built in 0.4 s | built in 0.4 s |
+
+The pieces overlap at the trunk's foot. Your slicer joins them as it slices. In a CAD app, join them with Combine (Fusion) or BooleanUnion (Rhino). With Joint size at 0 to 1, the MultiPipe examples above stay one closed piece that never crosses itself.
 
 ### Editing the tubes in another app
 
@@ -230,7 +251,7 @@ Each solid's volume is within 0.7 % of the Smooth STL's. The STEP follows Fit to
 | --- | --- | --- |
 | STL | Binary STL of the tubes, at their Murray widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed. Solid: each segment a round cone, all joined into one watertight solid, with rounded joints if Fillets is on. With Flat base, cut flat at the middle of the lowest vein. With the model (on the surface), the model's triangles too. | mm |
 | 3MF | The same tubes with their colours: one part, or one for each interwoven system. With the model, the model is a second part of the same object. | mm |
-| STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. It follows Fit to height. It holds the veins only, with no flat base yet. | mm |
+| STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. In Tree mode, the trunk and each root are solids of their own that overlap at the foot; join them in your CAD app. It follows Fit to height and Joint size. It holds the veins only, with no flat base yet. | mm |
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
 | OBJ centre lines | Every vein point, and each segment as a line, in groups named for the system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
 | PNG | The view as shown, at 1×, 2× or 4× the screen's size, with or without the background. | px |
@@ -524,7 +545,7 @@ Each preset as above, its Smooth tubes made at Normal detail by the app's code i
 | Two interwoven | 54,292 quads | 1,737,344 | 0.34 s | 1.2 % | 275 | 567 | 2 |
 
 - Every net is closed, every face a quad, with as many separate pieces as the veins have: one, or one for each root system or interwoven system. Now and then a fork has more branches than its tube has faces nearby: such a branch starts inside its tube as a closed piece of its own, which your slicer joins. Grown to the end, with Loops on or off, every preset above came out with no such piece in all 54 runs (eight presets, three seeds each); of 500 random networks built to be awkward, 31 had one or more.
-- **Where the surface crosses itself.** Mostly where branches leave a tube close together, and at some bumps, or where thick vessels split within a short distance, as at an organ's hilum or the top of the heart where its veins start. A few are veins that pass through each other. A slicer joins crossing tubes as it slices (the heart's veins sliced with no warnings). A CAD app's ToNURBS, or a boolean or shell on a STEP solid, may fail there. In Tree mode, the roots climb the trunk alongside it, so its tree crosses itself on about 1.6 % of its surface at the trunk's foot. Lattice and Inlet to outlet are dense webs of loops, with short veins between their forks: use Solid tubes for those.
+- **Where the surface crosses itself.** Mostly where branches leave a tube close together, and at some bumps, or where thick vessels split within a short distance, as at an organ's hilum or the top of the heart where its veins start. A few are veins that pass through each other. A slicer joins crossing tubes as it slices (the heart's veins sliced with no warnings). A CAD app's ToNURBS, or a boolean or shell on a STEP solid, may fail there. In Tree mode, Smooth tubes run each root along the bed into the trunk's foot as a tube of its own (1.10.0), so no piece crosses itself. The pieces overlap there, and your slicer or CAD app joins them. Before, the roots climbed the trunk alongside it, and the tree crossed itself on about 1.6 % of its surface. Lattice and Inlet to outlet are dense webs of loops, with short veins between their forks: use Solid tubes for those.
 - **Bumps and twigs left out.** A twig too short to clear the tube it leaves grows out of the face that looks at its tip, as a small bump about 0.2 mm taller than the vein, as Solid tubes show it. Only a twig wholly inside its tube is left out. (1.2.0 left out every short twig, and most stuck out by 0.5 to 1 mm.)
 - **Widths.** Along straight and tapered runs the surface is within 1.5 % of each vein's width. At bends it rounds the inside and outside a little: 91 to 108 % at a bend six times the vein's radius, 81 to 113 % at three times, and about half to one and a quarter on a sharp zigzag.
 - **Shallow forks.** A branch that leaves its tube at a narrow angle grows out of it where it clears it, so the crotch starts a little further along than the veins meet. A twig right at such a fork can fall just outside the smooth surface: 30 of the tree's 93 twigs left out, and 4 of the organ's 31.

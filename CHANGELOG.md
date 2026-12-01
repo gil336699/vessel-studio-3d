@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.10.0 2026-12-01
+
+Softer forks and clean solids for Smooth tubes. This follows a rebuild of three MultiPipe examples and Tree mode's tree.
+
+- **Joint size** (Export, To print, for Smooth tubes, 0 to 1) sets how soft the forks are, as MultiPipe's EndOffset does:
+  - Each branch's first ring sits further out past where it leaves its tube, so the blend is longer.
+  - 0 is the tight fork from before, and 0.5 is a soft one.
+  - STEP NURBS and the OBJ SubD net use it too.
+- **Tree mode with Smooth tubes:** each root now runs along the bed into the trunk's foot as a tube of its own, instead of climbing alongside the trunk.
+  - Before, the climbs crossed the trunk's skin: 1,514 crossing pairs on Tree mode's tree, about 1.6 % of its surface. Now no piece crosses itself.
+  - The pieces overlap at the foot. Your slicer joins them, and in a CAD app you join them with Combine (Fusion) or BooleanUnion (Rhino).
+  - In OpenCascade, the tree's 11 solids join into one valid solid.
+  - Climb from and Climb to are for Solid tubes, which still climb.
+- **STEP NURBS** says how many solids it made, and how to join them when there are several.
+
 ## 1.9.0 2026-12-01
 
 The tubes as NURBS for CAD. This follows a quick test against three MultiPipe examples (a Y with an elliptical cross-section, a three-arm node and a mesh tree) and Tree mode's tree.
