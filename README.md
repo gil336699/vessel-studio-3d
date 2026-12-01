@@ -9,7 +9,8 @@ Vessel Studio 3D is a browser app that grows blood vessels, roots, coral and tre
 - **Min rise** makes every vein climb at least a set angle, as a plant holds its branches at an angle to gravity, so the veins print with no supports. Measurements shows how a design prints: its flattest rise, its balance, its footprint and its height.
 - **Smooth centre lines, Smooth taper and Fillets** give a grown tree clean joints, like Rhino's MultiPipe: veins without zig-zag, an even taper, and collars where branches leave their trunks.
 - Use one of seven built-in models, or open your own STL, or shape a tree in **Tree mode**: a Fir, Goblet or Round crown from a few measurements, with roots across the bed, set up to print with no supports.
-- Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, or 3MF with a coloured part for each system). Export the smooth tubes as NURBS solids for CAD apps (STEP), their SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
+- **Curves first, then the surface.** The veins are a network of curves, drawn as lines with a dot at each node, where three or more meet, and a ring at each open end. Refine them, then turn on the **Surface**: smooth SubD tubes built round the curves as Rhino's MultiPipe builds them, with its settings (Node, Strut and End size, Joint size, Segment, Kink angle, Cap type, Fit and the subdivision level). It builds again as you change them, or the curves.
+- Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, OBJ, or 3MF with a coloured part for each system). Export the smooth tubes as NURBS solids for CAD apps (STEP), their SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
 
 It is the 3D companion of [Vessel Studio](https://github.com/gil336699/vessel-studio), which grows veins inside 2D shapes.
 
@@ -39,10 +40,11 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 - **The model** fills the window, and everything else floats over it on glass. Drag to orbit, right-drag to pan, and scroll to zoom.
 - **Left:** tabs.
   - **Model:** Inside or On the surface, the model and its size, the attractors and the roots.
-  - **Grow:** presets, systems and growth.
-  - **Look:** widths, smoothing, colours and how the model is drawn.
-  - **Export:** STL and 3MF to print, with Smooth or Solid tubes, fillets and a flat base; STEP NURBS for CAD; the OBJ SubD net; OBJ centre lines; pictures and projects.
-- **Top:** the Roots tool, with a button for each system when there are two or three. Then switches for what's shown (Veins, Attractors, Model, Roots), Fit, and the Front, Side and Top views.
+  - **Grow:** presets, systems, growth, and Refine curves: Leave out stubs and Smooth centre lines.
+  - **Surface:** Show the surface, the curves over it, Smooth or Solid tubes, Detail and a flat base; the sizes (Murray's law, Even, or Node and strut); MultiPipe's settings for Smooth tubes; fillets and smoothing for Solid tubes.
+  - **Look:** colours and how the model is drawn.
+  - **Export:** STL, 3MF and OBJ to print; STEP NURBS for CAD; the OBJ SubD net; OBJ centre lines; pictures and projects.
+- **Top:** the stage, **Curves** or **Surface** (5). Then the Roots tool, with a button for each system when there are two or three. Then switches for what's shown (Veins, Attractors, Model, Roots), Fit, and the Front, Side and Top views.
 - **Bottom:** the dock, with Grow or Pause, Step, Reset, the status, and Undo and Redo.
 - **Right:** measurements: the model's size and volume or area, vein points, forks, ends or joins, loops or dead ends, the closest gap between systems, roots, attractors left, total length, the widest vein, steps and speed. Once growth pauses, **To print** adds the flattest rise, the segments under 45°, the balance, and the tubes' footprint and height.
 - On a tablet the panels sit side by side below the model. On a phone everything is in one column, with the model first.
@@ -54,7 +56,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 - A three-step quick start shows on the first visit. The **?** button lists every shortcut and brings the quick start back.
 - When growth stops, the status says why and what to try. A few attractors left is normal ("all but 10 of 3,000 attractors are reached; no vein has a clear path to the rest"). When most are left, it says the model may be too thin or the roots boxed in, and what to change. With Min rise on, it says the rest can't be reached climbing that steeply, and that a lower Min rise or a root further down reaches more.
 - Opening a project over grown veins that aren't saved asks first, in the app's own dialog. Closing or reloading the page asks too, in the browser's. A dot by the title shows unsaved changes. Undo brings the veins back after Reset.
-- Tips too thin to print are flagged on the Look and Export tabs. Under 0.8 mm suits only resin printers, and under 0.3 mm is too thin for most printers.
+- Tips too thin to print are flagged on the Surface and Export tabs. Under 0.8 mm suits only resin printers, and under 0.3 mm is too thin for most printers.
 - Opening an STL reports its triangles, its size and whether it is closed or open. An open model grown Inside has its openings capped flat, and the status says so. A model under 20 mm or over 1 m asks you to check its size, as STL files carry no units.
 
 ## Workflow
@@ -63,21 +65,22 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 2. **Pick a preset** on the Grow tab. Each sets the growth and a look, with its lengths fitted to the model's size from a 100 mm reference. A preset brings its own model, unless you've opened an STL of your own: then it keeps yours. On your STL, the roots go where it suits best: the deepest point inside, the point farthest from an open rim, or the top of a closed model. Lattice and Roots round a pot put six roots along the rim, or round the top of a closed model.
 3. **Place roots** if you like: press O for the Roots tool and click the model. Inside, a root enters where you click, as an artery enters an organ. Choose **In the middle** (or Shift-click) to start it deep inside instead. With two or three systems, pick A, B or C first.
 4. **Grow:** press Space, or Grow. Growth settings change live while veins grow. Settings that place the attractors again start the veins over: the attractor settings, Where veins grow, the systems, and a new model or size.
-5. **Look:** Murray's law or even widths, the tip and widest widths in mm, and colours.
-6. **Export** on the Export tab, or save a project to carry on later exactly where it stopped.
+5. **Refine the curves** on the Grow tab: Leave out stubs and Smooth centre lines. The view shows the network as curves, its nodes as dots and its open ends as rings.
+6. **Turn on the surface:** Surface above the model, or 5. Tune it on the Surface tab: the widths by Murray's law, even, or Node and strut, and MultiPipe's settings. It builds again whenever the curves or a setting change.
+7. **Export** on the Export tab, or save a project to carry on later exactly where it stopped. Colours are on the Look tab.
 
 ### Printing
 
 - **Print with no supports:** set **Min rise** (Grow tab) to 45°, and put the roots at the bottom, since veins can only climb. Every step then climbs at least 45° from level, the angle most printers build without supports. **To print** in Measurements checks it once growth pauses: Under 45° reads 0. The MakerWorld contest's grown jewelry tree was made this way and sliced with no supports.
 - **To print** also gives the **balance**: how far the veins' centre of mass sits from the upright line through the middle of the roots, each tube weighing its length × its radius². Near 0, a tree stands steady on its trunk. **Footprint** and **height** are the tubes' own, as they print.
-- **Smooth centre lines** and **Smooth taper** (Look tab) and **Fillets** (Export tab, Solid tubes) make a grown tree print with clean joints: see Controls. The contest tree used all three, with Min rise at 45° and Flat base.
-- **Flat base** (Export tab) cuts the tubes flat at the middle of the lowest vein, so the veins lying lowest, such as a trunk's foot, sit flat on the bed instead of on a round edge. Solid tubes are cut on their grid. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed. It's off when surface veins print with the model, whose own base stands on the bed.
+- **Smooth centre lines** (Grow tab), **Smooth taper** (Surface tab) and **Fillets** (Surface tab, Solid tubes) make a grown tree print with clean joints: see Controls. The contest tree used all three, with Min rise at 45° and Flat base.
+- **Flat base** (Surface tab) cuts the tubes flat at the middle of the lowest vein, so the veins lying lowest, such as a trunk's foot, sit flat on the bed instead of on a round edge. Solid tubes are cut on their grid. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed. It's off when surface veins print with the model, whose own base stands on the bed.
 - **Tubes: Smooth or Solid.** Smooth, the default, builds SubD tubes, like Rhino's MultiPipe: a clean net of quads round the veins, subdivided into a smooth surface. Each vein keeps its width along straight and tapered runs (within 1.5 %), forks blend smoothly, and files are lighter (the heart's veins: 737,728 triangles, made in 0.1 s). Where two tubes pass through each other, the smooth surface crosses itself there; your slicer joins them as it slices, and the heart's veins sliced with no warnings. Solid builds every tube together on a fine grid, as before 1.2: one watertight solid that never crosses itself, in a larger file (1,016,340 triangles, 3.1 s).
-- **STL** holds the tubes, in millimetres, closed.
+- **STL** holds the tubes, in millimetres, closed. **OBJ** holds the same closed mesh, each system its own object.
 - **3MF** holds the same tubes with their colours. Interwoven systems are each their own part, for multi-colour printers.
 - **On the surface**, choose **Veins alone** for a lattice, such as a lamp shade or a vase of veins, or **With the model** for the model with raised veins. With the model, the two are parts of one object, and the slicer joins them as it slices. An open sheet has no thickness, so it prints veins alone.
 - **The underside stays clear.** On a closed model, veins don't grow on the skin it stands on, nor nearer the bed than the edge clearance, so it sits flat on the bed, and a part resting just above another, as a pot in its saucer, isn't joined to it by veins.
-- **Detail** sets how fine the tube surface is: Draft, Normal or Fine. With Smooth tubes, that is how many times the net is subdivided: once, twice or three times, each time making four quads of one. The Export tab estimates the triangles and the file size before you export.
+- **Detail** (Surface tab) sets how fine the tube surface is: Draft, Normal, Fine or Finest. With Smooth tubes, that is the subdivision level: how many times the net is subdivided, once to four times, each time making four quads of one. The Export tab estimates the triangles and the file size before you export.
 - **Tip width:** about 0.8 mm for a filament printer with a 0.4 mm nozzle, about 0.3 mm for resin.
 - **Edge clearance** keeps vein centre lines that far from the wall. To keep whole tubes inside the skin, make it more than half the widest vein near the wall.
 - **Interwoven systems** keep at least the Gap between their tube surfaces with Solid tubes: tubes narrow where they pass closer. Smooth tubes can come a little nearer at a few spots, where the smooth surface rounds a bend: with a 0.6 mm Gap, the closest was 0.50 mm. Use Solid when the systems must never come nearer than the Gap.
@@ -94,11 +97,11 @@ Choose **Tree** under Where veins grow, then press Grow. The tree grows up its t
 | Trunk height, Trunk width | Bare trunk below the crown, and the room it grows up through | 8 mm, 14 mm |
 | Roots, Spread, Count | Roots across the bed from the trunk's foot, how far they reach, and their attractors | on, 84 mm, 800 |
 
-Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment 3 mm, Keep heading 0.55, Pull 0.15 up, Wiggle 0.02, Min rise 45°, tips 3 mm, widest 12 mm, Murray's exponent 2, scaled to the crown's height), smooth centre lines and taper, and, on the Export tab, Solid tubes with Fillets and Flat base. These are the values of the contest's jewelry tree. Each root climbs to the trunk at 48–66°, each at its own height, and the trunk's foot widens by half into a collar. **Fit to height** (Export tab) scales the print to your printer's height.
+Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment 3 mm, Keep heading 0.55, Pull 0.15 up, Wiggle 0.02, Min rise 45°, tips 3 mm, widest 12 mm, Murray's exponent 2, scaled to the crown's height), smooth centre lines and taper, and, on the Surface tab, Solid tubes with Fillets and Flat base. These are the values of the contest's jewelry tree. Each root climbs to the trunk at 48–66°, each at its own height, and the trunk's foot widens by half into a collar. **Fit to height** (Export tab) scales the print to your printer's height.
 
 ### Preview and smoothing (1.6.0)
 
-**Preview print** (Export tab, key 5) shows the printable tubes in the view, as set below it, at Draft detail; it builds again in the export worker when a setting changes. For Solid tubes, **Fillet size** (0–1.5 of the thinner vein's radius) rounds the forks and the trunk's foot, **Surface smoothing** (0–10 passes) takes out grain, and **Finest** detail suits big prints. For Smooth tubes, **Joint size** (0–1, 0.5 to start) softens the forks. **Stub length** (Grow tab) leaves out longer twigs. In Tree mode, **Climb from**, **Climb to** (Solid tubes) and **Collar** set how the roots meet the trunk.
+**Preview print** (since 1.11.0, the Surface stage, key 5) shows the printable tubes in the view, as set below it, at Draft detail; it builds again in the export worker when a setting changes. For Solid tubes, **Fillet size** (0–1.5 of the thinner vein's radius) rounds the forks and the trunk's foot, **Surface smoothing** (0–10 passes) takes out grain, and **Finest** detail suits big prints. For Smooth tubes, **Joint size** (0–1, 0.5 to start) softens the forks. **Stub length** (Grow tab) leaves out longer twigs. In Tree mode, **Climb from**, **Climb to** (Solid tubes) and **Collar** set how the roots meet the trunk.
 
 | Preset | Preview, Smooth | Solid | Solid with fillets |
 | --- | --- | --- | --- |
@@ -219,6 +222,53 @@ At Joint size 0 they fall by 15 % (121,526 to 103,121), and at 1 by 17 % (127,07
 
 About half of what is left, 54,881 pairs, is where the veins' own tubes overlap: two veins that are not neighbours at a fork pass through each other. Inlet to outlet is mostly this: its two trees often run side by side, a thin vein inside a thicker one, joined by short links. Separate tubes cross there however they are built. Solid tubes build them as one solid instead. Growing the veins further apart (a longer kill distance or thinner veins), or a build that merges such tubes into one, would help. The other half is made by SubD: mostly Lattice's thick loop joins that run alongside their tubes, twigs whose faces move less than 4 radii, and branches that leave one point close together.
 
+### Curves, then the surface (1.11.0)
+
+![Vessel Studio 3D's two stages, on the first design, zoomed in. Left, Curves: the veins as a network of red lines, a dark dot at each fork and a ring at each tip. Right, Surface: the same veins as smooth red SubD tubes, with the curves drawn faintly over them in dark ink.](docs/two-stages.jpg)
+
+The app works in two stages, as a MultiPipe workflow does:
+
+1. **Curves.** The view shows the veins as a network of curves: a line for each vein in its system's colour, a dark dot at each node, where three veins or more meet, and a ring at each open end. Refine them on the Grow tab with Leave out stubs and Smooth centre lines.
+2. **Surface.** **Curves | Surface** above the model, or 5, turns on the surface: the tubes built round the curves, as they will print. The curves stay on it in dark ink, dimmed to start (Show, Dim or Hide). It builds again whenever the curves or a setting change: Smooth tubes at Draft detail first, then at your Detail half a second after the last change. While veins grow, the view shows round cones until growth pauses.
+
+MultiPipe's settings for Smooth tubes are on the Surface tab, with the sizes and Detail. At their starting values the tubes are the same as before, bit for bit, on every preset, the first design and Tree mode.
+
+| Setting | What it does | Starts at |
+| --- | --- | --- |
+| Width rule: Node and strut | MultiPipe's Node, Strut and End size: radii at the nodes, along the struts and at the open ends. A strut eases from a node's or an end's size to its own within twice the bigger of the two. | Murray's law |
+| Joint size | How soft the forks are, as MultiPipe's EndOffset. | 0.5 |
+| Segment | How far apart the rings are along each tube, so how dense the net is. | Auto |
+| Kink angle | A bend sharper than this turns at a mitred ring, stretched across the bend to keep the tube's width, with a ring on each leg far enough out to stay clear of it. The mitre is fitted, so the corner is sharp. | Off (180°) |
+| Cap type | Round; Flat, a ring as wide just past the end, then a flat face; or None, open. | Round |
+| Fit | The rings move so the smooth surface runs through the vein at each ring. A ring's limit takes a sixth of each neighbour's centre and four sixths of its own, so that is solved for. The rings round each fork, and beside each mitre, stay. | Off |
+| Detail | The subdivision level, 1 to 4. | Normal (2) |
+
+On simple veins, as the tests check them:
+
+| | Before | 1.11.0 |
+| --- | --- | --- |
+| A 90° bend: how far the tube reaches past the corner, of a mitred square pipe's reach | 39 %, flowing round | 85 % with Kink angle |
+| A 120° bend | folds through itself: 69 crossing pairs | none with Kink angle |
+| A wave about as tight as the tube (radius 1 mm, swinging 1.6 mm either side every 8 mm): the surface's distance from the vein | 0.65 to 1.17 mm | 0.87 to 1.02 mm with Fit |
+| How much of the end is flat to within 0.02 mm, across its radius | 23 %, round | 85 % with Flat |
+
+In the real app (the production build, in Chrome), on the first design, the surface showed at Draft detail in about 0.35 s and at Normal in 1.1 s. Every STL and OBJ exported read back closed, with no open edge: as it starts, with Flat caps, Segment 3 mm, Kink angle 40° and Fit, and with Node and strut. The STEP with those settings had 34,106 NURBS faces in 1 closed solid. With Cap type None the STL had 22,288 open edges, and the status said why.
+
+Each setting on its own, on every preset, the first design and Tree mode, grown as the app grows them and built at Normal detail and Joint size 0.5 (97,511 crossing pairs inside a piece at the starting values, as 1.10.2):
+
+| Setting | Crossing pairs inside a piece | Against the start |
+| --- | --- | --- |
+| Segment 3 mm | 94,662 | −2.9 %, with a net 28 % lighter |
+| Segment 0.5 mm | 105,572 | +8.3 %, with a net 52 % heavier |
+| Kink angle 60° (439 kinks) | 97,527 | 0.0 % |
+| Kink angle 30° (3,803 kinks) | 97,858 | +0.4 % |
+| Cap type Flat | 102,018 | +4.6 %, up to +27 % on Two interwoven |
+| Cap type None | 93,216 | −4.4 %, open at the ends |
+| Fit | 97,679 | +0.2 % |
+| Segment 3 mm, Kink angle 30°, Flat and Fit together | 100,080 | +2.6 % |
+
+Every design stays closed (but for None) and in as many pieces as at the start, and Tree mode crosses itself nowhere with any of them. Volumes stay within 2.7 % of the start. Two mistakes found on the way were fixed before the release. Fit first moved the rings round each fork too, which tipped each branch's face into the branch, and it more than doubled the crossings on most designs. And with Fit and Kink angle together, the rings beside each mitre were fitted too, which pinched the tube there: the four settings together crossed twice as much as at the start.
+
 ### Editing the tubes in another app
 
 ![Surface vessels on the heart as smooth SubD tubes, with the net's edges drawn on them as Rhino draws a SubD: trunks run on through their forks, branches grow out of their sides, and every face is a quad.](docs/subd-pipes.jpg)
@@ -291,15 +341,16 @@ About half of what is left, 54,881 pairs, is where the veins' own tubes overlap:
 
 | Export | Contents | Units |
 | --- | --- | --- |
-| STL | Binary STL of the tubes, at their Murray widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed. Solid: each segment a round cone, all joined into one watertight solid, with rounded joints if Fillets is on. With Flat base, cut flat at the middle of the lowest vein. With the model (on the surface), the model's triangles too. | mm |
+| STL | Binary STL of the tubes, at their widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed (open at the ends with Cap type None). Solid: each segment a round cone, all joined into one watertight solid, with rounded joints if Fillets is on. With Flat base, cut flat at the middle of the lowest vein. With the model (on the surface), the model's triangles too. | mm |
+| OBJ | The same triangle mesh as the STL, one object for each part, numbered from its own vertices. Z is up. | mm |
 | 3MF | The same tubes with their colours: one part, or one for each interwoven system. With the model, the model is a second part of the same object. | mm |
-| STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. In Tree mode, the trunk and each root are solids of their own that overlap at the foot; join them in your CAD app. It follows Fit to height and Joint size. It holds the veins only, with no flat base yet. | mm |
+| STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. In Tree mode, the trunk and each root are solids of their own that overlap at the foot; join them in your CAD app. It follows Fit to height and MultiPipe's settings. It holds the veins only, with no flat base yet. | mm |
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
 | OBJ centre lines | Every vein point, and each segment as a line, in groups named for the system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
 | PNG | The view as shown, at 1×, 2× or 4× the screen's size, with or without the background. | px |
 | Project | The settings, the model (a built-in one by name, your STL in full), the roots, the attractors and every vein point at full precision, with the random generator's state, as `.vessel3d.json` (schema `vessel-studio-3d`, version 3, with Min rise and Tree mode; a Tree mode crown is made again from its measurements). Older files open as they grew. Growth carries on exactly where it stopped. | mm |
 
-STL, 3MF, STEP and both OBJs hold the veins, so they need Veins shown; the button says so when they're hidden.
+STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they need Veins shown; the button says so when they're hidden.
 
 ## Controls
 
@@ -317,16 +368,24 @@ STL, 3MF, STEP and both OBJs hold the veins, so they need Veins shown; the butto
 | Min rise | 0–80°, off at 0. Every grown step climbs at least this steeply from level (Up is +Z), so at 45° the veins print with no supports. A heading that climbs less turns up to the angle, keeping its compass direction. On the surface it stays in the skin's tangent plane, and a step is refused where the skin is too flat to climb, or lands flatter than the angle even when aimed once more, steeper. With Loops, a junction grows only from a vein it climbs from at the angle. Veins can only climb, so roots go at the bottom. |
 | Keep veins apart | Refuses a new point within 0.45 segments of another vein of its own system. |
 | Speed | 1–40 steps per frame. It changes how fast you see growth, not the result. |
-| Width rule | Murray's law, from the tip width at every end, or Even. |
+| Curves, Surface | The two stages (5): the curve network alone, its nodes as dots and its open ends as rings; or the tubes built round it, as they will print, with the curves over them. |
+| Curves over it | Show, Dim or Hide: the curves drawn over the surface in dark ink. Dim to start. |
+| Width rule | Murray's law, from the tip width at every end; Even; or Node and strut. |
 | Tip width, Widest | 0.05–10 mm and 0.05–30 mm: the finest veins, and a cap on the widest. |
 | Murray exponent | 1.5–4. 3 is blood vessels' value; lower thickens veins faster toward the roots. |
+| Node size, Strut size, End size | With Node and strut: MultiPipe's radii, 0.025–15 mm, where three veins or more meet, along the veins between, and at open ends (tips and roots). A strut eases from a node's or an end's size to its own within twice the bigger of the two. 0.75, 0.6 and 0.5 mm at the 100 mm reference. |
+| Joint size | Smooth tubes, 0–1, 0.5 to start. How soft the forks are, as MultiPipe's EndOffset. |
+| Segment | Smooth tubes, 0–20 mm. How far apart the rings are along each tube, as MultiPipe's Segment. 0 is Auto, about a tube's width; never closer than a fifth of a vein's segment. |
+| Kink angle | Smooth tubes, 10–180°, off at 180. A bend sharper than this turns at a mitred ring, stretched across the bend to keep the tube's width, rather than flowing round. Bends past 135°, and bends where a branch grows out, flow round. |
+| Cap type | Smooth tubes: Round, Flat or None. How a vein's free end is closed. None leaves it open, for joining in CAD; ends that couldn't join their tube always close round. |
+| Fit | Smooth tubes, off by default. The rings move so the smooth surface runs through each vein at every ring, rather than cutting inside its bends. The rings round each fork stay put. |
 | Smooth centre lines | Off by default. Once growth pauses, each point that runs on along its vein moves 0.45 of the way toward the middle of its two neighbours there, four times over. A vein runs on through a fork along its straightest branch within 46° whose width is at least half its own, or else its widest. Tips, roots, entry points and the ends of joins stay put. A point moves at most half the edge clearance (or half a segment, if more); on the surface, at most a quarter of the tip width. With Min rise, a move that would leave a grown segment flatter than it, or flatter than it was, isn't made. Not with interwoven systems. |
 | Smooth taper | Off by default. Once growth pauses, the width along each vein is its mean over 6 segments' length of the vein round it, so it narrows evenly instead of stepping down at each fork. A side branch, and any but the widest branch at a root, starts at its own width. Each vein keeps its widths at its two ends. Not with interwoven systems. |
 | Colours | System A, B and C (or Veins), Joins and Model, for the view, the picture and the 3MF. |
 | Model looks | Glass, see-through to watch veins grow inside, or Solid. |
-| Detail | Draft, Normal, Fine or Finest: 1.1, 1.6, 2.4 or 3.2 grid points across the finest tip's radius (Smooth tubes: 1–4 subdivisions). |
+| Detail | Draft, Normal, Fine or Finest: 1.1, 1.6, 2.4 or 3.2 grid points across the finest tip's radius (Smooth tubes: subdivision level 1–4). |
 | Flat base | Off by default. Cuts the STL and 3MF tubes flat at the middle of the lowest vein's centre line. Off, and saying why, when surface veins print with the model. |
-| Fit to height | Off by default. Scales the STL and 3MF about their footprint's middle and the bed, so the print stands as tall as the Print height (5–1,000 mm). |
+| Fit to height | Off by default. Scales the STL, OBJ and 3MF about their footprint's middle and the bed, so the print stands as tall as the Print height (5–1,000 mm). |
 | Fillets | Solid tubes, off by default. Rounds the joints where veins meet with a smooth minimum 0.6 of the thinner tube's radius wide. Each limb (a chain of segments from fork to fork, with a trunk running on through its forks along its straightest branch within 32° and at least 0.6 of its width) is worked out on its own and then joined to the rest. |
 
 ## Keyboard shortcuts
@@ -343,6 +402,7 @@ STL, 3MF, STEP and both OBJs hold the veins, so they need Veins shown; the butto
 | Scroll, pinch | Zoom |
 | F | Fit the model in the view |
 | 1, 2, 3, 4 | Show veins, attractors, model, roots |
+| 5 | Curves or surface |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘S, ⌘O | Save, open project |
 | Esc | Close a dialog, or leave the Roots tool |
@@ -592,6 +652,12 @@ Each preset as above, its Smooth tubes made at Normal detail by the app's code i
 - **Widths.** Along straight and tapered runs the surface is within 1.5 % of each vein's width. At bends it rounds the inside and outside a little: 91 to 108 % at a bend six times the vein's radius, 81 to 113 % at three times, and about half to one and a quarter on a sharp zigzag.
 - **Shallow forks.** A branch that leaves its tube at a narrow angle grows out of it where it clears it, so the crotch starts a little further along than the veins meet. A twig right at such a fork can fall just outside the smooth surface: 30 of the tree's 93 twigs left out, and 4 of the organ's 31.
 - **Hubs** where several thick vessels split close together, such as the tree's crown and the organ's hilum, can have creases and flat patches.
+- **MultiPipe's settings** (1.11.0):
+  - **Kink angle** mitres bends up to 135°; sharper ones, and bends where a branch grows out, flow round. A mitred corner is sharp, not a crease: at 90° it reaches 85 % of a mitred square pipe's corner.
+  - **Flat caps** cross themselves more on dense designs, where tips end close to other tubes (see the table above).
+  - **Cap type None** leaves the STL, OBJ and 3MF open at the ends, as the export says, and the STEP holds those pieces as surfaces. Choose Round or Flat to print.
+  - **Fit** leaves the rings round each fork where they are; fitted too, they tipped the branches' faces into the branches, and the tubes crossed.
+  - The Surface tab's settings, like Detail and Tubes, aren't saved in project files yet.
 
 ### Growth at larger counts
 

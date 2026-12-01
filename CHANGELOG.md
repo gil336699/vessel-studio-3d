@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.11.0 2026-12-01
+
+Two stages, as a MultiPipe workflow has them: the curve network first, then the SubD MultiPipe surface built round it, with MultiPipe's settings.
+
+- **Curves first.** The view now shows the veins as a network of curves: a line for each vein in its system's colour, a dark dot at each node (where three veins or more meet) and a ring at each open end. Before, it showed round cones as wide as the veins.
+- **Then the surface.** **Curves | Surface** above the model (or 5) turns on the surface: the tubes built round the curves, as they will print, in place of Preview print. The curves stay on it in dark ink, shown, dimmed or hidden. It builds again whenever the curves or a setting change: Smooth tubes at Draft detail first (0.35 s on the first design), then at your Detail (1.1 s).
+- **A Surface tab** holds everything about the surface: the sizes, Smooth or Solid tubes, Detail, Flat base, MultiPipe's settings and Solid tubes' settings. The widths moved there from the Look tab, and the tube settings from the Export tab. **Refine curves** on the Grow tab holds Leave out stubs and Smooth centre lines.
+- **MultiPipe's settings** for Smooth tubes, besides Joint size:
+  - **Node size, Strut size, End size:** a new width rule, Node and strut, with MultiPipe's radii at the nodes, along the struts and at the open ends.
+  - **Segment:** how far apart the rings are along each tube; 0 is Auto, as before.
+  - **Kink angle:** a bend sharper than it turns at a sharp, mitred corner. At 90° the corner reaches 85 % of a mitred square pipe's, against 39 % flowing round, and a 120° bend that folded through itself doesn't.
+  - **Cap type:** Round, as before; Flat, with a crisp rim; or None, left open for CAD.
+  - **Fit:** the surface runs through the veins rather than cutting inside their bends: within 13 % of the radius on a tight wave, against 35 %.
+  - At their starting values the tubes are the same as before, bit for bit, on every preset, the first design and Tree mode.
+  - Each setting on its own changes how much the tubes cross themselves by −4 % to +8 % over every preset and the first design, and Tree mode crosses itself nowhere with any of them. Every design stays closed but for None.
+- **OBJ** on the Export tab saves the same closed mesh as the STL.
+- When the surface is turned on again, the note no longer shows the last build's for a moment.
 ## 1.10.2 2026-12-01
 
 Smooth tubes cross themselves less at crowded forks: 17 % fewer crossing pairs over every preset and the first design.
