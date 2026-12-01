@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.0 2026-12-01
+
+- **Clean up is on for new designs.** A full factorial sweep of Stage 1's four switches showed it is the one that reliably helps. That's all 16 combinations of Clean up, Smooth centre lines, Resample and Bevel, on six presets at two sizes. It halved the surface's crossings and made the mesh 11 % lighter, and it made none of the 12 designs worse. It leaves out the twigs shorter than the tube they leave is wide (about a third of the tips at 1,500 attractors); switch it off on the Grow tab to keep them.
+- **Projects keep what they had.** A project saved before Clean up existed (1.13.0) opens with it off, as it grew; one saved since keeps its own setting.
+
 ## 1.14.0 2026-12-01
 
 - **A progress bar shows how long a Solid surface will take.** While Solid tubes build for more than a second and a half, a bar under the stage buttons says which step it's on (the tubes, then evening out the triangles) and about how long is left. It shows for the surface in the view and for STL, 3MF and OBJ exports. Before, the view only said "Building the surface…".

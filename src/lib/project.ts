@@ -85,6 +85,8 @@ export function parseProject(text: string): Design {
   if (!isNum(f.version) || f.version < 1) throw new ProjectError('This project file has no version, so it can’t be read.')
   if (f.version > VERSION) throw new ProjectError(`This project was saved by a newer Vessel Studio 3D (file version ${f.version}). Reload the page to get the newest version, then open it again.`)
   const settings = sanitizeSettings(f.settings)
+  // Clean up starts on (1.15.0). A file saved before it existed (1.13.0) grew without it, and opens as it was.
+  if (!(f.settings && typeof f.settings === 'object' && 'clean' in f.settings)) settings.clean = false
   const m = f.model as Record<string, unknown> | null
   let model
   if (m && typeof m.builtIn === 'string') {

@@ -39,7 +39,8 @@ export type Settings = {
   // curve, and corners cut back `bevelSize` mm and closed in `bevelSegments` pieces (a right angle's; 1 is a chamfer).
   resample: boolean; spacing: number; bevel: boolean; bevelSize: number; bevelSegments: number
   // Clean up (lib/check), once growth pauses: duplicates and zero-length segments out, gaps welded, very short segments
-  // collapsed, and twigs shorter than the tube they leave is wide left out.
+  // collapsed, and twigs shorter than the tube they leave is wide left out. On to start (1.15.0): over a full factorial
+  // sweep of Stage 1 it halved the surface's crossings and made no design worse.
   clean: boolean
   colorA: string; colorB: string; colorC: string; linkColor: string; modelColor: string
   modelLook: ModelLook
@@ -60,7 +61,7 @@ export const DEFAULTS: Settings = {
   segment: 1, kill: 2, attraction: 0, loops: false, tidy: true, tidyOpen: false, stubSegments: 2,
   inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0,
   widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, nodeSize: 0.75, strutSize: 0.6, endSize: 0.5, smoothLines: false, smoothAmount: 0.45, smoothPasses: 4, taper: false,
-  resample: false, spacing: 1, bevel: false, bevelSize: 0.4, bevelSegments: 3, clean: false,
+  resample: false, spacing: 1, bevel: false, bevelSize: 0.4, bevelSegments: 3, clean: true,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
   modelLook: 'glass',
   treeShape: 'fir', crownHeight: 160, crownWidth: 104, crownBase: 45, trunkHeight: 8, trunkWidth: 14,

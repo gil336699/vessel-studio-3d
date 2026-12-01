@@ -313,7 +313,7 @@ In the real app (the production build, in Chrome), on a network grown from 300 a
 
 ![Vessel Studio 3D's Check the curves, on a network grown from 300 attractors. Left, the Grow tab's Check the curves: no gaps, duplicate or very short segments; 63 stubs (amber), 35 close forks and 14 tubes passing through each other (violet); then, after Clean up, 27 close forks and 14 tubes passing through each other, and "Cleaned up: left out 63 stubs". Middle, the curves with each problem marked by a ring, amber or violet. Right, after Clean up: the amber rings and their stubs gone, the violet rings left.](docs/check.jpg)
 
-**Check the curves** on the Grow tab lists what may give MultiPipe trouble, once growth pauses, on the curves the surface is built from. **Show them in the view** rings each problem where it is: amber where Clean up fixes it, violet where it stays. **Clean up** fixes what it can in one click, and the check runs again on what it leaves.
+**Check the curves** on the Grow tab lists what may give MultiPipe trouble, once growth pauses, on the curves the surface is built from. **Show them in the view** rings each problem where it is: amber where Clean up fixes it, violet where it stays. **Clean up** fixes what it can, and the check runs again on what it leaves. It's on to start (1.15.0): a full factorial sweep of Stage 1's four switches (16 recipes on 12 grown networks) found it halved the surface's crossings and made no design worse. Projects saved before 1.13.0 open with it off, as they grew.
 
 | Problem | What it is | Clean up |
 | --- | --- | --- |
@@ -460,7 +460,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Resample, Point spacing | Off by default. Once growth pauses, the points along each curve are spaced evenly, 0.05–20 mm apart, the segment length to start. Each curve keeps its nodes and ends, the segment it leaves each of them by, and its corners sharper than 35°; a stretch between two kept points takes as many points as its length rounds to. With MultiPipe's Segment on Auto, the rings round each tube follow the spacing. Not with interwoven systems. |
 | Bevel corners, Bevel size, Bevel segments | Off by default. Once growth pauses, each corner along a curve (not at a node or an end) is cut back Bevel size (0.01–20 mm, 0.4 of the segment length to start) on both sides, at most half of each segment beside it, and closed in Bevel segments pieces (1–8, 3 to start): 1 cuts it straight, more round it on an arc tangent to both sides. A gentler corner takes fewer pieces, in proportion to its angle. Not with interwoven systems. |
 | Check the curves | Once growth pauses, the problems MultiPipe may have with the curves the surface is built from: gaps, duplicate and very short segments, stubs, close forks, ends inside another tube, folds, and tubes passing through each other, each with a count. Show them in the view rings each one, amber where Clean up fixes it, violet where it stays. |
-| Clean up | Off by default; one click turns it on. Once growth pauses, it drops duplicate and zero-length segments, welds gaps, collapses very short segments, and leaves out twigs shorter than the tube they leave is wide, before Resample and Bevel. Off puts them back. |
+| Clean up | On to start (1.15.0); switch it off to keep every twig, and one click turns it back on. Once growth pauses, it drops duplicate and zero-length segments, welds gaps, collapses very short segments, and leaves out twigs shorter than the tube they leave is wide, before Resample and Bevel. Off puts them back. |
 | Compare | Shaped, Both or Original, in the Curves stage (6): the shaped curves, the shaped curves over the curves as they grew (in grey), or the curves as they grew. Unavailable until something shapes the curves. |
 | Smooth taper | Off by default. Once growth pauses, the width along each vein is its mean over 6 segments' length of the vein round it, so it narrows evenly instead of stepping down at each fork. A side branch, and any but the widest branch at a root, starts at its own width. Each vein keeps its widths at its two ends. Not with interwoven systems. |
 | Colours | System A, B and C (or Veins), Joins and Model, for the view, the picture and the 3MF. |
@@ -747,7 +747,7 @@ Each preset as above, its Smooth tubes made at Normal detail by the app's code i
   - **Interwoven systems** aren't shaped: their tubes keep the Gap by narrowing where they pass close, and moving the curves could undo it.
 - **Checking the curves** (1.13.0):
   - **Close forks, ends inside another tube, folds and tubes passing through each other** are flagged, not fixed: the fixes tried made the surface cross itself more on some designs. A slicer joins crossing tubes as it slices.
-  - **Clean up leaves out stubs,** so a design has fewer twigs: 63 of 245 tips on a network grown from 300 attractors.
+  - **Clean up leaves out stubs,** so a design has fewer twigs: 63 of 245 tips on a network grown from 300 attractors, and about a third at 1,500. Switch it off (Grow tab) to keep them all.
 
 ### Growth at larger counts
 

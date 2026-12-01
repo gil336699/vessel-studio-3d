@@ -78,12 +78,23 @@ describe('project files and Min rise', () => {
   })
 })
 
+describe('project files and Clean up', () => {
+  it('start new designs with Clean up on, keep it as saved, and open files from before it existed with it off', () => {
+    expect(DEFAULTS.clean).toBe(true)
+    for (const clean of [true, false]) expect(parseProject(projectJson({ ...design(), settings: { ...design().settings, clean } }, 'test')).settings.clean).toBe(clean)
+    const before = JSON.parse(projectJson(design(), 'test'))
+    delete before.settings.clean
+    expect(parseProject(JSON.stringify(before)).settings.clean).toBe(false)
+  })
+})
+
 describe('project files saved by earlier versions', () => {
   it('open and carry on growing: a kidney saved by the app at step 25, before 1.0.0', () => {
     const text = readFileSync(new URL('../../test-fixtures/kidney-step-25.vessel3d.json', import.meta.url), 'utf8')
     expect(JSON.parse(text).version).toBe(1)
     const d = parseProject(text)
     expect(d.settings.minRise).toBe(0)
+    expect(d.settings.clean).toBe(false)
     expect(d.model.source).toEqual({ kind: 'built-in', id: 'bean' })
     expect(d.roots).toHaveLength(1)
     expect(d.attractors!.p.length / 3).toBe(3000)

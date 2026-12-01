@@ -135,7 +135,7 @@ describe('cleaning up a grown network', () => {
     expect(selfCrossings(b, { withinPieces: true }).pairs).toBeLessThan(selfCrossings(a, { withinPieces: true }).pairs)
     // The root stays, and off, or while growth runs, nothing is cleaned.
     expect(degree(clean.segs, [g.x[0], g.y[0], g.z[0]])).toBeGreaterThan(0)
-    expect(cleanedView(plain, g, s)).toBe(plain)
+    expect(cleanedView(plain, g, { ...s, clean: false })).toBe(plain)
     expect(cleanedView(plain, g, { ...s, clean: true }, false)).toBe(plain)
   })
 })
