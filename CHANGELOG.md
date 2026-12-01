@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.0 2026-12-01
+
+The tubes as NURBS for CAD. This follows a quick test against three MultiPipe examples (a Y with an elliptical cross-section, a three-arm node and a mesh tree) and Tree mode's tree.
+
+- **STEP NURBS** (Export, For other apps) saves the smooth tubes as NURBS solids for Fusion, Rhino, SolidWorks, Onshape and FreeCAD:
+  - Each quad of the SubD net becomes one smooth patch.
+  - Where the net is regular, the patch is the smooth surface exactly.
+  - The patches meet exactly, so each closed piece is one solid.
+  - Before, NURBS meant importing the OBJ SubD net into Rhino and running ToSubD and ToNURBS.
+- **Tree mode's tree:** 3,102 faces in one closed solid, 4.4 MB, made in 0.1 s. In OpenCascade (FreeCAD's kernel) it is valid, with no free edges. Fit to height scales it as it scales the STL.
+- **Not yet:** the flat base (the undersides stay round), and the model when printing with it. Where tubes pass through each other, they cross in the STEP too. In Tree mode they cross where the roots climb the trunk, on about 1.6 % of the surface.
+
 ## 1.8.0 2026-11-30
 
 Smoother roots and trunks, after a test of each fork defect in Gil's chart (A ring seam, B grain, C knobs and hooks, D short roots poking up), measured on 28 settings of Tree mode at 160–460 mm.

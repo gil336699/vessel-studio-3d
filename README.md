@@ -9,7 +9,7 @@ Vessel Studio 3D is a browser app that grows blood vessels, roots, coral and tre
 - **Min rise** makes every vein climb at least a set angle, as a plant holds its branches at an angle to gravity, so the veins print with no supports. Measurements shows how a design prints: its flattest rise, its balance, its footprint and its height.
 - **Smooth centre lines, Smooth taper and Fillets** give a grown tree clean joints, like Rhino's MultiPipe: veins without zig-zag, an even taper, and collars where branches leave their trunks.
 - Use one of seven built-in models, or open your own STL, or shape a tree in **Tree mode**: a Fir, Goblet or Round crown from a few measurements, with roots across the bed, set up to print with no supports.
-- Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, or 3MF with a coloured part for each system). Export the tubes' SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
+- Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, or 3MF with a coloured part for each system). Export the smooth tubes as NURBS solids for CAD apps (STEP), their SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
 
 It is the 3D companion of [Vessel Studio](https://github.com/gil336699/vessel-studio), which grows veins inside 2D shapes.
 
@@ -41,7 +41,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
   - **Model:** Inside or On the surface, the model and its size, the attractors and the roots.
   - **Grow:** presets, systems and growth.
   - **Look:** widths, smoothing, colours and how the model is drawn.
-  - **Export:** STL and 3MF to print, with Smooth or Solid tubes, fillets and a flat base; the OBJ SubD net; OBJ centre lines; pictures and projects.
+  - **Export:** STL and 3MF to print, with Smooth or Solid tubes, fillets and a flat base; STEP NURBS for CAD; the OBJ SubD net; OBJ centre lines; pictures and projects.
 - **Top:** the Roots tool, with a button for each system when there are two or three. Then switches for what's shown (Veins, Attractors, Model, Roots), Fit, and the Front, Side and Top views.
 - **Bottom:** the dock, with Grow or Pause, Step, Reset, the status, and Undo and Redo.
 - **Right:** measurements: the model's size and volume or area, vein points, forks, ends or joins, loops or dead ends, the closest gap between systems, roots, attractors left, total length, the widest vein, steps and speed. Once growth pauses, **To print** adds the flattest rise, the segments under 45°, the balance, and the tubes' footprint and height.
@@ -137,13 +137,32 @@ Even remesh also snaps the Solid skin onto the tubes' true surface on thin tubes
 
 Off the tubes and face angle are measured on veins under 2 mm across (under 3 grid cells at 391 mm), away from joints. The real app's export of Tree mode's tree (production build): 405,466 triangles in 14.4 s, watertight and one piece when welded (1.7.0: 413,704 in 24.2 s).
 
+### STEP NURBS (1.9.0)
+
+**STEP NURBS** (For other apps) saves the smooth tubes as NURBS solids for CAD apps, with no Rhino step in between. Each quad of the SubD net becomes one bicubic B-spline face, by Loop and Schaefer's patches:
+
+- Where the net is regular, the face is the smooth surface exactly.
+- Next to a star point, where three, five or more quads meet, it is a close fit.
+- Neighbouring faces share their edges, so each closed piece is one solid.
+
+A quick test rebuilt three MultiPipe examples from their paths. Each STEP was checked in OpenCascade 7.8, the CAD kernel inside FreeCAD:
+
+| Shape | NURBS faces | STEP | In OpenCascade | Crosses itself |
+| --- | --- | --- | --- | --- |
+| A Y with an elliptical cross-section (the net squashed to 0.6) | 122 | 0.16 MB | one closed, valid solid, no free edges | no |
+| Three arms from one node | 226 | 0.31 MB | the same | no |
+| A mesh tree, two levels of forks | 210 | 0.28 MB | the same | no |
+| Tree mode's tree, through the Export tab | 3,102 | 4.4 MB, made in 0.1 s | the same, 141.4 mm tall (179.95 mm with Fit to height at 180) | about 1.6 % of the surface, where the roots climb the trunk |
+
+Each solid's volume is within 0.7 % of the Smooth STL's. The STEP follows Fit to height as the STL does. It holds the veins only, and it has no flat base yet, so its undersides stay round. Where tubes pass through each other, the STEP crosses itself too. Join them in your CAD app, or use Solid tubes for printing.
+
 ### Editing the tubes in another app
 
 ![Surface vessels on the heart as smooth SubD tubes, with the net's edges drawn on them as Rhino draws a SubD: trunks run on through their forks, branches grow out of their sides, and every face is a quad.](docs/subd-pipes.jpg)
 
 **OBJ SubD net** saves the smooth tubes' control net: all quads, in millimetres with Z up, one object for each system. It is the same net the app subdivides to print.
 
-- **Rhino:** import the OBJ, select it, and run ToSubD. ToNURBS then makes polysurfaces for CAD.
+- **Rhino:** import the OBJ, select it, and run ToSubD. ToNURBS then makes polysurfaces for CAD, as STEP NURBS does without Rhino.
 - **Blender:** import the OBJ with Z as the up axis, and add a Subdivision Surface modifier. Checked in Blender 4.4: the heart's net (19,014 quads) subdivided twice is 304,224 quads with no open edges, and holds 8,815.9 mm³, as the app's own Smooth STL holds 8,818 mm³.
 - **Fusion:** insert the OBJ as a mesh, then in a Form, convert it with Quad Mesh to T-Splines.
 
@@ -211,12 +230,13 @@ Off the tubes and face angle are measured on veins under 2 mm across (under 3 gr
 | --- | --- | --- |
 | STL | Binary STL of the tubes, at their Murray widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed. Solid: each segment a round cone, all joined into one watertight solid, with rounded joints if Fillets is on. With Flat base, cut flat at the middle of the lowest vein. With the model (on the surface), the model's triangles too. | mm |
 | 3MF | The same tubes with their colours: one part, or one for each interwoven system. With the model, the model is a second part of the same object. | mm |
+| STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. It follows Fit to height. It holds the veins only, with no flat base yet. | mm |
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
 | OBJ centre lines | Every vein point, and each segment as a line, in groups named for the system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
 | PNG | The view as shown, at 1×, 2× or 4× the screen's size, with or without the background. | px |
 | Project | The settings, the model (a built-in one by name, your STL in full), the roots, the attractors and every vein point at full precision, with the random generator's state, as `.vessel3d.json` (schema `vessel-studio-3d`, version 3, with Min rise and Tree mode; a Tree mode crown is made again from its measurements). Older files open as they grew. Growth carries on exactly where it stopped. | mm |
 
-STL, 3MF and both OBJs hold the veins, so they need Veins shown; the button says so when they're hidden.
+STL, 3MF, STEP and both OBJs hold the veins, so they need Veins shown; the button says so when they're hidden.
 
 ## Controls
 
@@ -297,7 +317,7 @@ These rules make it fast and repeatable:
 
 - **Cached nearest points.** Each attractor's nearest vein point, and its nearest one that can see it, are cached and updated with only each step's new points, through a small k-d tree. That is exact, because vein points never move and whether one sees an attractor never changes, and ties go to the older point, as a full search would. Every vein point nearer than the one that sees an attractor is known not to see it, so new points are tested nearest first, and only until one sees it.
 - **The same result every time.** Everything is seeded, and the project file holds the whole state, the random generator's included. A test checks that a run saved half way and carried on ends bit for bit like one grown straight through. In the app, a kidney saved at step 25, reloaded and grown on ended with the same 7,074 vein points as one grown straight through. A project the app saved at 1.0.0 opens and grows on too, with a test that it always will.
-- **Workers.** Growth runs off the page and sends one frame at a time, after the page has drawn the last one. Frames carry only new points. A second worker builds the tubes and the SubD net for export. The view draws all the tubes as copies of one shape.
+- **Workers.** Growth runs off the page and sends one frame at a time, after the page has drawn the last one. Frames carry only new points. A second worker builds the tubes, the SubD net and the STEP file for export. The view draws all the tubes as copies of one shape.
 
 **An honest note on its limits:**
 
@@ -504,7 +524,7 @@ Each preset as above, its Smooth tubes made at Normal detail by the app's code i
 | Two interwoven | 54,292 quads | 1,737,344 | 0.34 s | 1.2 % | 275 | 567 | 2 |
 
 - Every net is closed, every face a quad, with as many separate pieces as the veins have: one, or one for each root system or interwoven system. Now and then a fork has more branches than its tube has faces nearby: such a branch starts inside its tube as a closed piece of its own, which your slicer joins. Grown to the end, with Loops on or off, every preset above came out with no such piece in all 54 runs (eight presets, three seeds each); of 500 random networks built to be awkward, 31 had one or more.
-- **Where the surface crosses itself.** Mostly where branches leave a tube close together, and at some bumps, or where thick vessels split within a short distance, as at an organ's hilum or the top of the heart where its veins start. A few are veins that pass through each other. A slicer joins crossing tubes as it slices (the heart's veins sliced with no warnings), but a CAD app's ToNURBS or a boolean may not make one closed solid there. Lattice and Inlet to outlet are dense webs of loops, with short veins between their forks: use Solid tubes for those.
+- **Where the surface crosses itself.** Mostly where branches leave a tube close together, and at some bumps, or where thick vessels split within a short distance, as at an organ's hilum or the top of the heart where its veins start. A few are veins that pass through each other. A slicer joins crossing tubes as it slices (the heart's veins sliced with no warnings). A CAD app's ToNURBS, or a boolean or shell on a STEP solid, may fail there. In Tree mode, the roots climb the trunk alongside it, so its tree crosses itself on about 1.6 % of its surface at the trunk's foot. Lattice and Inlet to outlet are dense webs of loops, with short veins between their forks: use Solid tubes for those.
 - **Bumps and twigs left out.** A twig too short to clear the tube it leaves grows out of the face that looks at its tip, as a small bump about 0.2 mm taller than the vein, as Solid tubes show it. Only a twig wholly inside its tube is left out. (1.2.0 left out every short twig, and most stuck out by 0.5 to 1 mm.)
 - **Widths.** Along straight and tapered runs the surface is within 1.5 % of each vein's width. At bends it rounds the inside and outside a little: 91 to 108 % at a bend six times the vein's radius, 81 to 113 % at three times, and about half to one and a quarter on a sharp zigzag.
 - **Shallow forks.** A branch that leaves its tube at a narrow angle grows out of it where it clears it, so the crotch starts a little further along than the veins meet. A twig right at such a fork can fall just outside the smooth surface: 30 of the tree's 93 twigs left out, and 4 of the organ's 31.
@@ -559,6 +579,7 @@ npm run build     # type-check and build to dist/
 
 - The method is from Runions, Lane and Prusinkiewicz (2007), *Modeling trees with a space colonization algorithm*, and, for loops, Runions, Fuhrer, Lane, Federl, Rolland-Lagan and Prusinkiewicz (2005), *Modeling and visualization of leaf venation patterns*.
 - Min rise borrows the gravitropic set-point angle of Digby and Firn (1995), *The gravitropic set-point angle (GSA): the identification of an important developmentally controlled variable governing plant architecture*, Plant, Cell & Environment 18, 1434–1440.
+- STEP NURBS makes its faces by Loop and Schaefer (2008), *Approximating Catmull–Clark subdivision surfaces with bicubic patches*, ACM Transactions on Graphics 27, 8.
 - Even remesh is Remesh Studio's engine: pmp-library (Sieger and Botsch), MIT, in `src/engine` with its license.
 - Fillets use Inigo Quilez's polynomial smooth minimum, and the Solid tubes' round cones his exact distance.
 - Join follows Kinstlinger et al. (2020), *Generation of model tissues with dendritic vascular networks via sacrificial laser-sintered carbohydrate templates*, Nature Biomedical Engineering 4, 916–932, and Nervous System's interpenetrating networks.
