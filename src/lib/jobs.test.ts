@@ -13,6 +13,7 @@ function fakeWorker() {
     make: () => { made++; return w },
     sent, made: () => made, stopped: () => stopped,
     reply: (id: number, value: string) => w.onmessage?.({ data: { id, value } } as MessageEvent),
+    progress: (id: number, step: string) => w.onmessage?.({ data: { id, progress: true, step } } as MessageEvent),
     fail: (message: string) => w.onerror?.({ message } as ErrorEvent),
   }
 }
@@ -62,5 +63,18 @@ describe('export jobs', () => {
     expect(await b).toEqual({ ok: { id: 2, value: 'fresh' } })
     run.cancel()
     expect(f.stopped()).toBe(1)
+  })
+
+  it('passes progress to the job it is for, without settling it', async () => {
+    const f = fakeWorker()
+    const run = jobRunner<{ id: number; value: string }, { id: number; progress: true; step: string }>(f.make)
+    const seen: string[] = []
+    const a = settle(run({ id: 1 }, [], m => seen.push(`a ${m.step}`))), b = settle(run({ id: 2 }))
+    f.progress(1, 'remesh'); f.progress(2, 'remesh'); f.progress(9, 'stray')
+    expect(seen).toEqual(['a remesh'])
+    expect(run.busy()).toBe(true)
+    f.reply(1, 'skin'); f.reply(2, 'net')
+    expect(await a).toEqual({ ok: { id: 1, value: 'skin' } })
+    expect(await b).toEqual({ ok: { id: 2, value: 'net' } })
   })
 })

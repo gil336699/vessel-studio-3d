@@ -12,17 +12,20 @@ export const CANCELLED = 'Cancelled for a newer build.'
 
 // cancel() stops the worker, so a long build nobody wants any more doesn't hold up the next one, and fails every job
 // still waiting with CANCELLED; the next job makes a fresh worker. Busy says whether any job is waiting.
-export function jobRunner<R extends { id: number }>(make: () => JobWorker) {
+// A worker may also send progress for a job, marked `progress: true`, before its reply: it goes to the job's onProgress.
+export function jobRunner<R extends { id: number }, P extends { id: number; progress: true } = never>(make: () => JobWorker) {
   let worker: JobWorker | null = null
-  const pending = new Map<number, { resolve: (reply: R) => void; reject: (error: Error) => void }>()
-  const run = (job: { id: number }, transfer: Transferable[] = []): Promise<R> => new Promise((resolve, reject) => {
+  const pending = new Map<number, { resolve: (reply: R) => void; reject: (error: Error) => void; onProgress?: (message: P) => void }>()
+  const isProgress = (data: R | P): data is P => (data as { progress?: unknown }).progress === true
+  const run = (job: { id: number }, transfer: Transferable[] = [], onProgress?: (message: P) => void): Promise<R> => new Promise((resolve, reject) => {
     if (!worker) {
       worker = make()
-      worker.onmessage = (event: MessageEvent<R>) => {
-        const job = pending.get(event.data.id)
+      worker.onmessage = (event: MessageEvent<R | P>) => {
+        const data = event.data, job = pending.get(data.id)
         if (!job) return
-        pending.delete(event.data.id)
-        job.resolve(event.data)
+        if (isProgress(data)) { job.onProgress?.(data); return }
+        pending.delete(data.id)
+        job.resolve(data)
       }
       worker.onerror = event => {
         const all = [...pending.values()]
@@ -30,7 +33,7 @@ export function jobRunner<R extends { id: number }>(make: () => JobWorker) {
         for (const job of all) job.reject(new Error(event.message || 'The export worker stopped.'))
       }
     }
-    pending.set(job.id, { resolve, reject })
+    pending.set(job.id, { resolve, reject, onProgress })
     worker.postMessage(job, transfer)
   })
   const cancel = () => {

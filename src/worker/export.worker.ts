@@ -11,6 +11,8 @@ export type { TubeStyle }
 // floor: a flat base at this height, or null for none; blend: Solid tubes' fillets, or 0.
 // pipe: Smooth tubes' MultiPipe settings (lib/subd). most: the triangle budget, if not the export's (the surface the
 // view shows keeps under what it can draw).
+/** Sent before a Solid skin's Even remesh: its triangles and the time the skin took. */
+export type SkinProgress = { id: number; progress: true; step: 'remesh'; triangles: number; ms: number }
 export type SkinJob = { id: number; kind: 'skin'; style: TubeStyle; parts: SkinInput[]; perTip: number; levels: number; floor: number | null; blend: number; smooth: number; even: boolean; pipe: PipeOptions; most?: number }
 export type NetJob = { id: number; kind: 'net'; parts: SkinInput[]; pipe: PipeOptions }
 export type NetPart = { name: string; positions: Float64Array<ArrayBuffer>; quads: Uint32Array<ArrayBuffer> }
@@ -67,6 +69,11 @@ scope.onmessage = async ({ data }) => {
     let parts = built.parts
     // Even remesh, for Solid tubes: the skin snapped onto the tubes' true surface away from joints, its triangles rebuilt
     // evenly on it, then the flat base's rim snapped onto the tubes' outline.
+    if (data.even && data.style === 'voxel') {
+      // The remesh's size is known now: the page's progress bar plans its time from it.
+      const triangles = parts.reduce((n, p) => n + p.indices.length / 3, 0)
+      scope.postMessage({ id: data.id, progress: true, step: 'remesh', triangles, ms: performance.now() - t0 } satisfies SkinProgress, [])
+    }
     if (data.even && data.style === 'voxel') parts = await Promise.all(parts.map(async (p, i) => {
       const segs = data.parts[i].segs
       const m = snapToTubes(await evenRemesh(snapToTubes(p, segs, voxel, data.blend, data.floor), evenSize(voxel), 60, data.floor), segs, voxel, data.blend, data.floor, 'rim')

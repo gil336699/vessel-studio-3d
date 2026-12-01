@@ -13,6 +13,7 @@ import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
 import { floorOf } from './lib/print'
 import { previewBuilds, type PreviewBuild } from './lib/preview'
+import { SPEED, learn, planOf, progressOf, skinTriangles, timeLeft, tubeArea, type Plan } from './lib/eta'
 import { FILLET, PIPE, fitHeight } from './lib/skin'
 import type { PipeOptions } from './lib/subd'
 import { rootsFor, withRoots } from './lib/tree'
@@ -22,12 +23,12 @@ import { saveFile } from './lib/saveFile'
 import { jobRunner } from './lib/jobs'
 import { inTreeMode, leaveTree, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
-import { countSamples } from './lib/tubes'
+import { BLEND_MAX_SAMPLES, MAX_SAMPLES, countSamples, tubeVoxel } from './lib/tubes'
 import { cleanedView, LINK, pinnedPoints, shapedView, veinView } from './lib/view'
 import { checkCurves, type CurveCheck } from './lib/check'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
-import type { NetJob, SkinJob, SkinResult, StepJob, TubeStyle } from './worker/export.worker'
+import type { NetJob, SkinJob, SkinProgress, SkinResult, StepJob, TubeStyle } from './worker/export.worker'
 import { version } from '../package.json'
 
 // Written into project files; it comes from package.json, so it moves with every release.
@@ -299,23 +300,59 @@ export function App() {
     return parts
   }
   // The export worker, made when first needed; each reply goes to the job that asked for it.
-  const exportJobs = useRef<ReturnType<typeof jobRunner<SkinResult>> | null>(null)
+  const exportJobs = useRef<ReturnType<typeof jobRunner<SkinResult, SkinProgress>> | null>(null)
   const jobs = useRef(0)
   // Set before anything is awaited, so a second click while the first export starts can't start another.
   const busy = useRef(false)
   // The surface in the view has a worker of its own, so a change can stop a slow build nobody wants any more without
   // stopping an export.
-  const previewJobs = useRef<ReturnType<typeof jobRunner<SkinResult>> | null>(null)
-  const runnerOf = (runner: typeof exportJobs) => runner.current ??= jobRunner<SkinResult>(() => new Worker(new URL('./worker/export.worker.ts', import.meta.url), { type: 'module' }))
-  const runJob = async (job: SkinJob | NetJob | StepJob, runner = exportJobs): Promise<Extract<SkinResult, { ok: true }>> => {
-    const reply = await runnerOf(runner)(job, job.parts.map(p => p.segs.buffer))
+  const previewJobs = useRef<ReturnType<typeof jobRunner<SkinResult, SkinProgress>> | null>(null)
+  const runnerOf = (runner: typeof exportJobs) => runner.current ??= jobRunner<SkinResult, SkinProgress>(() => new Worker(new URL('./worker/export.worker.ts', import.meta.url), { type: 'module' }))
+  const runJob = async (job: SkinJob | NetJob | StepJob, runner = exportJobs, onProgress?: (message: SkinProgress) => void): Promise<Extract<SkinResult, { ok: true }>> => {
+    const reply = await runnerOf(runner)(job, job.parts.map(p => p.segs.buffer), onProgress)
     if (!reply.ok) throw new Error(reply.message)
     return reply
   }
+  // The progress bar over the view, for a Solid build that should take more than a second and a half: its plan from
+  // the grid samples and the skin's triangles, at this computer's speeds, learnt from every build. The worker says when
+  // the remesh starts and how many triangles it has, and the plan's remesh is made again from that.
+  const [building, setBuilding] = useState<{ owner: 'view' | 'export'; t0: number; plan: Plan; remeshFrom: number | null } | null>(null)
+  const [now, setNow] = useState(0)
+  const speed = useRef(SPEED)
+  const track = (owner: 'view' | 'export', segs: Float64Array, b: PreviewBuild) => {
+    if (tubes !== 'voxel') return { onProgress: undefined, finish: () => {} }
+    const { voxel } = tubeVoxel(segs, b.perTip, fillet > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES, fillet)
+    const samples = countSamples(segs, voxel, fillet), plan = planOf(samples, skinTriangles(tubeArea(segs), voxel), b.even, speed.current)
+    const t0 = performance.now(), shown = Number.isFinite(plan.skin + plan.remesh) && plan.skin + plan.remesh > 1500
+    if (shown) { setNow(t0); setBuilding({ owner, t0, plan, remeshFrom: null }) }
+    let skinMs: number | null = null, triangles = 0
+    return {
+      onProgress: (m: SkinProgress) => {
+        skinMs = m.ms; triangles = m.triangles
+        speed.current = learn(speed.current, 'skin', samples, m.ms)
+        const remesh = m.triangles * speed.current.remesh
+        if (shown) setBuilding(p => p?.t0 === t0 ? { ...p, remeshFrom: m.ms, plan: { ...p.plan, remesh } } : p)
+      },
+      // ms: how long the worker took, or nothing when the build failed or was stopped.
+      finish: (ms?: number) => {
+        if (ms !== undefined) speed.current = skinMs === null ? learn(speed.current, 'skin', samples, ms) : learn(speed.current, 'remesh', triangles, ms - skinMs)
+        setBuilding(p => p?.t0 === t0 ? null : p)
+      },
+    }
+  }
+  useEffect(() => {
+    if (!building) return
+    const timer = window.setInterval(() => setNow(performance.now()), 250)
+    return () => window.clearInterval(timer)
+  }, [building])
   const buildSkin = async (view: ReturnType<typeof veinView>) => {
-    const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, pipe: tubes === 'subd' ? pipe : {} })
-    if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
-    return done
+    const t = track('export', view.segs, { perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], even })
+    try {
+      const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, pipe: tubes === 'subd' ? pipe : {} }, exportJobs, t.onProgress)
+      if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
+      t.finish(done.ms)
+      return done
+    } catch (error) { t.finish(); throw error }
   }
   const exportSkin = async (kind: 'stl' | '3mf' | 'obj') => {
     if (nothing || busy.current) return
@@ -440,19 +477,23 @@ export function App() {
     const id = ++jobs.current, t0 = performance.now(), full = SUBD_LEVELS[detail]
     const builds = previewBuilds(tubes, detail, even), quick = builds.length > 1, runner = runnerOf(previewJobs)
     let later = 0
-    const build = (b: PreviewBuild, final: boolean) => runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: b.perTip, levels: b.levels, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even: b.even, pipe: tubes === 'subd' ? pipe : {}, most: PREVIEW_MAX }, previewJobs)
-      .then(done => {
-        if (id !== jobs.current || done.kind !== 'skin') return false
-        const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
-        if (tris > PREVIEW_MAX) { if (!quick) setPreviewMesh(null); setPreviewNote({ key: previewKey, text: `The surface would be ${count(tris)} triangles, too many to draw: export to see it.` }); return false }
-        setPreviewMesh({ parts: done.parts, key: previewKey })
-        const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-        setPreviewNote({ key: previewKey, text: !final ? `Surface at Draft detail${tubes === 'voxel' && even ? ', before Even remesh,' : ''} while you adjust: ${count(tris)} triangles. ${tubes === 'voxel' && even ? 'The finished surface' : `${LEVEL_NAMES[full] ?? 'Your'} detail`} follows…`
-          : tubes === 'subd' && done.levels < full ? `Surface at ${LEVEL_NAMES[done.levels]} detail, to draw quickly: ${count(tris)} triangles, built in ${seconds} s. The STL is at ${LEVEL_NAMES[full] ?? 'your'} detail.`
-            : `Surface, as the STL will be: ${count(tris)} triangles, built in ${seconds} s.` })
-        return true
-      })
-      .catch((error: unknown) => { if (id === jobs.current) setPreviewNote({ key: previewKey, text: `The surface couldn’t be built: ${error instanceof Error ? error.message : String(error)}` }); return false })
+    const build = (b: PreviewBuild, final: boolean) => {
+      const t = track('view', view.segs, b)
+      return runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: b.perTip, levels: b.levels, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even: b.even, pipe: tubes === 'subd' ? pipe : {}, most: PREVIEW_MAX }, previewJobs, t.onProgress)
+        .then(done => {
+          t.finish(done.ms)
+          if (id !== jobs.current || done.kind !== 'skin') return false
+          const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
+          if (tris > PREVIEW_MAX) { if (!quick) setPreviewMesh(null); setPreviewNote({ key: previewKey, text: `The surface would be ${count(tris)} triangles, too many to draw: export to see it.` }); return false }
+          setPreviewMesh({ parts: done.parts, key: previewKey })
+          const seconds = ((performance.now() - t0) / 1000).toFixed(1)
+          setPreviewNote({ key: previewKey, text: !final ? `Surface at Draft detail${tubes === 'voxel' && even ? ', before Even remesh,' : ''} while you adjust: ${count(tris)} triangles. ${tubes === 'voxel' && even ? 'The finished surface' : `${LEVEL_NAMES[full] ?? 'Your'} detail`} follows…`
+            : tubes === 'subd' && done.levels < full ? `Surface at ${LEVEL_NAMES[done.levels]} detail, to draw quickly: ${count(tris)} triangles, built in ${seconds} s. The STL is at ${LEVEL_NAMES[full] ?? 'your'} detail.`
+              : `Surface, as the STL will be: ${count(tris)} triangles, built in ${seconds} s.` })
+          return true
+        })
+        .catch((error: unknown) => { t.finish(); if (id === jobs.current) setPreviewNote({ key: previewKey, text: `The surface couldn’t be built: ${error instanceof Error ? error.message : String(error)}` }); return false })
+    }
     const first = window.setTimeout(() => {
       if (!quick) { void build(builds[0], true); return }
       void build(builds[0], false).then(drawn => { if (drawn !== false && id === jobs.current) later = window.setTimeout(() => void build(builds[1], true), 450) })
@@ -464,6 +505,14 @@ export function App() {
   }, [previewKey])
   const surfaceNote = !surfaceOn ? '' : running ? 'The surface builds when growth pauses.' : previewNote.key === previewKey ? previewNote.text : 'Building the surface…'
   const shownPreview = previewKey && previewMesh?.key === previewKey ? previewMesh.parts : null
+  // The bar over the view: which step, how far, and about how long is left.
+  const progress = (() => {
+    if (!building) return null
+    const p = progressOf(Math.max(0, now - building.t0), building.plan, building.remeshFrom)
+    const what = building.owner === 'view' ? 'Building the surface' : 'Building the file'
+    const step = !building.plan.remesh ? '' : p.step === 'skin' ? ': step 1 of 2, the tubes' : ': step 2 of 2, evening out the triangles'
+    return { label: what + step, done: p.done, left: timeLeft(p.left) }
+  })()
 
   const canGrow: string | false = !model.ready ? 'The model is still being prepared.' : model.placingRoots ? 'The roots are being placed.'
     : roots === 0 ? 'No roots yet: click the model with the Roots tool (O) to add one.'
@@ -589,7 +638,7 @@ export function App() {
     </aside>
 
     <div className="center">
-      <ViewBar s={s} rooting={rooting} setRooting={setRooting} system={system} setSystem={setSystem} toggle={toggle} stage={stage} setStage={setStage} noSurface={nothing}
+      <ViewBar s={s} rooting={rooting} setRooting={setRooting} system={system} setSystem={setSystem} toggle={toggle} stage={stage} setStage={setStage} noSurface={nothing} progress={progress}
         onFit={() => handle.current?.fit()} onView={dir => handle.current?.view(dir)} />
       <div className="sheet-frame">{showQuickStart && !phone && <QuickStart onClose={closeQuickStart} />}</div>
       <Dock running={running} stopping={model.stopping} canGrow={canGrow}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.0 2026-12-01
+
+- **A progress bar shows how long a Solid surface will take.** While Solid tubes build for more than a second and a half, a bar under the stage buttons says which step it's on (the tubes, then evening out the triangles) and about how long is left. It shows for the surface in the view and for STL, 3MF and OBJ exports. Before, the view only said "Building the surface…".
+- **The time is measured, not guessed.** Each step takes time in step with its size (the grid's samples, then the skin's triangles), and the bar learns this computer's speed from every build. On Tree mode's tree with Even remesh, the time left it showed during the remesh was within a second of the real time left.
+
 ## 1.13.2 2026-12-01
 
 - **Solid tubes show a quick surface first.** With Even remesh on, or at Fine or Finest, the view shows a Draft surface without the remesh in about a second, then the finished one when it's ready. Before, it showed nothing new until the whole build was done: 17 s for Tree mode's tree at Normal with Even remesh, 36 s at Fine.

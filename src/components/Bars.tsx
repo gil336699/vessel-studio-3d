@@ -33,9 +33,12 @@ const TOUCH_CAPTION = {
   roots: 'Tap the model to add a root · Drag to orbit',
 }
 
-export function ViewBar({ s, rooting, setRooting, system, setSystem, toggle, stage, setStage, noSurface, onFit, onView }: {
+/** A slow build's progress: what it's doing, the share done (0–1) and the time left, in words. */
+export type BuildProgress = { label: string; done: number; left: string }
+
+export function ViewBar({ s, rooting, setRooting, system, setSystem, toggle, stage, setStage, noSurface, progress, onFit, onView }: {
   s: Settings; rooting: boolean; setRooting: (on: boolean) => void; system: number; setSystem: (t: number) => void
-  toggle: (key: ViewKey) => void; stage: Stage; setStage: (stage: Stage) => void; noSurface: string | false
+  toggle: (key: ViewKey) => void; stage: Stage; setStage: (stage: Stage) => void; noSurface: string | false; progress: BuildProgress | null
   onFit: () => void; onView: (dir: [number, number, number]) => void
 }) {
   const systems = s.systems
@@ -63,7 +66,13 @@ export function ViewBar({ s, rooting, setRooting, system, setSystem, toggle, sta
         <Button className="view-step" label="View from the top" tip="Look down on the model from above." onClick={() => onView([0.0001, -0.0001, 1])}>Top</Button>
       </div>
     </div>
-    <p className="view-caption"><span>{(touchFirst() ? TOUCH_CAPTION : CAPTION)[rooting ? 'roots' : 'orbit']}</span></p>
+    {progress
+      ? <div className="build-progress glass" role="progressbar" aria-label={progress.label} aria-valuemin={0} aria-valuemax={100}
+        aria-valuenow={Math.round(progress.done * 100)} aria-valuetext={`${Math.round(progress.done * 100)} %, ${progress.left}`}>
+        <span className="build-progress-text">{progress.label}<b>{progress.left}</b></span>
+        <span className="build-progress-track" aria-hidden="true"><span style={{ width: `${(100 * progress.done).toFixed(1)}%` }} /></span>
+      </div>
+      : <p className="view-caption"><span>{(touchFirst() ? TOUCH_CAPTION : CAPTION)[rooting ? 'roots' : 'orbit']}</span></p>}
   </div>
 }
 
