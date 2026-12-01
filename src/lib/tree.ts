@@ -49,7 +49,8 @@ function disc(r: number, rings = 24, around = 96): MeshData {
   return { positions: Float32Array.from(P), indices: Uint32Array.from(I) }
 }
 
-export type RootSpec = { spread: number; count: number; seed: number; tip: number; exponent: number; widest: number }
+// tidy: leave out the roots' stubs and hooked tips (tidyRoots), as Leave out stubs does for the crown.
+export type RootSpec = { spread: number; count: number; seed: number; tip: number; exponent: number; widest: number; tidy?: boolean }
 export type RootNet = { x: Float64Array; y: Float64Array; parent: Int32Array; widths: Float64Array; points: number }
 
 // Roots grown across a disc `spread` mm wide from its middle, by the same space colonization, pulled outward: the
@@ -65,8 +66,47 @@ export function growRoots(r: RootSpec): RootNet {
   const root = dom.root([0, 0, 0], clearance)
   const e = new Engine(dom, placed, p, { roots: root ? [root] : [] })
   for (let s = 0; s < 4000 && e.stepOnce() && !e.done; s++) { /* grow */ }
-  const widths = veinWidths(e.parent, e.points, { rule: 'murray', tip: r.tip, max: r.widest, exponent: r.exponent })
-  return { x: e.x.slice(), y: e.y.slice(), parent: e.parent.slice(), widths, points: e.points }
+  const w = { rule: 'murray' as const, tip: r.tip, max: r.widest, exponent: r.exponent }
+  const keep = r.tidy ? tidyRoots(e.x, e.y, e.parent, e.points, veinWidths(e.parent, e.points, w)) : new Uint8Array(e.points).fill(1)
+  // The roots kept, numbered afresh, parents before children as grown.
+  const id = new Int32Array(e.points).fill(-1)
+  let n = 0
+  for (let v = 0; v < e.points; v++) if (keep[v]) id[v] = n++
+  const x = new Float64Array(n), y = new Float64Array(n), parent = new Int32Array(n)
+  for (let v = 0; v < e.points; v++) if (keep[v]) { x[id[v]] = e.x[v]; y[id[v]] = e.y[v]; parent[id[v]] = e.parent[v] >= 0 ? id[e.parent[v]] : -1 }
+  return { x, y, parent, widths: veinWidths(parent, n, w), points: n }
+}
+
+// What the roots keep once tidied, as the crown leaves out its stubs: a side twig shorter than three times its root's
+// radius where it leaves it is a knob on the bed, and seen from low down a short root poking up; then a tip whose last
+// segment turns more than 45° from the way its path came is a hook. Both go, the hooks up to three segments deep.
+export function tidyRoots(x: ArrayLike<number>, y: ArrayLike<number>, parent: ArrayLike<number>, n: number, widths: ArrayLike<number>): Uint8Array {
+  const keep = new Uint8Array(n).fill(1), kids = new Int32Array(n)
+  for (let v = 0; v < n; v++) if (parent[v] >= 0) kids[parent[v]]++
+  const drop = (v: number) => { keep[v] = 0; if (parent[v] >= 0) kids[parent[v]]-- }
+  const len = (v: number) => Math.hypot(x[v] - x[parent[v]], y[v] - y[parent[v]])
+  const run: number[] = []
+  for (let v = 0; v < n; v++) {
+    if (!keep[v] || kids[v] || parent[v] < 0) continue
+    run.length = 0
+    let a = v, L = 0
+    while (parent[a] >= 0 && kids[parent[a]] === 1) { run.push(a); L += len(a); a = parent[a] }
+    if (parent[a] < 0) continue
+    run.push(a); L += len(a)
+    // a is the first point of the twig; its parent is the fork.
+    if (L < 1.5 * widths[parent[a]]) for (const q of run) drop(q)
+  }
+  // A hook: the tip's last segment turned over 45° from the path three segments back, where the path has no fork.
+  for (let pass = 0; pass < 3; pass++) for (let v = 0; v < n; v++) {
+    const p = parent[v]
+    if (!keep[v] || kids[v] || p < 0) continue
+    let g = p
+    for (let k = 0; k < 3 && parent[g] >= 0 && kids[g] === 1; k++) g = parent[g]
+    if (g === p) continue
+    const ux = x[v] - x[p], uy = y[v] - y[p], vx = x[p] - x[g], vy = y[p] - y[g]
+    if (ux * vx + uy * vy < Math.SQRT1_2 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) drop(v)
+  }
+  return keep
 }
 
 // The roots for a spec, grown once and kept while it stays the same: growth is deterministic, and the view asks often.
@@ -121,13 +161,25 @@ export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: n
   const rc = ROOT_JOIN.reach * rFoot, flareLen = 10 * scale
   const rho = (v: number) => Math.hypot(roots.x[v], roots.y[v])
   const rad = (v: number) => (roots.widths[v] / 2) * (1 + ROOT_JOIN.flare * Math.exp(-Math.max(0, rho(v) - rc) / flareLen))
+  // How much root lies on the bed beyond each point, outside the collar: a root shorter than the climb it would make
+  // runs along the bed into the trunk's foot instead, as a climb would stand up from it like a stub.
+  const beyond = new Float64Array(roots.points)
+  for (let v = roots.points - 1; v >= 0; v--) {
+    const p = roots.parent[v]
+    if (p >= 0 && rho(p) >= rc && rho(v) >= rc) beyond[p] += beyond[v] + Math.hypot(roots.x[v] - roots.x[p], roots.y[v] - roots.y[p])
+  }
   const out: number[] = [], entries: { x: number; y: number; r: number }[] = []
   for (let v = 0; v < roots.points; v++) {
     const p = roots.parent[v]
     if (p < 0) continue
     const pa = rho(p), pb = rho(v)
     if (pa < rc && pb < rc) continue
-    if (pa < rc || pb < rc) { const o = pa < rc ? v : p; entries.push({ x: roots.x[o], y: roots.y[o], r: rad(o) }); continue }
+    if (pa < rc || pb < rc) {
+      const o = pa < rc ? v : p, run = rho(o)
+      if (beyond[o] >= run) entries.push({ x: roots.x[o], y: roots.y[o], r: rad(o) })
+      else out.push(hx + roots.x[o], hy + roots.y[o], z0, hx, hy, z0, rad(o), rad(o))
+      continue
+    }
     out.push(hx + roots.x[p], hy + roots.y[p], z0, hx + roots.x[v], hy + roots.y[v], z0, rad(p), rad(v))
   }
   // Each climb: straight from its entry to the trunk point at or above the height its angle reaches, in short runs.

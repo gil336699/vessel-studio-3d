@@ -6,7 +6,7 @@ import { edgeProblems, meshBounds, pieces, signedVolume } from './mesh'
 import { parseProject, projectJson } from './project'
 import { DEFAULTS, growthParams, treeSpec, treeValues, type Settings } from './settings'
 import { buildSkins, FILLET, fitHeight } from './skin'
-import { crownMesh, growRoots, ROOT_JOIN, withRoots, type TreeShape } from './tree'
+import { crownMesh, growRoots, ROOT_JOIN, tidyRoots, withRoots, type TreeShape } from './tree'
 import { veinView } from './view'
 
 // Tree mode: a crown made from measurements, grown at the contest tree's values, with roots joined to its trunk.
@@ -96,11 +96,60 @@ describe('roots', () => {
     expect(w.segs[6]).toBeCloseTo(crown.segs[6] * 1.3, 9)
   })
 
+  it('climb only from a root longer than the climb; a shorter one runs along the bed into the trunk’s foot', () => {
+    // Two roots from the middle along x: one 40 mm long, one 13 mm, only just beyond the collar.
+    const xs = [0], parent = [-1]
+    for (let i = 1; i <= 40; i++) { xs.push(i); parent.push(i - 1) }
+    for (let i = 1; i <= 13; i++) { xs.push(-i); parent.push(i === 1 ? 0 : xs.length - 2) }
+    const two = { x: Float64Array.from(xs), y: new Float64Array(xs.length), parent: Int32Array.from(parent), widths: new Float64Array(xs.length).fill(2), points: xs.length }
+    const w = withRoots(crown, net, two, 1), R = w.roots!, entry = e.fixedPoints()[0], hx = crown.x[entry], hy = crown.y[entry], z0 = crown.z[entry]
+    let climbStarts = 0, intoFoot = 0
+    for (let o = 0; o < R.length; o += 8) {
+      if (R[o + 2] === z0 && R[o + 5] > z0) { climbStarts++; expect(R[o]).toBeGreaterThan(hx) }
+      if (R[o + 3] === hx && R[o + 4] === hy && R[o + 5] === z0) { intoFoot++; expect(R[o]).toBeLessThan(hx) }
+    }
+    expect(climbStarts).toBe(1)
+    expect(intoFoot).toBe(1)
+  })
+
   it('flare the trunk’s foot into a collar and make one watertight piece with Solid tubes and fillets', () => {
     expect(v.segs[6]).toBeCloseTo(crown.segs[6] * (1 + ROOT_JOIN.collar), 9)
     const part = buildSkins('voxel', [{ name: 'Tree', color: '#000000', segs: v.segs }], 1.1, 1, null, FILLET).parts[0]
     expect(part.problems).toBe(0)
     expect(pieces(part.indices, part.positions.length / 3)).toBe(1)
+  })
+})
+
+describe('tidy roots', () => {
+  // A root along x from the middle (0), 1 mm segments: at 3 a short side twig (1 segment), at 6 a long one (5), and its
+  // tip at 10 hooking back; 2 mm wide where twigs leave it.
+  const pts: [number, number, number][] = [[0, 0, -1]]
+  for (let i = 1; i <= 9; i++) pts.push([i, 0, i - 1])
+  pts.push([9.3, 0.95, 9]) // 10: the hook, turned 72° from the way the root came
+  pts.push([3, 1, 3]) // 11: a stub of 1 mm on a 2 mm root
+  for (let k = 1; k <= 5; k++) pts.push([6, k, k === 1 ? 6 : 10 + k]) // 12–16: a twig of 5 mm
+  const x = pts.map(p => p[0]), y = pts.map(p => p[1]), parent = pts.map(p => p[2]), widths = pts.map(() => 2)
+  const keep = tidyRoots(x, y, parent, pts.length, widths)
+  it('leave out twigs shorter than three times their root’s radius, and hooked tips, and keep the rest', () => {
+    expect(keep[11]).toBe(0)
+    expect(keep[10]).toBe(0)
+    for (const v of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16]) expect(keep[v]).toBe(1)
+  })
+  it('grown with tidy, have no stub twigs, fewer tips, and are the same every time', () => {
+    const spec = { spread: 84, count: 800, seed: 1, tip: 1.6, exponent: 2.5, widest: 14 }
+    const plain = growRoots(spec), tidy = growRoots({ ...spec, tidy: true })
+    const tips = (r: typeof plain) => { const kids = new Int32Array(r.points); for (let v = 0; v < r.points; v++) if (r.parent[v] >= 0) kids[r.parent[v]]++; return kids }
+    const kp = tips(plain), kt = tips(tidy)
+    expect(kt.filter(k => k === 0).length).toBeLessThan(kp.filter(k => k === 0).length)
+    for (let v = 0; v < tidy.points; v++) {
+      if (kt[v]) continue
+      let a = v, L = 0
+      while (tidy.parent[a] >= 0 && kt[tidy.parent[a]] === 1) { L += Math.hypot(tidy.x[a] - tidy.x[tidy.parent[a]], tidy.y[a] - tidy.y[tidy.parent[a]]); a = tidy.parent[a] }
+      if (tidy.parent[a] < 0) continue
+      L += Math.hypot(tidy.x[a] - tidy.x[tidy.parent[a]], tidy.y[a] - tidy.y[tidy.parent[a]])
+      expect(L).toBeGreaterThanOrEqual(1.5 * tidy.widths[tidy.parent[a]] * 0.6)
+    }
+    expect(Array.from(growRoots({ ...spec, tidy: true }).x)).toEqual(Array.from(tidy.x))
   })
 })
 

@@ -3,6 +3,7 @@
 import { buildSkins, type SkinInput, type SkinPart, type TubeStyle } from '../lib/skin'
 import { pipeNet } from '../lib/subd'
 import { evenRemesh, evenSize } from '../lib/even'
+import { snapToTubes } from '../lib/snap'
 import { edgeProblems } from '../lib/mesh'
 
 export type { TubeStyle }
@@ -32,9 +33,11 @@ scope.onmessage = async ({ data }) => {
     const built = buildSkins(data.style, data.parts, data.perTip, data.levels, data.floor, data.blend, data.smooth)
     const { voxel, tipLimited, levels } = built
     let parts = built.parts
-    // Even remesh, for Solid tubes: the triangles rebuilt evenly on the skin's surface.
-    if (data.even && data.style === 'voxel') parts = await Promise.all(parts.map(async p => {
-      const m = await evenRemesh(p, evenSize(voxel), 60, data.floor)
+    // Even remesh, for Solid tubes: the skin snapped onto the tubes' true surface away from joints, its triangles rebuilt
+    // evenly on it, then the flat base's rim snapped onto the tubes' outline.
+    if (data.even && data.style === 'voxel') parts = await Promise.all(parts.map(async (p, i) => {
+      const segs = data.parts[i].segs
+      const m = snapToTubes(await evenRemesh(snapToTubes(p, segs, voxel, data.blend, data.floor), evenSize(voxel), 60, data.floor), segs, voxel, data.blend, data.floor, 'rim')
       return { ...p, positions: m.positions as Float32Array<ArrayBuffer>, indices: m.indices as Uint32Array<ArrayBuffer>, problems: edgeProblems(m.indices) }
     }))
     const result: SkinResult = { id: data.id, ok: true, kind: 'skin', style: data.style, parts, voxel, tipLimited, levels, ms: performance.now() - t0 }

@@ -31,7 +31,7 @@ export type TubeSkin = { mesh: MeshData; voxel: number; bricks: number; samples:
 
 // Exact signed distance to a round cone from a (radius ra) to b (radius rb). One sphere inside the other is just the
 // bigger sphere.
-function roundCone(px: number, py: number, pz: number, s: Float64Array, o: number): number {
+export function roundCone(px: number, py: number, pz: number, s: Float64Array, o: number): number {
   const ax = s[o], ay = s[o + 1], az = s[o + 2], bx = s[o + 3], by = s[o + 4], bz = s[o + 5], r1 = s[o + 6], r2 = s[o + 7]
   const bax = bx - ax, bay = by - ay, baz = bz - az
   const l2 = bax * bax + bay * bay + baz * baz

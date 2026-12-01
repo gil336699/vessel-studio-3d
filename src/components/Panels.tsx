@@ -112,7 +112,7 @@ function TreeSections({ s, onTree }: { s: Settings; onTree: (patch: Partial<Sett
 }
 
 export function GrowPanel({ s, change, onPreset }: { s: Settings; change: Change; onPreset: (name: PresetName) => void }) {
-  const join = joining(s), weave = interweaving(s)
+  const join = joining(s), weave = interweaving(s), tree = inTreeMode(s)
   return <>
     <Section title="Presets" tip="Settings and a model to start from. They keep your own STL if one is open.">
       <div className="button-row preset-row">
@@ -146,7 +146,7 @@ export function GrowPanel({ s, change, onPreset }: { s: Settings; change: Change
       <SwitchField label="Loops" checked={s.loops && !join} unavailable={join && 'Join closes the network itself, where the two trees meet.'} tip="Veins that reach the same attractor from two sides join there, closing loops into a net." onChange={loops => change({ loops })} />
       {!join && <SwitchField label="Leave out stubs" checked={s.loops ? s.tidy : s.tidyOpen}
         tip={s.loops ? 'Leave out vein ends of one or two segments, left where a vein set out toward an attractor another vein reached first; longer free ends stay. The view tidies once growth pauses, and the exports hold what it shows.'
-          : 'Leave out twigs of one or two segments, left where a vein set out toward an attractor another vein reached first; longer twigs stay. The view tidies once growth pauses, and the exports hold what it shows.'}
+          : `Leave out twigs of one or two segments, left where a vein set out toward an attractor another vein reached first; longer twigs stay.${tree ? ' The roots leave out twigs shorter than three times their root’s radius, which look like knobs, and tips that hook back.' : ''} The view tidies once growth pauses, and the exports hold what it shows.`}
         onChange={on => change(s.loops ? { tidy: on } : { tidyOpen: on })} />}
       {!join && (s.loops ? s.tidy : s.tidyOpen) && <RangeField label="Stub length" value={s.stubSegments} min={1} max={5} step={1} digits={0} suffix="segments"
         tip="The longest stub left out, in segments. Longer leaves out the short twigs that make small forks look knobby." onChange={v => change({ stubSegments: Math.round(v) })} />}
@@ -247,7 +247,7 @@ export function ExportPanel({ s, onStl, on3mf, onObj, onNet, onPng, onSave, onOp
       <RangeField label="Surface smoothing" value={smoothing} min={0} max={10} step={1} digits={0} unavailable={tubes === 'subd' && 'Smooth tubes are smooth surfaces already.'}
         tip="Smoothing passes over the Solid skin, which nearly keep its volume: more takes out the grain on thin veins and big prints. 2 is the default; Tree mode uses 4." onChange={v => setSmoothing(Math.round(v))} />
       <SwitchField label="Even remesh" checked={even && tubes === 'voxel'} unavailable={tubes === 'subd' && 'Smooth tubes are even already. Even remesh is for Solid tubes.'}
-        tip="Rebuild the Solid skin's triangles evenly, on its own surface (Remesh Studio's engine): no staircase of facets on thin veins, no creases where roots meet a trunk, and the flat base's rim stays sharp. About 3× the triangles, and a few seconds to tens of seconds more." onChange={setEven} />
+        tip="Snap the Solid skin onto the tubes' true surface away from joints, then rebuild its triangles evenly on it (Remesh Studio's engine): no grid staircase on thin veins or along the flat base's rim, no creases where roots meet a trunk, and the rim stays sharp. About 3× the triangles, and a few seconds to tens of seconds more." onChange={setEven} />
       <SwitchField label="Flat base" checked={flat} unavailable={flatOff}
         tip={tubes === 'subd' ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
         onChange={setFlat} />

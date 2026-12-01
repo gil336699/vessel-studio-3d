@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0 2026-11-30
+
+Smoother roots and trunks, after a test of each fork defect in Gil's chart (A ring seam, B grain, C knobs and hooks, D short roots poking up), measured on 28 settings of Tree mode at 160–460 mm.
+
+- **Snap to the tubes,** part of Even remesh: before the triangles are rebuilt, each corner of the Solid skin on a thin tube, away from any joint, is moved onto the tube's true surface; after, the flat base's rim is moved onto the tubes' outline. The grid's staircase goes, rims included. On Tree mode's tree at 180 mm, Normal: corners off the tubes 0.075 → 0.025 mm, the faces' angle to the true surface 7.3° → 4.2°; at 391 mm 0.137 → 0.063 mm. Joints and fillets stay as built, so no seams; watertight and in one piece on every tree tried, welded as a slicer welds.
+- **Tidy roots:** with Leave out stubs on (as in Tree mode), roots on the bed leave out side twigs shorter than three times their root's radius (knobs, and from low down short roots poking up) and tips that turn back over 45° (hooks). On the default tree: 14 stub twigs, 9 hooks and 10 curled tips → 0.
+- **Short roots stay on the bed:** a root shorter than the climb it would make now runs along the bed into the trunk's foot, instead of standing up from it. With a 40 mm Root spread: 11 of 18 climbs were like that, now 0.
+- The ring seam (A) in Gil's 1.5.0 trees came from 1.5.0's roots all climbing to one height, or being cut off at the first fork (7 of 7 climbs ending in one band, a 34° shoulder). 1.6.0's Climb low and high fixed it; with the same settings 1.8.0 has 3 of 7 in a band and no shoulder.
+
 ## 1.7.0 2026-11-30
 
 Smooth Solid tubes without defects, with Remesh Studio's engine, and a preview that is the STL.

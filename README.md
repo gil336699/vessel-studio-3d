@@ -122,6 +122,21 @@ Grain, the mean angle between neighbouring faces (lower is smoother): Gil's 1.5.
 | Solid, 1.6.0 | 307k | 6.39° | 38 | yes, 1 |
 | Solid at Finest, 8 passes, Even remesh | 1.03M | 3.21° | 2 | yes, 1 |
 
+### Snap to the tubes and tidy roots (1.8.0)
+
+Even remesh also snaps the Solid skin onto the tubes' true surface on thin tubes away from joints (before the remesh), and the flat base's rim onto their outline (after it). Leave out stubs, on in Tree mode, also tidies the roots on the bed: side twigs shorter than three times their root's radius and tips turning back over 45° go, and a root shorter than its climb runs along the bed into the trunk's foot. Measured on Tree mode's tree (1.7.0 → 1.8.0, Normal unless said):
+
+| Tree | Off the tubes (mm) | Face angle | Stub twigs | Hooks | Short climbs | Welded, pieces |
+| --- | --- | --- | --- | --- | --- | --- |
+| 180 mm | 0.075 → 0.025 | 7.3° → 4.2° | 14 → 0 | 9 → 0 | 0 → 0 | 0 problems, 1 |
+| 180 mm, Fine | 0.026 → 0.012 | 4.8° → 3.2° | 14 → 0 | 9 → 0 | 0 → 0 | 0 problems, 1 |
+| 180 mm, Draft | 0.111 → 0.060 | 17.1° → 7.7° | 14 → 0 | 9 → 0 | 0 → 0 | 0 problems, 1 |
+| 160 mm, Fit to height 391 mm | 0.137 → 0.063 | 5.7° → 4.1° | 14 → 0 | 9 → 0 | 0 → 0 | 0 problems, 1 |
+| 180 mm, 300 roots | 0.074 → 0.033 | 8.6° → 5.5° | 25 → 1 | 16 → 0 | 0 → 0 | 0 problems, 1 |
+| 180 mm, 40 mm Root spread | 0.037 → 0.038 | 10.3° → 10.2° | 15 → 0 | 9 → 0 | 11 → 0 | 0 problems, 1 |
+
+Off the tubes and face angle are measured on veins under 2 mm across (under 3 grid cells at 391 mm), away from joints. The real app's export of Tree mode's tree (production build): 405,466 triangles in 14.4 s, watertight and one piece when welded (1.7.0: 413,704 in 24.2 s).
+
 ### Editing the tubes in another app
 
 ![Surface vessels on the heart as smooth SubD tubes, with the net's edges drawn on them as Rhino draws a SubD: trunks run on through their forks, branches grow out of their sides, and every face is a quad.](docs/subd-pipes.jpg)

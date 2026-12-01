@@ -125,7 +125,7 @@ export function App() {
   const printView = useCallback((now: typeof net, opts: { separate?: boolean; settled?: boolean } = {}) => {
     const v = veinView(now, s, opts)
     const roots = opts.settled === false || !now.points || !inTreeMode(s) || !s.roots ? null
-      : rootsFor({ spread: s.rootSpread, count: s.rootCount, seed: s.seed, tip: (1.6 * s.rootSpread) / 84, exponent: 2.5, widest: s.trunkWidth })
+      : rootsFor({ spread: s.rootSpread, count: s.rootCount, seed: s.seed, tip: (1.6 * s.rootSpread) / 84, exponent: 2.5, widest: s.trunkWidth, tidy: s.loops ? s.tidy : s.tidyOpen })
     return roots ? withRoots(v, now, roots, s.crownHeight / 160, { low: s.rootClimbLow, high: s.rootClimbHigh, collar: s.collar }) : v
   }, [s])
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
