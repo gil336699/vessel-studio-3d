@@ -13,8 +13,8 @@
 // made the surface cross itself more on some designs.
 import type { CurveSegs } from './curves'
 
-export type IssueKind = 'gap' | 'duplicate' | 'short' | 'stub' | 'closeForks' | 'poke' | 'fold' | 'overlap'
-export const ISSUES: IssueKind[] = ['gap', 'duplicate', 'short', 'stub', 'closeForks', 'poke', 'fold', 'overlap']
+export type IssueKind = 'gap' | 'duplicate' | 'short' | 'stub' | 'hairpin' | 'closeForks' | 'poke' | 'fold' | 'overlap'
+export const ISSUES: IssueKind[] = ['gap', 'duplicate', 'short', 'stub', 'hairpin', 'closeForks', 'poke', 'fold', 'overlap']
 // The kinds the cleanup fixes.
 export const CLEANS: IssueKind[] = ['gap', 'duplicate', 'short', 'stub']
 // How many of each kind, and where each is ([x, y, z] each), for the view's markers.
@@ -36,6 +36,10 @@ const STUB = 2
 const GAP = 0.01, SHORT = 0.1
 // Points this many segments apart along the network or fewer are neighbours, not a gap, a poke or an overlap.
 const HOPS = 6
+// A hairpin: a vein that turns back more than this within its tube's width, which Kink angle can't make a corner of
+// (it mitres up to 135°), so the tube folds through itself there. Grown veins seldom do (5 in 16 grown networks), but
+// leaving out a stub can make one, where the two veins left at its fork meet at a sharp angle: Clean up keeps those.
+const HAIRPIN = Math.cos((135 * Math.PI) / 180)
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -161,6 +165,30 @@ class Graph {
     }
     return out
   }
+  // Hairpins along a curve: where its direction turns back more than 135° between two segments no further apart along
+  // it than its tube is wide. The point each turn starts at.
+  hairpins(c: { from: number; edges: number[] }): number[] {
+    const pts = [c.from]
+    for (const e of c.edges) pts.push(this.other(e, pts[pts.length - 1]))
+    const dir = (k: number) => unit(sub(this.P(pts[k + 1]), this.P(pts[k])))
+    const out: number[] = []
+    for (let i = 0; i + 1 < c.edges.length; i++) {
+      const r = this.radiusAt(c.edges[i], pts[i + 1])
+      let gap = 0
+      for (let j = i + 1; j < c.edges.length && gap <= 2 * r; j++) {
+        if (dot(dir(i), dir(j)) < HAIRPIN) { out.push(pts[i + 1]); i = j; break }
+        gap += this.length(c.edges[j])
+      }
+    }
+    return out
+  }
+  // Whether the two veins left at a fork, once a twig there is left out, turn back past 135° there: a hairpin.
+  foldsWithout(fork: number, twig: number[]) {
+    const rest = this.inc[fork].filter(e => !twig.includes(e))
+    if (rest.length !== 2) return false
+    const p = this.P(fork), u = unit(sub(this.P(this.other(rest[0], fork)), p)), w = unit(sub(this.P(this.other(rest[1], fork)), p))
+    return dot(u, w) > -HAIRPIN
+  }
   // A twig: a curve from a fork to an open end that isn't a root or an entry point. Its fork, or -1.
   twigFork(c: { from: number; to: number }) {
     const fork = this.degree(c.from) >= 3 ? c.from : this.degree(c.to) >= 3 ? c.to : -1, tip = fork === c.from ? c.to : c.from
@@ -177,8 +205,10 @@ class Graph {
   }
 }
 
-// The checks. Gaps: two points of one system closer than GAP of the median segment, not neighbours. Short: a segment under SHORT of
-// the median. Stubs: a twig shorter than STUB radii of the widest tube at its fork. Close forks: a curve between two
+// The checks. Hairpins: a vein that turns back past 135° within its tube's width. Gaps: two points of one system closer
+// than GAP of the median segment, not neighbours. Short: a segment under SHORT of
+// the median. Stubs: a twig shorter than STUB radii of the widest tube at its fork, but for one whose fork would fold
+// back into a hairpin without it. Close forks: a curve between two
 // forks shorter than their tubes' radii together. Pokes: an open end (not a root) inside another vein's tube, away from
 // its own neighbours. Folds: two segments leaving a point within 10° of each other. Overlaps: two segments far apart
 // along the network whose tubes pass through each other.
@@ -204,7 +234,8 @@ function check(g: Graph): CurveCheck {
     const r0 = g.radiusAt(c.edges[0], c.from), r1 = g.radiusAt(c.edges[c.edges.length - 1], c.to)
     if (g.degree(c.from) >= 3 && g.degree(c.to) >= 3 && c.from !== c.to && c.length < r0 + r1) put('closeForks', mid(g.P(c.from), g.P(c.to)))
     const fork = g.twigFork(c)
-    if (fork >= 0 && c.length < STUB * g.widest(fork)) put('stub', g.P(fork))
+    if (fork >= 0 && c.length < STUB * g.widest(fork) && !g.foldsWithout(fork, c.edges)) put('stub', g.P(fork))
+    for (const v of g.hairpins(c)) put('hairpin', g.P(v))
   }
   for (const e of g.segments()) {
     const a = g.P(g.ea[e]), b = g.P(g.eb[e]), near = g.around(g.ea[e]), re = Math.max(g.ra[e], g.rb[e])
@@ -255,7 +286,8 @@ export function checkCurves(input: CurveSegs, pinned: ArrayLike<number> = []): C
 
 // The cleanup, in one go. Duplicates and zero-length segments go. A gap welds, onto a pinned point if either is one, or
 // else onto the point with more segments. A very short segment collapses onto its end with more segments. A stub is
-// left out, and so is any it leaves behind (three times over at most). Roots and entry points never move.
+// left out, and so is any it leaves behind (three times over at most), unless its fork would fold back into a hairpin
+// without it. Roots and entry points never move.
 export function cleanCurves(input: CurveSegs, pinned: ArrayLike<number>): CurveSegs & { fixed: CleanStats } {
   const g = new Graph(input, pinned)
   const fixed: CleanStats = { duplicates: g.dropped, gaps: 0, short: 0, stubs: 0 }
@@ -272,7 +304,9 @@ export function cleanCurves(input: CurveSegs, pinned: ArrayLike<number>): CurveS
     let cut = 0
     for (const c of g.curves()) {
       const fork = g.twigFork(c)
-      if (fork < 0 || c.edges.some(e => !g.alive[e]) || c.length >= STUB * g.widest(fork)) continue
+      // A stub stays when leaving it out would leave the two veins at its fork turning back past 135°: the surface folds
+      // through itself at a hairpin, where a fork it builds well.
+      if (fork < 0 || c.edges.some(e => !g.alive[e]) || c.length >= STUB * g.widest(fork) || g.foldsWithout(fork, c.edges)) continue
       for (const e of c.edges) g.remove(e)
       cut++
     }

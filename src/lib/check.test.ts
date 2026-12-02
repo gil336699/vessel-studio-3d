@@ -101,6 +101,35 @@ describe('checking the curves', () => {
     }
   })
 
+  it('flags a vein that turns back past 135° within its tube’s width, and not a 120° bend', () => {
+    // Along x to (6, 0, 0), then off at `deg` from the way it came.
+    const turn = (deg: number): P[] => { const a = (deg * Math.PI) / 180; return [...line([0, 0, 0], [1, 0, 0], 6), ...line([6 + Math.cos(a), Math.sin(a), 0], [Math.cos(a), Math.sin(a), 0], 5)] }
+    expect(checkCurves(net(polyline(turn(161)))).counts.hairpin).toBe(1)
+    expect(checkCurves(net(polyline(turn(120)))).counts.hairpin).toBe(0)
+    // Two turns of 85°, half a segment apart, on a tube a segment wide: 170° within its width.
+    const two: P[] = [...line([0, 0, 0], [1, 0, 0], 6)]
+    const a1 = (85 * Math.PI) / 180
+    two.push([6 + 0.5 * Math.cos(a1), 0.5 * Math.sin(a1), 0])
+    for (let k = 1; k <= 5; k++) two.push([two[7][0] + k * Math.cos(2 * a1), two[7][1] + k * Math.sin(2 * a1), 0])
+    expect(checkCurves(net(polyline(two))).counts.hairpin).toBe(1)
+    // Clean up leaves them as they are.
+    expect(checkCurves(cleanCurves(net(polyline(turn(161))), [])).counts.hairpin).toBe(1)
+  })
+
+  it('keeps a stub whose fork would fold back into a hairpin without it, and leaves out one that wouldn’t', () => {
+    // A trunk 2 mm wide along x to a fork at x = 6, a stub running on one segment, and a branch leaving 20° off the way
+    // the trunk came: without the stub, trunk and branch turn back 160°.
+    const back = (20 * Math.PI) / 180, branch: P[] = line([6, 0, 0], [-Math.cos(back), Math.sin(back), 0], 6)
+    const folded = [...polyline(line([0, 0, 0], [1, 0, 0], 6), 1), ...polyline([[6, 0, 0], [7, 0, 0]], 0.5), ...polyline(branch, 0.5)]
+    // (Trunk and branch run close at first: their tubes overlap, and the check says so.)
+    expect(checkCurves(net(folded)).counts.stub).toBe(0)
+    expect(cleanCurves(net(folded), []).fixed.stubs).toBe(0)
+    // A branch square to the trunk instead: the stub goes, and the trunk runs on into the branch.
+    const square = [...polyline(line([0, 0, 0], [1, 0, 0], 6), 1), ...polyline([[6, 0, 0], [7, 0, 0]], 0.5), ...polyline(line([6, 0, 0], [0, 1, 0], 6), 0.5)]
+    expect(checkCurves(net(square)).counts.stub).toBe(1)
+    expect(cleanCurves(net(square), []).fixed.stubs).toBe(1)
+  })
+
   it('never welds two systems together', () => {
     const a = polyline(line([0, 0, 0], [1, 0, 0], 6)), b = polyline(line([6.005, 0, 0], [1, 0, 0], 6))
     const two: CurveSegs = { segs: Float64Array.from([...a, ...b]), system: Uint8Array.from([...Array(6).fill(0), ...Array(6).fill(1)]), count: 12, grown: 12, roots: 0 }
@@ -127,6 +156,7 @@ describe('cleaning up a grown network', () => {
     expect(before.counts.stub).toBeGreaterThan(10)
     expect(clean.cleaned!.stubs).toBeGreaterThan(10)
     expect(after.counts.stub).toBe(0)
+    expect(after.counts.hairpin).toBeLessThanOrEqual(before.counts.hairpin)
     expect(clean.original!.segs).toBe(plain.segs)
     const surface = (v: typeof plain) => skinNet(pipeNet(v.segs, undefined, PIPE).net, 2)
     const a = surface(plain), b = surface(clean)

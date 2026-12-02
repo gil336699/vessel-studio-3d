@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.0 2026-12-01
+
+- **Check the curves finds hairpins:** a vein that turns back on itself more than 135° within its tube's width. The Surface sweep found that no Surface setting fixes them: Kink angle can only mitre bends up to 135°, so the tube folds through itself there, about a hundred crossing pairs each. They're ringed in violet, and Smooth centre lines or Bevel corners open some of them up.
+- **Clean up no longer makes hairpins.** Leaving out a stub could leave the two veins at its fork meeting at a sharp angle, which the surface folds at, where the fork it built well. Grown curves had 5 hairpins over 16 networks; after Clean up there were 18. Now Clean up keeps those few stubs (1 to 6 a design), and the hairpins it made are gone.
+- **Fewer crossings:** Organ vessels at 600 attractors 251 → 157, Surface vessels 103 → 56, the first design 748 → 607. No design crosses itself more.
+
 ## 1.15.0 2026-12-01
 
 - **Clean up is on for new designs.** A full factorial sweep of Stage 1's four switches showed it is the one that reliably helps. That's all 16 combinations of Clean up, Smooth centre lines, Resample and Bevel, on six presets at two sizes. It halved the surface's crossings and made the mesh 11 % lighter, and it made none of the 12 designs worse. It leaves out the twigs shorter than the tube they leave is wide (about a third of the tips at 1,500 attractors); switch it off on the Grow tab to keep them.
