@@ -369,7 +369,7 @@ describe('SubD pipes, MultiPipe options', () => {
   it('leaves the tubes as they were with every option at its default', () => {
     const segs = Float64Array.from([...straight, ...chain(line([0, 0, 0], [6, 8, 0], 10), 0.5), ...chain(line([5, 0, 0], [12, -4, 3], 10), 0.6)])
     const plain = pipeNet(segs, undefined, { joint: JOINT }).net
-    const set = pipeNet(segs, undefined, { joint: JOINT, segment: 0, kink: 180, cap: 'round', fit: false }).net
+    const set = pipeNet(segs, undefined, { joint: JOINT, segment: 0, kink: 180, cap: 'round', fit: false, forks: 'graft', node: 0 }).net
     expect(Array.from(set.positions)).toEqual(Array.from(plain.positions))
     expect(Array.from(set.quads)).toEqual(Array.from(plain.quads))
     expect(set.open).toBeUndefined()
@@ -463,5 +463,69 @@ describe('SubD pipes, MultiPipe options', () => {
     const branched = tube(segs, { joint: JOINT, fit: true })
     expect(edgeProblems(branched.mesh.indices)).toBe(0)
     expect(selfCrossings(branched.mesh).pairs).toBe(0)
+  })
+})
+
+describe('Shared-seam forks (Forks: Shared)', () => {
+  // A trunk 2 mm wide and two arms 1.4 mm wide, 60° apart: a fork of like width with room round it.
+  const y = () => [...chain(line([0, 0, 0], [0, 0, 20], 20), 2), ...chain(line([0, 0, 20], [8, 0, 34], 16), 1.4), ...chain(line([0, 0, 20], [-8, 0, 34], 16), 1.4)]
+  const seam = (segs: number[], options: PipeOptions = {}) => pipeNet(Float64Array.from(segs), undefined, { joint: JOINT, forks: 'seam', ...options })
+
+  it('ends three tubes of like width at their fork, their last rings sharing two poles and three seams', () => {
+    const { net, stats } = seam(y())
+    expect(stats.seams).toBe(1)
+    expect(stats.branches).toBe(0) // nothing grafted
+    expect(quadEdgeProblems(net.quads)).toBe(0)
+    // Two star points, the poles, with 6 quads round each; the caps' corners have 3; every other point 4.
+    const valence = new Map<number, number>()
+    for (const v of net.quads) valence.set(v, (valence.get(v) ?? 0) + 1)
+    const counts = [...valence.values()]
+    expect(counts.filter(n => n === 6)).toHaveLength(2)
+    expect(counts.filter(n => n !== 3 && n !== 4 && n !== 6)).toHaveLength(0)
+    const mesh = skinNet(net, 2)
+    expect(edgeProblems(mesh.indices)).toBe(0)
+    expect(pieces(mesh.indices, mesh.positions.length / 3)).toBe(1)
+    expect(selfCrossings(mesh, { withinPieces: true }).pairs).toBe(0)
+  })
+
+  it('keeps grafts where a branch is thin or forks crowd, and Graft builds the net as before', () => {
+    // A twig a quarter of its trunk's width; two forks 2 mm apart on a trunk 2 mm wide; an arm that ends 2 mm out.
+    const twig = [...chain(line([0, 0, 0], [0, 0, 30], 30), 2), ...chain(line([0, 0, 15], [10, 0, 20], 11), 0.5)]
+    const crowded = [...chain(line([0, 0, 0], [0, 0, 30], 30), 2), ...chain(line([0, 0, 14], [10, 0, 20], 11), 1.6), ...chain(line([0, 0, 16], [-10, 0, 22], 11), 1.6)]
+    const stub = [...chain(line([0, 0, 0], [0, 0, 20], 20), 2), ...chain(line([0, 0, 20], [8, 0, 34], 16), 1.4), ...chain(line([0, 0, 20], [-1.1, 0, 21.7], 2), 1.4)]
+    for (const segs of [twig, crowded, stub]) {
+      const { net, stats } = seam(segs)
+      expect(stats.seams).toBe(0)
+      expect(quadEdgeProblems(net.quads)).toBe(0)
+    }
+    const plain = pipeNet(Float64Array.from(y()), undefined, { joint: JOINT }), graft = pipeNet(Float64Array.from(y()), undefined, { joint: JOINT, forks: 'graft' })
+    expect(plain.stats.seams).toBe(0)
+    // Grafted, an arm grows out of the trunk that runs on through the fork.
+    expect(plain.stats.branches).toBe(1)
+    expect(graft.stats.branches).toBe(1)
+    expect(Array.from(graft.net.positions)).toEqual(Array.from(plain.net.positions))
+    expect(Array.from(graft.net.quads)).toEqual(Array.from(plain.net.quads))
+  })
+
+  it('fills the crotch more as Node smoothing rises, closed all the way', () => {
+    const volumes = [0, 0.5, 1].map(node => {
+      const mesh = skinNet(seam(y(), { node }).net, 2)
+      expect(edgeProblems(mesh.indices)).toBe(0)
+      expect(selfCrossings(mesh, { withinPieces: true }).pairs).toBe(0)
+      return signedVolume(mesh.positions, mesh.indices)
+    })
+    expect(volumes[1]).toBeGreaterThan(volumes[0] * 1.005)
+    expect(volumes[2]).toBeGreaterThan(volumes[1] * 1.005)
+  })
+
+  it('keeps a tube from a graft to a shared-seam fork, which is no twig, though it lies inside the tube it leaves', () => {
+    // A thick tube of two long segments; a bridge 3 mm up from its middle to a fork still inside it; two thin arms out.
+    // Taken for a twig inside its tube, the bridge was dropped and the fork's ring left open (found on the Lattice
+    // preset's network).
+    const segs = [-20, 0, 0, 0, 0, 0, 4, 4, 0, 0, 0, 20, 0, 0, 4, 4,
+      ...chain(line([0, 0, 0], [0, 0, 3], 3), 0.5), ...chain(line([0, 0, 3], [-9, 0, 15], 15), 0.5), ...chain(line([0, 0, 3], [9, 0, 15], 15), 0.5)]
+    const { net, stats } = seam(segs)
+    expect(stats.seams).toBe(1)
+    expect(quadEdgeProblems(net.quads)).toBe(0)
   })
 })

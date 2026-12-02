@@ -14,7 +14,7 @@ export const FILLET = 0.6
 export const JOINT = 0.5
 // Smooth tubes' MultiPipe settings to start with: Joint size 0.5, rings spaced by Auto, no kinks (every bend flows
 // round), round caps, and the surface not fitted to the veins: the tubes as before these settings.
-export const PIPE: Required<PipeOptions> = { joint: JOINT, segment: 0, kink: 180, cap: 'round', fit: false }
+export const PIPE: Required<PipeOptions> = { joint: JOINT, segment: 0, kink: 180, cap: 'round', fit: false, forks: 'graft', node: 0 }
 
 export type TubeStyle = 'subd' | 'voxel'
 export type SkinInput = { name: string; color: string; segs: Float64Array }

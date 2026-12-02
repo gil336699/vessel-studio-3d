@@ -165,6 +165,19 @@ describe('STEP export (NURBS)', () => {
     expect(related.map(m => kind(m[1])).sort()).toEqual(['ADVANCED_BREP_SHAPE_REPRESENTATION', 'MANIFOLD_SURFACE_SHAPE_REPRESENTATION'])
   })
 
+  it('writes a shared-seam fork (Forks: Shared) as one closed solid', () => {
+    const s: number[] = []
+    const line = (a: number[], b: number[], n: number, r: number) => { for (let i = 0; i < n; i++) s.push(...a.map((x, d) => x + ((b[d] - x) * i) / n), ...a.map((x, d) => x + ((b[d] - x) * (i + 1)) / n), r, r) }
+    line([0, 0, 0], [0, 0, 20], 20, 2); line([0, 0, 20], [8, 0, 34], 16, 1.4); line([0, 0, 20], [-8, 0, 34], 16, 1.4)
+    const { net, stats: pipe } = pipeNet(Float64Array.from(s), undefined, { joint: 0.5, forks: 'seam' })
+    expect(pipe.seams).toBe(1)
+    const { chunks, stats } = stepFile([{ name: 'tubes', ...net }], 'p', 'x'), text = chunks.join('')
+    expect(stats).toEqual({ faces: net.quads.length / 4, solids: 1, surfaces: 0 })
+    const uses = new Map<string, string[]>()
+    for (const m of text.matchAll(/ORIENTED_EDGE\('',\*,\*,(#\d+),(\.[TF]\.)\)/g)) uses.set(m[1], [...(uses.get(m[1]) ?? []), m[2]])
+    for (const flags of uses.values()) expect(flags.sort()).toEqual(['.F.', '.T.'])
+  })
+
   it('refuses a point that isn’t a finite number, and writes very large ones as STEP reals', () => {
     const net = pipeNet(Float64Array.from([0, 0, 0, 10, 0, 0, 1, 1]), undefined, {}).net
     const bad = Float64Array.from(net.positions); bad[4] = NaN

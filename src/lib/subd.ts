@@ -40,6 +40,8 @@ export type PipeStats = {
   loose: number
   // Bends sharper than Kink angle, turned at a mitred ring.
   kinks: number
+  // Forks built with shared seams (Forks: Shared): three tubes of like width meeting with room round them.
+  seams: number
 }
 
 type V3 = [number, number, number]
@@ -136,10 +138,20 @@ type Limb = {
   stations: Station[]; rings: number[][]; done: 0 | 1 | 2
   // Faces of this tube with a branch's face inset into them: key interval * 4 + side.
   cut: Map<number, number[]>
+  // Ends at a shared-seam fork, if any.
+  seamStart: SeamEnd | null; seamEnd: SeamEnd | null
 }
 
+// A shared-seam fork (Forks: Shared): its two poles, above and below its plane, and a seam point between each two
+// neighbouring branches; for each branch (by its edge out of the fork), its ring of those points (indices into
+// [up, down, seam 0, seam 1, seam 2]), anticlockwise round its way out, and how far along it its first ring sits.
+type SeamFork = { up: V3; down: V3; seams: V3[]; branches: { e: number; idx: number[]; x: number; ring: number[] }[] }
+// A limb's end at a shared-seam fork: the fork's ring it meets, anticlockwise round the limb's own way (from start to
+// end), and how far along the limb its first ring sits.
+type SeamEnd = { fork: SeamFork; branch: SeamFork['branches'][number]; ring: number[]; x: number }
+
 // For tests and probes: which limb, and which part of it, made each quad.
-export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?: { closed: boolean; start: number; end: number; verts: number; at: number[][] }[] }
+export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?: { closed: boolean; start: number; end: number; verts: number; at: number[][] }[]; seams?: number[][] }
 // joint: Joint size, 0 to 1: how far out a branch's first ring sits past where it clears its tube, as MultiPipe's
 // EndOffset sets its first loop. 0, the tightest, leaves 0.4 of the branch's radius; 1 leaves 2, for a long soft blend.
 // The branch still grows out of its tube where it clears it at 0, and its ring moves out along it, at most as far as
@@ -151,8 +163,17 @@ export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?
 // kink: in degrees, a bend sharper than this turns at a mitred ring, rather than in a smooth curve; 180 is never.
 // cap: how a vein's tip is closed: round, flat, or none (left open, to join it to something else in CAD).
 // fit: rings moved so the smooth surface runs through the veins' centre lines, rather than cutting inside bends.
+// forks: how forks are built. graft: the straightest pair runs through and the other vein grows out of its side, as
+// above. seam: a fork of three veins of like width with room round it is built as the vessel papers build a
+// bifurcation (Moriconi 2022, Ghaffari 2017): the three tubes end at it, and their last rings share their points, two
+// poles above and below the fork's plane and a seam point between each two neighbouring branches. Other forks graft.
+// node: Node smoothing, 0 to 1, for shared-seam forks: each seam in a gap narrower than a straight line moves out past
+// where its two tubes meet, by up to half that far again in the narrowest gaps, filling the crotch.
 export type CapType = 'round' | 'flat' | 'none'
-export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean }
+export type ForkStyle = 'graft' | 'seam'
+export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number }
+// A shared-seam fork's veins: the thinnest at least this share of the widest.
+export const SEAM_BALANCE = 0.6
 export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
@@ -199,11 +220,110 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   // Segment: the rings' spacing along each tube, if it's set; never under a fifth of a vein's segment.
   const spacing = options.segment && options.segment > 0 ? Math.max(options.segment, 0.2 * seg) : 0
 
-  // At each point, the pair of veins that runs through: the straightest, favouring two of a like width.
+  // Shared-seam forks (Forks: Shared): a fork of three veins of like width, its branches not near its poles, with room
+  // along each vein for its ring: half the vein to the next fork, or the vein less a ring and its cap to a tip.
+  const seamForks = new Map<number, SeamFork>()
+  if (options.forks === 'seam') {
+    const node = Math.min(1, Math.max(0, options.node ?? 0)), joint = Math.min(1, Math.max(0, options.joint ?? 0))
+    // Along a vein from a fork, through points of two veins: its points, its length, and whether it ends at a tip.
+    const walk = (v: number, e0: number) => {
+      const P: V3[] = [pos(v)], edges = [e0]
+      let cur = other(e0, v), edge = e0, L = len(sub(pos(cur), pos(v)))
+      P.push(pos(cur))
+      while (inc[cur].length === 2 && L < 64 * seg) {
+        const f = inc[cur][0] === edge ? inc[cur][1] : inc[cur][0], nx = other(f, cur)
+        if (nx === v) break
+        L += len(sub(pos(nx), pos(cur))); P.push(pos(nx)); cur = nx; edge = f; edges.push(f)
+      }
+      return { P, L, tip: inc[cur].length === 1, edges, end: cur }
+    }
+    const along = (P: V3[], d: number): V3 => {
+      for (let i = 0; i + 1 < P.length; i++) {
+        const l = len(sub(P[i + 1], P[i]))
+        if (d <= l || i + 2 === P.length) return addS(P[i], sub(P[i + 1], P[i]), l > 0 ? Math.min(1, d / l) : 0)
+        d -= l
+      }
+      return P[P.length - 1]
+    }
+    // The veins in a grid, to find the tubes near a point.
+    const cellSize = 4 * seg, cells = new Map<string, number[]>()
+    const cellOf = (p: V3) => p.map(x => Math.floor(x / cellSize))
+    for (let e = 0; e < E; e++) {
+      const a = pos(ea[e]), b = pos(eb[e]), rr = Math.max(ra[e], rb[e]) / RING_LIMIT
+      const lo = cellOf([Math.min(a[0], b[0]) - rr, Math.min(a[1], b[1]) - rr, Math.min(a[2], b[2]) - rr]), hi = cellOf([Math.max(a[0], b[0]) + rr, Math.max(a[1], b[1]) + rr, Math.max(a[2], b[2]) + rr])
+      for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) {
+        const key = `${i},${j},${k}`, list = cells.get(key)
+        if (list) list.push(e); else cells.set(key, [e])
+      }
+    }
+    // How far a point is inside the nearest tube not among `own`, as a share of that tube's ring radius (0 clear).
+    const into = (p: V3, own: Set<number>) => {
+      const c = cellOf(p)
+      let worst = 0
+      for (const e of cells.get(`${c[0]},${c[1]},${c[2]}`) ?? []) {
+        if (own.has(e)) continue
+        const a = pos(ea[e]), ab = sub(pos(eb[e]), a), t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / (dot(ab, ab) || 1)))
+        const rr = (ra[e] + (rb[e] - ra[e]) * t) / RING_LIMIT, d = len(sub(p, addS(a, ab, t)))
+        if (d < rr) worst = Math.max(worst, 1 - d / rr)
+      }
+      return worst
+    }
+    for (let v = 0; v < V; v++) {
+      if (inc[v].length !== 3 || paired.has(v)) continue
+      const r = inc[v].map(e => radiusAt(e, v)), R = r.map(x => x / RING_LIMIT)
+      if (Math.min(...r) < SEAM_BALANCE * Math.max(...r)) continue
+      const o = pos(v), w = inc[v].map(e => walk(v, e))
+      const d = w.map((x, i) => unit(sub(along(x.P, Math.min(x.L / 2, Math.max(seg, 1.5 * r[i]))), o)))
+      const nn = cross(sub(d[1], d[0]), sub(d[2], d[0]))
+      if (len(nn) < 1e-9) continue
+      const n = unit(nn)
+      // Branches all to one side of the fork (a tripod) lie off any plane through it.
+      if (Math.abs(dot(d[0], n)) > 0.5) continue
+      const e1 = unit(addS(d[0], n, -dot(d[0], n))), e2 = cross(n, e1)
+      const ang = d.map(x => Math.atan2(dot(x, e2), dot(x, e1)))
+      const order = [0, 1, 2].sort((a, b) => ang[a] - ang[b])
+      const seams: V3[] = []
+      for (let k = 0; k < 3; k++) {
+        const i = order[k], j = order[(k + 1) % 3]
+        const gap = Math.min(Math.PI, ang[j] - ang[i] + (k === 2 ? 2 * Math.PI : 0)), mid = ang[i] + gap / 2
+        const dir = addS(addS([0, 0, 0], e1, Math.cos(mid)), e2, Math.sin(mid))
+        const meet = Math.max(R[i], R[j]) / Math.sin(gap / 2)
+        const most = (0.5 * Math.min(w[i].L, w[j].L)) / Math.max(1e-6, Math.cos(gap / 2))
+        seams.push(addS(o, dir, Math.min(most, meet * (1 + 0.5 * node * (1 - gap / Math.PI)))))
+      }
+      const meanR = (R[0] + R[1] + R[2]) / 3, up = addS(o, n, meanR), down = addS(o, n, -meanR)
+      const pts = [up, down, ...seams]
+      let roomy = true
+      const branches = order.map((i, k) => {
+        // [up, seam ahead, down, seam behind], turned to run anticlockwise round the branch's way out.
+        let idx = [0, 2 + k, 1, 2 + ((k + 2) % 3)]
+        const a0 = addS(sub(pts[idx[0]], o), d[i], -dot(sub(pts[idx[0]], o), d[i])), a1 = addS(sub(pts[idx[1]], o), d[i], -dot(sub(pts[idx[1]], o), d[i]))
+        if (dot(cross(a0, a1), d[i]) < 0) idx = [idx[0], idx[3], idx[2], idx[1]]
+        const reach = Math.max(...idx.map(q => dot(sub(pts[q], o), d[i])))
+        const x = reach + (0.35 + 0.7 * joint) * R[i]
+        if (w[i].tip ? x + 1.2 * R[i] > w[i].L : x > 0.5 * w[i].L) roomy = false
+        return { e: inc[v][i], idx, x, ring: [] as number[] }
+      })
+      // Its shared points stand clear of every tube but its own three veins and the veins meeting them at their far
+      // ends, so the node doesn't reach into a vein passing close by.
+      const own = new Set<number>()
+      for (const x of w) { for (const e of x.edges) own.add(e); for (const e of inc[x.end]) own.add(e) }
+      // So does each branch's first ring: the fork's whole reach is clear of other tubes.
+      const rings = order.flatMap((i, k) => {
+        const c = along(w[i].P, branches[k].x), t = d[i], b1 = perp(t), b2 = cross(t, b1)
+        return [0, 1, 2, 3].map(q => addS(addS(c, b1, R[i] * Math.cos(q * QUARTER)), b2, R[i] * Math.sin(q * QUARTER)))
+      })
+      if (roomy && [...pts, ...rings].every(q => into(q, own) < 0.05)) seamForks.set(v, { up, down, seams, branches })
+    }
+  }
+
+  if (trace) trace.seams = [...seamForks.keys()].map(v => pos(v))
+  // At each point, the pair of veins that runs through: the straightest, favouring two of a like width. None at a
+  // shared-seam fork, whose three tubes end there.
   const thru = new Int32Array(V * 2).fill(-1)
   for (let v = 0; v < V; v++) {
     const es = inc[v]
-    if (es.length < 2) continue
+    if (es.length < 2 || seamForks.has(v)) continue
     const pair = paired.get(v)
     if (pair) { thru[2 * v] = pair[0]; thru[2 * v + 1] = pair[1]; continue }
     if (es.length === 2) { thru[2 * v] = es[0]; thru[2 * v + 1] = es[1]; continue }
@@ -245,7 +365,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     }
     limbs.push({
       verts: vs, edges: es, closed, path: null as unknown as Path, start: null, end: null, capStart: false, capEnd: false, openStart: false, openEnd: false,
-      hosted: [], dropped: false, bump: null, stations: [], rings: [], done: 0, cut: new Map(),
+      hosted: [], dropped: false, bump: null, stations: [], rings: [], done: 0, cut: new Map(), seamStart: null, seamEnd: null,
     })
   }
   // Which limb runs through each point, and (once every limb faces its final way) where along it.
@@ -278,6 +398,14 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     if (L.closed) return
     for (const atStart of [true, false]) {
       const v = atStart ? L.verts[0] : L.verts[L.verts.length - 1]
+      // At a shared-seam fork, the end meets the fork's ring for its vein.
+      const sf = seamForks.get(v)
+      if (sf) {
+        const e = atStart ? L.edges[0] : L.edges[L.edges.length - 1], b = sf.branches.find(q => q.e === e)!
+        const end: SeamEnd = { fork: sf, branch: b, ring: [], x: b.x }
+        if (atStart) L.seamStart = end; else L.seamEnd = end
+        continue
+      }
       const host = hostLimb[v]
       // A limb that ends on its own side (a lasso) joins it there, unless that is near the end that joins: then the
       // face would be its own last ring's, and it is capped.
@@ -340,10 +468,10 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     }
   }
   // Twigs wholly inside the tube they leave are dropped, and the branches they carry move onto that tube.
-  const stats: PipeStats = { limbs: 0, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0 }
+  const stats: PipeStats = { limbs: 0, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0, seams: 0 }
   const attaches: Attach[] = limbs.flatMap(L => [L.start, L.end].filter((a): a is Attach => a !== null))
   for (const a of attaches) a.clear = clearOf(a)
-  const room = (L: Limb) => L.path.total - (L.start ? L.start.clear : 0) - (L.end ? L.end.clear : 0)
+  const room = (L: Limb) => L.path.total - (L.start ? L.start.clear : L.seamStart ? L.seamStart.x : 0) - (L.end ? L.end.clear : L.seamEnd ? L.seamEnd.x : 0)
   // A twig is inside its tube when every point of it, with its own radius, is.
   const inside = (L: Limb) => {
     const a = L.start!, H = limbs[a.host], rh = H.path.radius(a.s)
@@ -382,8 +510,8 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     for (const id of order) {
       const L = limbs[id]
       // Only twigs (a branch start and a free tip): a bridge between two tubes always stays, so nothing it holds on
-      // to comes loose.
-      if (L.dropped || L.closed || !L.start || L.end || L.bump || room(L) > 0.25 * seg) continue
+      // to comes loose. An end at a shared-seam fork is no tip.
+      if (L.dropped || L.closed || !L.start || L.end || L.seamEnd || L.bump || room(L) > 0.25 * seg) continue
       if (inside(L)) { L.dropped = true; stats.inside++ } else {
         // It sticks out. A twig that clears its tube just short of its tip stays a branch: a ring where it clears, and a
         // cap at its tip. One that never clears it is a bump, with one ring and no face for a branch of its own.
@@ -470,6 +598,17 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   const positions: number[] = []
   const addPoint = (p: V3) => { positions.push(p[0], p[1], p[2]); return positions.length / 3 - 1 }
   const P3 = (i: number): V3 => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
+  // Each shared-seam fork's points, and each of its limbs' rings: anticlockwise round the limb's own way, so an end that
+  // arrives at the fork (its way runs into it) takes its branch's ring turned the other way.
+  for (const sf of seamForks.values()) {
+    const ids = [addPoint(sf.up), addPoint(sf.down), ...sf.seams.map(addPoint)]
+    for (const b of sf.branches) b.ring = b.idx.map(k => ids[k])
+    stats.seams++
+  }
+  for (const L of limbs) {
+    if (L.seamStart) L.seamStart.ring = L.seamStart.branch.ring
+    if (L.seamEnd) { const q = L.seamEnd.branch.ring; L.seamEnd.ring = [q[0], q[3], q[2], q[1]] }
+  }
 
   // A limb's rings: stations along it, framed so they don't twist, turned so faces look at their branches.
   const finish = (id: number) => {
@@ -490,13 +629,13 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     const path = L.path
     const R = (x: number) => path.radius(x) / RING_LIMIT
     const h = (x: number) => spacing || Math.min(3 * seg, Math.max(0.8 * seg, R(x)))
-    let x0 = L.start ? L.start.clear : 0
-    let x1 = L.closed ? NaN : path.total - (L.end ? L.end.clear : 0)
+    let x0 = L.start ? L.start.clear : L.seamStart ? L.seamStart.x : 0
+    let x1 = L.closed ? NaN : path.total - (L.end ? L.end.clear : L.seamEnd ? L.seamEnd.x : 0)
     // A bridge too short to clear both its tubes keeps one ring, in the middle of the overlap; two, a face's length
     // apart, if branches grow out of it.
     if (!L.closed && x1 < x0) { x0 = x1 = Math.min(path.total, Math.max(0, (x0 + x1) / 2)) }
     // A twig that clears its tube only just short of its tip: one ring where it clears, then its cap.
-    if (!L.closed && L.start && !L.end && x1 - x0 < 0.1 * seg) x1 = x0
+    if (!L.closed && L.start && !L.end && !L.seamEnd && x1 - x0 < 0.1 * seg) x1 = x0
     // Each branch needs a stretch of this tube between two rings for its face.
     const zones: { s: number; L: number; a: Attach[] }[] = []
     for (const a of [...L.hosted].sort((p, q) => p.s - q.s || q.rs - p.rs)) {
@@ -636,6 +775,14 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       O.forEach((p, k) => { const a = azimuth(0, sub(p, st[0].c)) - k * QUARTER; sx += Math.cos(a); sy += Math.sin(a) })
       keys.push({ i: 0, phi: Math.atan2(sy, sx), hard: true })
     }
+    // An end at a shared-seam fork: its ring turned to meet the fork's, point for point.
+    const meet = (i: number, ring: number[]) => {
+      let sx = 0, sy = 0
+      ring.forEach((p, k) => { const a = azimuth(i, sub(P3(p), st[i].c)) - k * QUARTER; sx += Math.cos(a); sy += Math.sin(a) })
+      return Math.atan2(sy, sx)
+    }
+    if (L.seamStart && st.length) keys.push({ i: 0, phi: meet(0, L.seamStart.ring), hard: true })
+    if (L.seamEnd && st.length) keys.push({ i: st.length - 1, phi: meet(st.length - 1, L.seamEnd.ring), hard: true })
     for (const z of zones) {
       const k = intervalOf(z.s)
       const phi = azimuth(k, z.a[0].dir) - QUARTER / 2
@@ -786,11 +933,13 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     const first = L.rings[0], end = L.rings[n - 1]
     if (!L.closed) {
       part = 'start'
-      if (L.start?.inner) band(L.start.inner, first)
+      if (L.seamStart) { part = 'seam'; band(L.seamStart.ring, first) }
+      else if (L.start?.inner) band(L.start.inner, first)
       else if (L.start) { stats.loose++; toFork(L, first, L.stations[0], 0, false) }
       else cap(first, L.stations[0], false, L.openStart ? capType : 'round')
       part = 'end'
-      if (L.end?.inner) band(end, [L.end.inner[0], L.end.inner[3], L.end.inner[2], L.end.inner[1]])
+      if (L.seamEnd) { part = 'seam'; band(end, L.seamEnd.ring) }
+      else if (L.end?.inner) band(end, [L.end.inner[0], L.end.inner[3], L.end.inner[2], L.end.inner[1]])
       else if (L.end) { stats.loose++; toFork(L, end, L.stations[n - 1], L.path.total, true) }
       else cap(end, L.stations[n - 1], true, L.openEnd ? capType : 'round')
     }

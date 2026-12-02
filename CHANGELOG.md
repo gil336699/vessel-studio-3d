@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.0 2026-12-02
+
+- **Forks: Shared.** Smooth tubes can build a fork as vessel models build a bifurcation: the three tubes end at the fork and share their last rings, two poles and three seams. Nothing pinches below the fork, and the STEP and the OBJ SubD net hold the same fork (one valid closed solid each in OpenCascade, with fewer NURBS faces). It takes forks of three veins of like width with room round them; crowded forks and thin side branches stay grafted, as before. On grown networks 0.3 to 11 % of forks qualify, and crossings stay within 0.1 % of where they were over 17 networks (282,440 pairs grafted; 282,617, 282,363 and 282,231 shared at Node smoothing 0, 0.5 and 1), so Grafted stays the default.
+- **Node smoothing** (Surface tab, with Shared forks) rounds a shared fork's crotch, from where its tubes meet (0) to a filled, fillet-like curve (1).
+
 ## 1.16.2 2026-12-02
 
 - **STEP with Cap type None ends where the STL does.** Each open end of the STEP stopped short of the STL's, by about two thirds of the tube's radius: 0.34 mm on average and 0.87 mm at most on the first design at 600 attractors, and up to 6.5 mm on a big grown tree. Its open ends now run along the same curve as the STL's: in OpenCascade, the STL's open rim lies on the STEP's open edges. The faces at an open end are the smooth surface exactly where the tube is regular, as everywhere else, and next to a fork they fit about as closely as the STEP's faces by forks elsewhere (0.02 mm on average). Round and Flat caps make the same STEP as before, byte for byte.

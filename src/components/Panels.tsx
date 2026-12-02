@@ -4,7 +4,7 @@
 import { count, mm } from '../lib/format'
 import { MODELS, type ModelId } from '../lib/models'
 import { inTreeMode, interweaving, joining, LIMITS, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from '../lib/settings'
-import type { CapType, PipeOptions } from '../lib/subd'
+import type { CapType, ForkStyle, PipeOptions } from '../lib/subd'
 import { CLEANS, ISSUE_COLORS, ISSUES, type CleanStats, type CurveCheck, type IssueKind } from '../lib/check'
 import type { CurveStats } from '../lib/curves'
 import { smoothCap } from '../lib/view'
@@ -358,6 +358,12 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
     <Section title="MultiPipe" tip="How the Smooth tubes are built round the curves, with Rhino’s MultiPipe settings. STEP NURBS and the OBJ SubD net use them too.">
       <RangeField label="Joint size" value={pipe.joint} min={0} max={1} step={0.05} digits={2} unavailable={forSmooth}
         tip="How soft the forks are, as MultiPipe’s EndOffset: how far out each branch’s first ring sits past where it leaves its tube. 0 is the tightest; 0.5, where it starts, a soft blend; 1 a long one." onChange={joint => setPipe({ joint })} />
+      <Segmented<ForkStyle> label="Forks" value={pipe.forks} onChange={forks => setPipe({ forks })} unavailable={forSmooth} options={[
+        { value: 'graft', label: 'Grafted', tip: 'The straightest pair of veins runs on through each fork, and the other vein grows out of its side. It holds up where forks crowd, as in grown networks.' },
+        { value: 'seam', label: 'Shared', tip: 'A fork of three veins of like width, with room round it, is built as vessel models build a bifurcation: the three tubes end at the fork and share their last rings, so nothing pinches below it, and Node smoothing can round its crotch. Crowded forks and thin side branches stay grafted.' },
+      ]} />
+      <RangeField label="Node smoothing" value={pipe.node} min={0} max={1} step={0.05} digits={2} unavailable={forSmooth || (pipe.forks !== 'seam' && 'Set Forks to Shared first: it rounds shared forks.')}
+        tip="How round a shared fork’s crotch is: 0 leaves it where its tubes meet; 1 fills it, like a fillet. Grafted forks aren’t changed." onChange={node => setPipe({ node: Math.round(node * 100) / 100 })} />
       <RangeField label="Segment" value={pipe.segment} min={0} max={20} step={0.1} digits={1} suffix="mm" unavailable={forSmooth}
         tip="MultiPipe’s Segment: how far apart the rings are along each tube, so how dense the SubD net is. Shorter follows the curves more closely, in a bigger file. 0 is Auto." onChange={segment => setPipe({ segment })} />
       {smooth && pipe.segment === 0 && <p className="hint">Auto: about one tube’s width apart.</p>}

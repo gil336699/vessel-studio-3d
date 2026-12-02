@@ -238,6 +238,8 @@ MultiPipe's settings for Smooth tubes are on the Surface tab, with the sizes and
 | --- | --- | --- |
 | Width rule: Node and strut | MultiPipe's Node, Strut and End size: radii at the nodes, along the struts and at the open ends. A strut eases from a node's or an end's size to its own within twice the bigger of the two. | Murray's law |
 | Joint size | How soft the forks are, as MultiPipe's EndOffset. | 0.5 |
+| Forks | Grafted: the straightest pair of veins runs on through a fork, and the other vein grows out of its side. Shared: a fork of three veins of like width, with room round it, built as vessel models build a bifurcation, its three tubes sharing their last rings (1.17.0). | Grafted |
+| Node smoothing | With Shared forks: how round a shared fork's crotch is, 0 to 1. | 0 |
 | Segment | How far apart the rings are along each tube, so how dense the net is. | Auto |
 | Kink angle | A bend sharper than this turns at a mitred ring, stretched across the bend to keep the tube's width, with a ring on each leg far enough out to stay clear of it. The mitre is fitted, so the corner is sharp. | Off (180°) |
 | Cap type | Round; Flat, a ring as wide just past the end, then a flat face; or None, open. | Round |
@@ -350,6 +352,48 @@ In the real app (the production build, in Chrome), on a network grown from 300 a
 
 In 1.16.1, tubes passing through each other are counted once for each place, rather than once for each pair of segments that overlap there: 18,261 became 349 on Gil's brain at 20,000 attractors, and 351 became 9 on the first design. A vein's own tube never counts, however short its segments (Bevel's arcs, a fine Resample) or wide the tube (a trunk), and neither do Tree mode's roots, which meet the trunk by design.
 
+### Shared forks and Node smoothing (1.17.0)
+
+![Smooth tubes at three drawn joints, the same veins in each row. Left, Grafted: a fork with a pinch in the trunk just below it, a shallow fork whose arms part early, and a side branch. Middle, Shared: the fork with no pinch, the shallow fork as one long clean V, and the side branch. Right, Shared with Node smoothing 1: each crotch filled rounder.](docs/shared-forks.jpg)
+
+**Forks** (Surface tab) builds each fork one of two ways:
+- **Grafted**, as before. The straightest pair of veins runs on through the fork, and the other vein grows out of its side.
+- **Shared.** The fork is built as vessel models build a bifurcation (Moriconi 2022, Ghaffari 2017).
+  - The three tubes end at the fork, and their last rings share their points: two poles, above and below the fork's
+    plane, and a seam point between each two neighbouring branches.
+  - Nothing pinches below the fork, and the cage has two star points of 6 quads there.
+  - The STEP and the OBJ SubD net hold the same fork.
+
+**Which forks are shared.** All of these must hold:
+- the fork has three veins, the thinnest at least 0.6 of the widest;
+- they don't all lie to one side of it;
+- each vein has room for its ring: half its length to the next fork, or its length less a ring and its cap to a tip;
+- the fork's points, and each tube's first ring, stand clear of every other tube.
+
+Every other fork stays grafted, as the vessel papers keep grafts for crowded forks and thin side branches.
+
+**Node smoothing** (0–1) rounds a shared fork's crotch. Each seam in a gap narrower than a straight line moves out past
+where its two tubes meet, up to half as far again in the narrowest gaps, while the outer elbows barely move. **Joint
+size** sets how far out each tube's first ring sits, for grafted and shared forks alike.
+
+On drawn joints, Smooth tubes at Normal detail:
+
+| | Grafted | Shared | Shared, Node smoothing 1 |
+| --- | --- | --- | --- |
+| A fork | A pinch in the trunk below the fork | No pinch; 14 star points, not 16; +4 % volume | A round crotch, +8 % |
+| A shallow fork | The arms part early | One long, clean V, +13 % | The same |
+| A side branch | | +1 % | +3 % |
+| Each of them | Closed, no crossings | Closed, no crossings. In OpenCascade, each STEP is one valid closed solid, with fewer NURBS faces | The same |
+
+In grown networks most forks crowd, so few are shared: 0.3 to 11 % of the forks over 17 saved networks, every net
+closed. Their crossings stay where they were: 282,440 pairs grafted, and shared 282,617 at Node smoothing 0, 282,363
+at 0.5 and 282,231 at 1, all within 0.1 %. Four designs gained up to 300 pairs, in places where tubes already cross,
+and four lost up to 148. So Grafted stays the start.
+
+Node hulls, as Exoskeleton, IntraLattice and Blender's Skin build them, were tried first. They ballooned at shallow
+forks, and on grown networks their spheres chained every fork into one node. Relaxing the cage round a fork barely
+showed and shrank it.
+
 ### Editing the tubes in another app
 
 ![Surface vessels on the heart as smooth SubD tubes, with the net's edges drawn on them as Rhino draws a SubD: trunks run on through their forks, branches grow out of their sides, and every face is a quad.](docs/subd-pipes.jpg)
@@ -456,6 +500,8 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Murray exponent | 1.5–4. 3 is blood vessels' value; lower thickens veins faster toward the roots. |
 | Node size, Strut size, End size | With Node and strut: MultiPipe's radii, 0.025–15 mm, where three veins or more meet, along the veins between, and at open ends (tips and roots). A strut eases from a node's or an end's size to its own within twice the bigger of the two. 0.75, 0.6 and 0.5 mm at the 100 mm reference. |
 | Joint size | Smooth tubes, 0–1, 0.5 to start. How soft the forks are, as MultiPipe's EndOffset. |
+| Forks | Smooth tubes: Grafted or Shared. Grafted, the start: the straightest pair of veins runs on through each fork, and the other vein grows out of its side. Shared: a fork of three veins of like width, with room round it, has its three tubes end at it and share their last rings; other forks graft. |
+| Node smoothing | Smooth tubes with Shared forks, 0–1, 0 to start. How round a shared fork's crotch is: 0 leaves it where its tubes meet; 1 fills it, like a fillet. |
 | Segment | Smooth tubes, 0–20 mm. How far apart the rings are along each tube, as MultiPipe's Segment. 0 is Auto, about a tube's width; never closer than a fifth of a vein's segment. |
 | Kink angle | Smooth tubes, 10–180°, off at 180. A bend sharper than this turns at a mitred ring, stretched across the bend to keep the tube's width, rather than flowing round. Bends past 135°, and bends where a branch grows out, flow round. |
 | Cap type | Smooth tubes: Round, Flat or None. How a vein's free end is closed. None leaves it open, for joining in CAD; ends that couldn't join their tube always close round. |
@@ -719,6 +765,8 @@ Every file came out watertight by the app's own check. The four STLs were read b
 - Even without veins, the springpot's STL puts its pot 1 mm above its saucer, and a slicer fills that gap with supports: print the two apart.
 
 ### Smooth tubes
+
+- **Shared forks take forks of three veins with room round them.** In grown networks most forks stay grafted. Busy nodes of four tubes or more always graft, and Tree mode's roots stay tubes of their own.
 
 Each preset as above, its Smooth tubes made at Normal detail by the app's code in Node, as the export worker runs it (1.2.1; the time is the best of three). Where the smooth surface crosses itself was counted on its Draft surface, triangle against triangle; places are crossings more than about 3 mm apart.
 
