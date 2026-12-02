@@ -462,12 +462,13 @@ export function App() {
 
   const estimate = useMemo(() => {
     if (tab !== 'export' || running || !view.count) return 'Grow some veins to see the file size.'
-    // Smooth tubes: about four quads of net for each vein segment (with Segment set, a ring every Segment along the veins,
+    // Smooth tubes: about four quads of net (six with 6 ring points) for each vein segment (with Segment set, a ring every Segment along the veins,
     // and the rings round each fork), each subdivided into four, two triangles a quad.
     if (tubes === 'subd') {
       let length = 0
       for (let o = 0; o < view.segs.length; o += 8) length += Math.hypot(view.segs[o + 3] - view.segs[o], view.segs[o + 4] - view.segs[o + 1], view.segs[o + 5] - view.segs[o + 2])
-      const quads = pipe.segment > 0 ? 4 * Math.max(0.3 * view.count, length / Math.max(pipe.segment, 0.2 * (length / view.count))) : 4 * view.count
+      const ring = pipe.ring === 6 ? 6 : 4
+      const quads = pipe.segment > 0 ? ring * Math.max(0.3 * view.count, length / Math.max(pipe.segment, 0.2 * (length / view.count))) : ring * view.count
       const wanted = SUBD_LEVELS[detail], levels = subdLevels(quads, wanted)
       const tris = quads * 4 ** levels * 2
       const capped = levels < wanted ? ` ${LEVEL_NAMES[wanted]} would pass ${count(SUBD_MAX_TRIANGLES)} triangles, so it’s made at ${LEVEL_NAMES[levels]} detail.` : ''
@@ -484,7 +485,7 @@ export function App() {
     // Even remesh rebuilds them at 3/4 of the grid spacing: about 3 times as many, as measured on Tree mode.
     const tris = Math.min(samples * 0.15, (2.2 * area) / (v * v)) * (even ? 3 : 1)
     return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.`
-  }, [tab, running, view, detail, tubes, fillet, even, pipe.segment])
+  }, [tab, running, view, detail, tubes, fillet, even, pipe.segment, pipe.ring])
 
   // The surface in the view (stage 2): built in the export worker whenever the veins or a surface setting change and
   // growth has paused; only the newest build is shown. A slow surface builds at Draft detail first, quickly, while you

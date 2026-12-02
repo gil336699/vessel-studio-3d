@@ -530,7 +530,7 @@ describe('Shared-seam forks (Forks: Shared)', () => {
   })
 })
 
-describe('Round joints', () => {
+describe('Round joints and Ring points', () => {
   // How round a tube is, cut square across at o along d: its widest width over its narrowest, own surface only.
   function aspect(mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> }, o: P, d: P, reach: number) {
     const P = mesh.positions, I = mesh.indices, pts: P[] = []
@@ -567,5 +567,65 @@ describe('Round joints', () => {
     expect(round).toBeLessThan(flat - 0.1)
     const plain = pipeNet(Float64Array.from(segs), undefined, { joint: JOINT }).net, off = pipeNet(Float64Array.from(segs), undefined, { joint: JOINT, round: false }).net
     expect(Array.from(off.positions)).toEqual(Array.from(plain.positions))
+  })
+
+  // Ring points 6: hexagon rings; a whole-face branch takes two faces side by side, a thin one an inset in them.
+  const six = (segs: number[], options: PipeOptions = {}) => {
+    const { net, stats } = pipeNet(Float64Array.from(segs), undefined, { joint: JOINT, ring: 6, ...options }), mesh = skinNet(net, 2)
+    const I = mesh.indices, V = new Set(I).size, F = I.length / 3
+    return { net, stats, mesh, netProblems: quadEdgeProblems(net.quads), problems: edgeProblems(I), pieces: pieces(I, mesh.positions.length / 3), genus: (2 - (V - 1.5 * F + F)) / 2, volume: signedVolume(mesh.positions, I) }
+  }
+
+  it('with 6 ring points, makes a straight vein a closed tube round within half a percent of the vein', () => {
+    const r = six(chain(line([-10, 0, 0], [10, 0, 0], 20), 1))
+    expect(r.netProblems).toBe(0)
+    expect(r.net.quads.length / 4 % 6).toBe(4) // six quads a band, and two for each end's hexagon
+    const P = skinNet(r.net, 3).positions
+    let lo = Infinity, hi = 0
+    for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i]) < 4) { const q = Math.hypot(P[i + 1], P[i + 2]); lo = Math.min(lo, q); hi = Math.max(hi, q) }
+    expect(lo).toBeGreaterThan(0.995)
+    expect(hi).toBeLessThan(1.005)
+  })
+
+  it('with 6 ring points, grows whole-face and inset branches, loops and every cap type as one closed piece', () => {
+    const c = Math.cos(40 * Math.PI / 180), s = Math.sin(40 * Math.PI / 180)
+    const trunk = chain(line([0, 0, 0], [30, 0, 0], 30), 1.2)
+    for (let k = 4; k < 28; k += 2) { const a = k * 1.3; trunk.push(...chain(line([k, 0, 0], [k + 2, 6 * Math.cos(a), 6 * Math.sin(a)], 6), 0.4)) }
+    const cases: [string, number[], number][] = [
+      ['T', [...chain(line([-10, 0, 0], [10, 0, 0], 20), 1), ...chain(line([0, 0, 0], [0, 8, 0], 8), 0.5)], 0],
+      ['Y', [...chain(line([0, -10, 0], [0, 0, 0], 10), 1), ...chain(line([0, 0, 0], [8 * s, 8 * c, 0], 8), 0.8), ...chain(line([0, 0, 0], [-8 * s, 8 * c, 0], 8), 0.8)], 0],
+      ['twelve twigs', trunk, 0],
+      ['side branch', segs, 0],
+      // Two thick branches off one stretch, a quarter turn apart: their two-face openings mustn't share a face.
+      ['two off one stretch', [...chain(line([-10, 0, 0], [10, 0, 0], 20), 1), ...chain(line([0, 0, 0], [0, 8, 0], 8), 0.6), ...chain(line([0, 0, 0], [0, 0, 8], 8), 0.6)], 0],
+      ['loop with a tail', [...loopSegs(0.7), ...chain(line([10, 10, 0], [16, 16, 0], 8), 0.5)], 1],
+    ]
+    for (const [name, sg, genus] of cases) for (const cap of ['round', 'flat'] as const) {
+      const r = six(sg, { cap })
+      expect(r.netProblems, `${name}, ${cap}`).toBe(0)
+      expect(r.problems, `${name}, ${cap}`).toBe(0)
+      expect(r.pieces, `${name}, ${cap}`).toBe(1)
+      expect(r.genus, `${name}, ${cap}`).toBe(genus)
+      expect(r.volume, `${name}, ${cap}`).toBeGreaterThan(0)
+      expect(r.stats.loose, `${name}, ${cap}`).toBe(0)
+    }
+    expect(six(trunk).stats.branches).toBe(12)
+    // Cap type None: every end left open, the rest closed.
+    const open = six(cases[0][1], { cap: 'none' })
+    expect(open.net.open).toBe(true)
+  })
+
+  it('with 6 ring points, starts a thick branch rounder from its joint than 4 do', () => {
+    const at = (ring: 4 | 6) => aspect(skinNet(pipeNet(Float64Array.from(segs), undefined, { joint: JOINT, ring }).net, 2), [d[0] * 2.4, 0, 15 + d[2] * 2.4], d, 2.4)
+    expect(at(6)).toBeLessThan(at(4) - 0.1)
+  })
+
+  it('with 6 ring points, grafts every fork, Forks Shared or not', () => {
+    const c = Math.cos(40 * Math.PI / 180), s = Math.sin(40 * Math.PI / 180)
+    const y = [...chain(line([0, -10, 0], [0, 0, 0], 10), 1), ...chain(line([0, 0, 0], [8 * s, 8 * c, 0], 8), 0.8), ...chain(line([0, 0, 0], [-8 * s, 8 * c, 0], 8), 0.8)]
+    expect(pipeNet(Float64Array.from(y), undefined, { joint: JOINT, forks: 'seam' }).stats.seams).toBe(1)
+    const r = six(y, { forks: 'seam' })
+    expect(r.stats.seams).toBe(0)
+    expect(r.problems).toBe(0)
   })
 })

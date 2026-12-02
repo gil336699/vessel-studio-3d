@@ -23,6 +23,8 @@ import type { MeshData } from './mesh'
 // The radius of a long tube's limit surface over the radius of its square rings: between 0.648 (at a face's middle) and
 // 0.667 (at a ring's corner); this middle value keeps the width within 1.5 %.
 export const RING_LIMIT = 0.6574
+// The same for 6-point rings.
+export const RING_LIMIT6 = 0.832
 
 // open: the net has open rims (Cap type None), which subdivide and limitPositions treat as boundaries.
 export type QuadNet = { positions: Float64Array; quads: Uint32Array; open?: boolean }
@@ -177,7 +179,7 @@ export type ForkStyle = 'graft' | 'seam'
 // ring side but, by default, only as long as the branch is wide: a wide, short face, so the branch's tube starts flat
 // along its trunk. With Round joints the face is as long as it is wide, a square, and the tube starts round. It takes
 // more of the trunk, so crowded branches cross a little more (+2.5 % over 17 saved networks).
-export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean }
+export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean; ring?: 4 | 6 }
 // A shared-seam fork's veins: the thinnest at least this share of the widest.
 export const SEAM_BALANCE = 0.6
 export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
@@ -193,6 +195,12 @@ export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOpti
 // paired: forks whose pair of veins that runs through is set. look: only find the short bridges to pair, into paired.
 function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOptions, paired: Map<number, [number, number]>, look: boolean): { net: QuadNet; stats: PipeStats } | null {
   const jointGap = jointRoom(options.joint)
+  // Ring points: 4 (square rings) or 6 (finer, rounder rings). A branch's whole-face opening is W faces of a stretch
+  // side by side, so its ring has as many points as the tube's: one face of a square ring, two of a hexagon.
+  const N = options.ring === 6 ? 6 : 4, STEP = (2 * Math.PI) / N, W = N / 2 - 1, RL = N === 6 ? RING_LIMIT6 : RING_LIMIT
+  const IDX = Array.from({ length: N }, (_, k) => k)
+  // The chord of a whole-face opening, in ring radii: √2 for one face of a square, √3 for two of a hexagon.
+  const CHORD = 2 * Math.sin((W * Math.PI) / N)
   const capType: CapType = options.cap ?? 'round', fitRings = options.fit === true
   // Kink angle as the cosine of the turn between a point's two segments: a turn sharper than it is a kink. A hairpin
   // sharper than MAX_KINK can't be mitred, and flows round.
@@ -229,7 +237,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   // Shared-seam forks (Forks: Shared): a fork of three veins of like width, its branches not near its poles, with room
   // along each vein for its ring: half the vein to the next fork, or the vein less a ring and its cap to a tip.
   const seamForks = new Map<number, SeamFork>()
-  if (options.forks === 'seam') {
+  if (options.forks === 'seam' && N === 4) {
     const node = Math.min(1, Math.max(0, options.node ?? 0)), joint = Math.min(1, Math.max(0, options.joint ?? 0))
     // Along a vein from a fork, through points of two veins: its points, its length, and whether it ends at a tip.
     const walk = (v: number, e0: number) => {
@@ -255,7 +263,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     const cellSize = 4 * seg, cells = new Map<string, number[]>()
     const cellOf = (p: V3) => p.map(x => Math.floor(x / cellSize))
     for (let e = 0; e < E; e++) {
-      const a = pos(ea[e]), b = pos(eb[e]), rr = Math.max(ra[e], rb[e]) / RING_LIMIT
+      const a = pos(ea[e]), b = pos(eb[e]), rr = Math.max(ra[e], rb[e]) / RL
       const lo = cellOf([Math.min(a[0], b[0]) - rr, Math.min(a[1], b[1]) - rr, Math.min(a[2], b[2]) - rr]), hi = cellOf([Math.max(a[0], b[0]) + rr, Math.max(a[1], b[1]) + rr, Math.max(a[2], b[2]) + rr])
       for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) {
         const key = `${i},${j},${k}`, list = cells.get(key)
@@ -269,14 +277,14 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       for (const e of cells.get(`${c[0]},${c[1]},${c[2]}`) ?? []) {
         if (own.has(e)) continue
         const a = pos(ea[e]), ab = sub(pos(eb[e]), a), t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / (dot(ab, ab) || 1)))
-        const rr = (ra[e] + (rb[e] - ra[e]) * t) / RING_LIMIT, d = len(sub(p, addS(a, ab, t)))
+        const rr = (ra[e] + (rb[e] - ra[e]) * t) / RL, d = len(sub(p, addS(a, ab, t)))
         if (d < rr) worst = Math.max(worst, 1 - d / rr)
       }
       return worst
     }
     for (let v = 0; v < V; v++) {
       if (inc[v].length !== 3 || paired.has(v)) continue
-      const r = inc[v].map(e => radiusAt(e, v)), R = r.map(x => x / RING_LIMIT)
+      const r = inc[v].map(e => radiusAt(e, v)), R = r.map(x => x / RL)
       if (Math.min(...r) < SEAM_BALANCE * Math.max(...r)) continue
       const o = pos(v), w = inc[v].map(e => walk(v, e))
       const d = w.map((x, i) => unit(sub(along(x.P, Math.min(x.L / 2, Math.max(seg, 1.5 * r[i]))), o)))
@@ -435,7 +443,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     const rh = H.path.radius(a.s)
     // The branch's own radius, past the segment where it narrows from the vein it leaves.
     a.rs = path.radius(along(Math.min(path.total, 1.5 * seg)))
-    const Rs = a.rs / RING_LIMIT, w = Math.max(0.5 * seg, Math.min(2 * seg, 0.5 * Rs))
+    const Rs = a.rs / RL, w = Math.max(0.5 * seg, Math.min(2 * seg, 0.5 * Rs))
     a.dir = unit(sub(path.at(along(Math.min(path.total, Math.max(seg, rh)))), path.at(along(0))))
     const W = 4 * Math.max(rh, a.rs) + 3 * seg, lo = a.s - W, hi = a.s + W
     // Joint size's room past the tightest ring, along the branch; and where that ring was, and the last clear one.
@@ -506,7 +514,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     // beyond it (or at the tip, if that's further), three quarters as wide as the twig, so the bump rises steeply from
     // the face rather than folding back into the tube; it ends about 0.2 mm past the vein’s tip.
     a.s = n.x; a.dir = unit(out)
-    L.bump = { c: addS(foot, a.dir, Math.max(len(out), 1.0757 * rh + 0.8 * a.rs)), t: a.dir }
+    L.bump = { c: addS(foot, a.dir, Math.max(len(out), (Math.cos(Math.PI / N) / RL) * rh + 0.8 * a.rs)), t: a.dir }
     if (trace) (trace.why ??= []).push(`${id} bump of ${a.host}`)
   }
   const order = limbs.map((_, i) => i)
@@ -553,7 +561,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       const L = limbs[a.limb], H = limbs[a.host]
       if (!live(a) || L.dropped || H.dropped || H.closed || L.bump) continue
       if (H.start && H.end && H.start.clear + H.end.clear > H.path.total) continue
-      const Rs = a.rs / RING_LIMIT, Rh = H.path.radius(a.s) / RING_LIMIT, need = Math.max(0.6 * seg, Rs >= FULL * Rh ? 1.41 * (options.round ? Math.max(Rs, Rh) : Rs) : 1.86 * Rs)
+      const Rs = a.rs / RL, Rh = H.path.radius(a.s) / RL, need = Math.max(0.6 * seg, Rs >= FULL * Rh ? CHORD * (options.round ? Math.max(Rs, Rh) : Rs) : 1.86 * Rs)
       const h = H.start && a.s < H.start.clear && H.start.clear + need / 2 - a.s >= PUSH * a.rs ? H.start
         : H.end && a.s > H.path.total - H.end.clear && a.s - (H.path.total - H.end.clear - need / 2) >= PUSH * a.rs ? H.end : null
       if (!h || h.host === a.limb || limbs[h.host].dropped || a.also?.some(o => o.host === h.host)) continue
@@ -646,7 +654,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       L.end = null; L.capEnd = true; stats.loose++
     }
     const path = L.path
-    const R = (x: number) => path.radius(x) / RING_LIMIT
+    const R = (x: number) => path.radius(x) / RL
     const h = (x: number) => spacing || Math.min(3 * seg, Math.max(0.8 * seg, R(x)))
     let x0 = L.start ? L.start.clear : L.seamStart ? L.seamStart.x : 0
     let x1 = L.closed ? NaN : path.total - (L.end ? L.end.clear : L.seamEnd ? L.seamEnd.x : 0)
@@ -660,10 +668,10 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     for (const a of [...L.hosted].sort((p, q) => p.s - q.s || q.rs - p.rs)) {
       // A branch at least half this tube's width takes a whole face (its edge shared with the next ring, for a smooth
       // crotch); a thinner one a face inset into it.
-      const Rs = a.rs / RING_LIMIT, full = Rs >= FULL * R(a.s)
+      const Rs = a.rs / RL, full = Rs >= FULL * R(a.s)
       // A whole face is a side of this tube's square ring wide; with Round joints it's as long too, so the branch's
       // square first ring meets a square and its tube starts round.
-      const need = Math.max(0.6 * seg, full ? 1.41 * (options.round ? Math.max(Rs, R(a.s)) : Rs) : 1.86 * Rs)
+      const need = Math.max(0.6 * seg, full ? CHORD * (options.round ? Math.max(Rs, R(a.s)) : Rs) : 1.86 * Rs)
       const last = zones[zones.length - 1]
       if (last && Math.abs(last.s - a.s) < 1e-9) { last.L = Math.max(last.L, need); last.a.push(a) } else zones.push({ s: a.s, L: need, a: [a] })
     }
@@ -749,7 +757,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       const q = st.find(p => Math.abs(p.x - k.s) < 1e-6 * seg)
       if (q) { q.t = k.t; q.mitre = { n: k.n, k: k.k } }
     }
-    if (L.bump && L.start) { st.length = 1; Object.assign(st[0], { c: L.bump.c, t: L.bump.t, rho: 0.75 * L.start.rs, R: (0.75 * L.start.rs) / RING_LIMIT }) }
+    if (L.bump && L.start) { st.length = 1; Object.assign(st[0], { c: L.bump.c, t: L.bump.t, rho: 0.75 * L.start.rs, R: (0.75 * L.start.rs) / RL }) }
     // Fit: the rings' centres moved so the smooth surface's centre runs through the vein at every ring. A ring's limit
     // takes a sixth of each neighbour's centre and four sixths of its own, so that is solved for, a step at a time
     // (each step halves the error at least). An open tube keeps its end rings, which meet a face or a cap. Without Fit,
@@ -793,27 +801,27 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     if (L.start && limbs[L.start.host].done === 2 && L.start.inner) {
       const O = L.start.inner.map(P3)
       let sx = 0, sy = 0
-      O.forEach((p, k) => { const a = azimuth(0, sub(p, st[0].c)) - k * QUARTER; sx += Math.cos(a); sy += Math.sin(a) })
+      O.forEach((p, k) => { const a = azimuth(0, sub(p, st[0].c)) - k * STEP; sx += Math.cos(a); sy += Math.sin(a) })
       keys.push({ i: 0, phi: Math.atan2(sy, sx), hard: true })
     }
     // An end at a shared-seam fork: its ring turned to meet the fork's, point for point.
     const meet = (i: number, ring: number[]) => {
       let sx = 0, sy = 0
-      ring.forEach((p, k) => { const a = azimuth(i, sub(P3(p), st[i].c)) - k * QUARTER; sx += Math.cos(a); sy += Math.sin(a) })
+      ring.forEach((p, k) => { const a = azimuth(i, sub(P3(p), st[i].c)) - k * STEP; sx += Math.cos(a); sy += Math.sin(a) })
       return Math.atan2(sy, sx)
     }
     if (L.seamStart && st.length) keys.push({ i: 0, phi: meet(0, L.seamStart.ring), hard: true })
     if (L.seamEnd && st.length) keys.push({ i: st.length - 1, phi: meet(st.length - 1, L.seamEnd.ring), hard: true })
     for (const z of zones) {
       const k = intervalOf(z.s)
-      const phi = azimuth(k, z.a[0].dir) - QUARTER / 2
+      const phi = azimuth(k, z.a[0].dir) - (W * STEP) / 2
       keys.push({ i: k, phi, hard: false }, { i: k + 1, phi, hard: false })
     }
     keys.sort((p, q) => p.i - q.i || Number(q.hard) - Number(p.hard))
     const MAX_TWIST = 0.12
     for (let k = 1; k < keys.length; k++) {
       const prev = keys[k - 1], key = keys[k]
-      let phi = prev.phi + wrap((key.phi - prev.phi) * 4) / 4
+      let phi = prev.phi + wrap((key.phi - prev.phi) * N) / N
       const room = MAX_TWIST * Math.max(0, key.i - prev.i)
       if (!key.hard) phi = Math.min(prev.phi + room, Math.max(prev.phi - room, phi))
       key.phi = phi
@@ -828,8 +836,8 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     L.stations = st
     L.rings = st.map(s => {
       const b2 = cross(s.t, s.r)
-      return [0, 1, 2, 3].map(k => {
-        const a = s.phi + k * QUARTER
+      return IDX.map(k => {
+        const a = s.phi + k * STEP
         const p = addS(addS(s.c, s.r, s.R * Math.cos(a)), b2, s.R * Math.sin(a))
         return addPoint(s.mitre ? addS(p, s.mitre.n, (s.mitre.k - 1) * dot(sub(p, s.c), s.mitre.n)) : p)
       })
@@ -848,38 +856,44 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
           takenAt.set(kk, taken)
           phi = (st[kk].phi + st[kk + 1].phi) / 2
           psi = Math.atan2(dot(a.dir, cross(st[kk].t, st[kk].r)), dot(a.dir, st[kk].r))
-          const order = [0, 1, 2, 3].sort((p, q) => Math.abs(wrap(psi - phi - (p + 0.5) * QUARTER)) - Math.abs(wrap(psi - phi - (q + 0.5) * QUARTER)))
+          const order = IDX.slice().sort((p, q) => Math.abs(wrap(psi - phi - (p + W / 2) * STEP)) - Math.abs(wrap(psi - phi - (q + W / 2) * STEP)))
           if (kk === k0) first = order[0]
-          m = order.find(o => !taken.has(o))
-          if (m !== undefined) { k = kk; taken.add(m); break }
+          m = order.find(o => IDX.slice(0, W).every(j => !taken.has((o + j) % N)))
+          if (m !== undefined) { k = kk; for (let j = 0; j < W; j++) taken.add((m + j) % N); break }
         }
         if (m === undefined) continue
         if (m !== first || k !== k0) stats.beside++
         const k1 = k + 1
-        const A = L.rings[k][m], B = L.rings[k][(m + 1) & 3], C = L.rings[k1][(m + 1) & 3], D = L.rings[k1][m]
-        const PA = P3(A), PB = P3(B), PC = P3(C), PD = P3(D)
-        const Rf = (st[k].R + st[k1].R) / 2, Rs = a.rs / RING_LIMIT
+        // The opening's rim: along ring k from m over W faces, then back along ring k1.
+        const lo = IDX.slice(0, W + 1).map(j => L.rings[k][(m! + j) % N]), hi = IDX.slice(0, W + 1).map(j => L.rings[k1][(m! + j) % N])
+        const rim = [...lo, ...hi.slice().reverse()]
+        const skip = (km: number) => { for (let j = 1; j < W; j++) L.cut.set(k * N + ((km + j) % N), []) }
+        const Rf = (st[k].R + st[k1].R) / 2, Rs = a.rs / RL
         const along = Math.max(1e-9, k1 === 0 ? st[0].x + path.total - st[k].x : st[k1].x - st[k].x)
         // Two bridges that each end on the other's end stretch would share a band through whole faces: inset instead.
         // So would a short bridge with both ends on this tube, whose two faces can sit side by side.
         const mutual = (k === 0 && L.start?.host === a.limb) || (k1 === st.length - 1 && L.end?.host === a.limb)
         const bridge = limbs[a.limb], twin = bridge.start !== null && bridge.end !== null && bridge.start.host === bridge.end.host
         if (Rs >= FULL * Rf && !mutual && !twin) {
-          L.cut.set(k * 4 + m, [A, B, C, D])
-          a.inner = [A, B, C, D]
+          L.cut.set(k * N + m, rim); skip(m)
+          a.inner = rim
           stats.branches++
           continue
         }
-        const hu = Math.min(0.3, Rs / (2 * Rf)), hw = Math.min(0.3, 0.707 * Rs / along)
-        const frac = ((wrap(psi - phi - m * QUARTER) + 2 * Math.PI) % (2 * Math.PI)) / QUARTER
+        const hu = Math.min(0.3, (0.707 * Rs) / (CHORD * Rf)), hw = Math.min(0.3, 0.707 * Rs / along)
+        const frac = ((wrap(psi - phi - m * STEP) + 2 * Math.PI) % (2 * Math.PI)) / (W * STEP)
         const uc = Math.min(0.85 - hu, Math.max(0.15 + hu, frac))
         const wc = Math.min(0.85 - hw, Math.max(0.15 + hw, k1 === 0 ? 0.5 : (z.s - st[k].x) / along))
+        // A point of the opening at u (0 to 1 across its W faces) and v (0 to 1 along the stretch), bilinear in its face.
         const bil = (u: number, v: number): V3 => {
-          const p0 = addS(PA, sub(PB, PA), u), p1 = addS(PD, sub(PC, PD), u)
+          const f = Math.min(W - 1, Math.floor(u * W)), t = u * W - f
+          const PA = P3(lo[f]), PB = P3(lo[f + 1]), PD = P3(hi[f]), PC = P3(hi[f + 1])
+          const p0 = addS(PA, sub(PB, PA), t), p1 = addS(PD, sub(PC, PD), t)
           return addS(p0, sub(p1, p0), v)
         }
-        const inner = [bil(uc - hu, wc - hw), bil(uc + hu, wc - hw), bil(uc + hu, wc + hw), bil(uc - hu, wc + hw)].map(addPoint)
-        L.cut.set(k * 4 + m, [A, B, C, D, ...inner])
+        const us = IDX.slice(0, W + 1).map(j => uc - hu + (2 * hu * j) / W)
+        const inner = [...us.map(u => bil(u, wc - hw)), ...us.slice().reverse().map(u => bil(u, wc + hw))].map(addPoint)
+        L.cut.set(k * N + m, [...rim, ...inner]); skip(m)
         a.inner = inner
         stats.branches++
       }
@@ -895,12 +909,13 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   // A band of four quads from ring a to ring b (b ahead), with b's corners turned to meet a's best.
   const band = (a: number[], b: number[]) => {
     let shift = 0, best = Infinity
-    for (let q = 0; q < 4; q++) {
+    const n = a.length
+    for (let q = 0; q < n; q++) {
       let d = 0
-      for (let k = 0; k < 4; k++) { const u = sub(P3(a[k]), P3(b[(k + q) & 3])); d += dot(u, u) }
+      for (let k = 0; k < n; k++) { const u = sub(P3(a[k]), P3(b[(k + q) % n])); d += dot(u, u) }
       if (d < best - 1e-12) { best = d; shift = q }
     }
-    for (let k = 0; k < 4; k++) quad(a[k], a[(k + 1) & 3], b[(k + 1 + shift) & 3], b[(k + shift) & 3])
+    for (let k = 0; k < n; k++) quad(a[k], a[(k + 1) % n], b[(k + 1 + shift) % n], b[(k + shift) % n])
   }
   // An end closed as Cap type says: round, a smaller ring 0.45 of the ring's radius past it, then a face; flat, a ring as
   // wide 0.12 past it, then a smaller ring and a face in its plane, for a flat end with a crisp rim; or left open.
@@ -910,8 +925,8 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     const b2 = cross(s.t, s.r), out = forward ? 1 : -1
     const loop = (along: number, size: number) => {
       const c = addS(s.c, s.t, out * along * s.R)
-      return [0, 1, 2, 3].map(k => {
-        const a = s.phi + k * QUARTER
+      return IDX.map(k => {
+        const a = s.phi + k * STEP
         return addPoint(addS(addS(c, s.r, size * s.R * Math.cos(a)), b2, size * s.R * Math.sin(a)))
       })
     }
@@ -920,14 +935,17 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       if (forward) band(last, next); else band(next, last)
       last = next
     }
-    if (forward) quad(last[0], last[1], last[2], last[3]); else quad(last[3], last[2], last[1], last[0])
+    // The end face: a square, or a hexagon as two quads.
+    const face = (a: number, b: number, c: number, d: number) => { if (forward) quad(last[a], last[b], last[c], last[d]); else quad(last[d], last[c], last[b], last[a]) }
+    face(0, 1, 2, 3)
+    if (N === 6) face(3, 4, 5, 0)
   }
   // An end whose tube had no face free for it, found once that tube was built: one more ring at its own fork, inside
   // the tube, and the cap there, so it can't float beside the tube.
   const toFork = (L: Limb, ring: number[], s: Station, x: number, forward: boolean) => {
     if (Math.abs(s.x - x) < 0.05 * seg) { cap(ring, s, forward); return }
-    const c = L.path.at(x), R = L.path.radius(x) / RING_LIMIT, b2 = cross(s.t, s.r)
-    const fork = [0, 1, 2, 3].map(k => { const a = s.phi + k * QUARTER; return addPoint(addS(addS(c, s.r, R * Math.cos(a)), b2, R * Math.sin(a))) })
+    const c = L.path.at(x), R = L.path.radius(x) / RL, b2 = cross(s.t, s.r)
+    const fork = IDX.map(k => { const a = s.phi + k * STEP; return addPoint(addS(addS(c, s.r, R * Math.cos(a)), b2, R * Math.sin(a))) })
     if (forward) band(ring, fork); else band(fork, ring)
     cap(fork, { ...s, x, c, R }, forward)
   }
@@ -940,15 +958,15 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       const j = (i + 1) % n
       // A loop closes onto its first ring, turned to match. It starts in its widest gap, so no branch leaves there.
       if (L.closed && j === 0) { part = 'close'; band(L.rings[i], L.rings[0]); part = 'tube'; continue }
-      for (let k = 0; k < 4; k++) {
-        const cut = L.cut.get(i * 4 + k)
-        if (cut?.length === 4) continue // the whole face is a branch's opening
+      for (let k = 0; k < N; k++) {
+        const cut = L.cut.get(i * N + k)
+        if (cut && cut.length <= N) continue // the whole face is (part of) a branch's opening
         if (cut) {
-          const [A, B, C, D, IA, IB, IC, ID] = cut
+          // An inset opening: a border of quads from its rim to its inner ring.
           part = 'border'
-          quad(A, B, IB, IA); quad(B, C, IC, IB); quad(C, D, ID, IC); quad(D, A, IA, ID)
+          for (let q = 0; q < N; q++) { const r = (q + 1) % N; quad(cut[q], cut[r], cut[N + r], cut[N + q]) }
           part = 'tube'
-        } else quad(L.rings[i][k], L.rings[i][(k + 1) & 3], L.rings[j][(k + 1) & 3], L.rings[j][k])
+        } else quad(L.rings[i][k], L.rings[i][(k + 1) % N], L.rings[j][(k + 1) % N], L.rings[j][k])
       }
     }
     const first = L.rings[0], end = L.rings[n - 1]
@@ -960,7 +978,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       else cap(first, L.stations[0], false, L.openStart ? capType : 'round')
       part = 'end'
       if (L.seamEnd) { part = 'seam'; band(end, L.seamEnd.ring) }
-      else if (L.end?.inner) band(end, [L.end.inner[0], L.end.inner[3], L.end.inner[2], L.end.inner[1]])
+      else if (L.end?.inner) band(end, [L.end.inner[0], ...L.end.inner.slice(1).reverse()])
       else if (L.end) { stats.loose++; toFork(L, end, L.stations[n - 1], L.path.total, true) }
       else cap(end, L.stations[n - 1], true, L.openEnd ? capType : 'round')
     }
