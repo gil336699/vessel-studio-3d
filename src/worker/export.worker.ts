@@ -1,7 +1,7 @@
 // The export worker: builds the tubes to print off the page (lib/skin), as it can take many seconds for a big network,
 // the Smooth tubes' SubD net for other apps, and the same tubes as NURBS in a STEP file (lib/step).
-import { buildSkins, type SkinInput, type SkinPart, type TubeStyle } from '../lib/skin'
-import { pipeNet, skinNet, type PipeOptions } from '../lib/subd'
+import { buildSkins, fitNets, type SkinInput, type SkinPart, type TubeStyle } from '../lib/skin'
+import { pipeNet, type PipeOptions } from '../lib/subd'
 import { stepFile, type StepStats } from '../lib/step'
 import { evenRemesh, evenSize } from '../lib/even'
 import { snapToTubes } from '../lib/snap'
@@ -18,12 +18,12 @@ export type NetJob = { id: number; kind: 'net'; parts: SkinInput[]; pipe: PipeOp
 export type NetPart = { name: string; positions: Float64Array<ArrayBuffer>; quads: Uint32Array<ArrayBuffer> }
 // fitTo: scale the tubes about the middle of their base to stand this tall, as the STL is, or null; levels: the STL's
 // subdivisions, whose smooth surface sets the height.
-export type StepJob = { id: number; kind: 'step'; parts: SkinInput[]; levels: number; fitTo: number | null; product: string; pipe: PipeOptions }
+export type StepJob = { id: number; kind: 'step'; parts: SkinInput[]; levels: number; fitTo: number | null; floor: number | null; product: string; pipe: PipeOptions }
 export type SkinResult =
   // levels: how many times Smooth tubes were subdivided, fewer than asked if that would pass the triangle budget.
   | { id: number; ok: true; kind: 'skin'; style: TubeStyle; parts: SkinPart[]; voxel: number; tipLimited: boolean; levels: number; ms: number }
   | { id: number; ok: true; kind: 'net'; nets: NetPart[]; ms: number }
-  | { id: number; ok: true; kind: 'step'; text: string; stats: StepStats; factor: number; ms: number }
+  | { id: number; ok: true; kind: 'step'; chunks: string[]; length: number; stats: StepStats; factor: number; ms: number }
   | { id: number; ok: false; message: string }
 
 const scope = self as unknown as { postMessage: (message: unknown, transfer: Transferable[]) => void; onmessage: ((event: MessageEvent<SkinJob | NetJob | StepJob>) => void) | null }
@@ -41,27 +41,11 @@ scope.onmessage = async ({ data }) => {
     }
     if (data.kind === 'step') {
       const nets = data.parts.map(p => ({ name: p.name, ...pipeNet(p.segs, undefined, data.pipe).net }))
-      let factor = 1
-      if (data.fitTo) {
-        // The STL's fit: the smooth surface's height, scaled about the middle of its base. Scaling the net scales its
-        // surface the same way.
-        let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
-        for (const n of nets) {
-          const P = skinNet(n, Math.min(data.levels, 3)).positions
-          for (let i = 0; i < P.length; i += 3) {
-            x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); lo = Math.min(lo, P[i + 2]); hi = Math.max(hi, P[i + 2])
-          }
-        }
-        if (hi > lo) {
-          factor = data.fitTo / (hi - lo)
-          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
-          for (const n of nets) for (let i = 0; i < n.positions.length; i += 3) {
-            n.positions[i] = cx + (n.positions[i] - cx) * factor; n.positions[i + 1] = cy + (n.positions[i + 1] - cy) * factor; n.positions[i + 2] = lo + (n.positions[i + 2] - lo) * factor
-          }
-        }
-      }
-      const { text, stats } = stepFile(nets, data.product)
-      scope.postMessage({ id: data.id, ok: true, kind: 'step', text, stats, factor, ms: performance.now() - t0 } satisfies SkinResult, [])
+      // The STL's fit: the smooth surface's height from the flat base, scaled about the middle of that base. Scaling the
+      // net scales its surface the same way.
+      const factor = data.fitTo ? fitNets(nets, data.fitTo, data.levels, data.floor) : 1
+      const { chunks, length, stats } = stepFile(nets, data.product)
+      scope.postMessage({ id: data.id, ok: true, kind: 'step', chunks, length, stats, factor, ms: performance.now() - t0 } satisfies SkinResult, [])
       return
     }
     const built = buildSkins(data.style, data.parts, data.perTip, data.levels, data.floor, data.blend, data.smooth, data.pipe, data.most)

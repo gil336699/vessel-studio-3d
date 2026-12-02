@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.16.1 2026-12-01
+
+Fixes from three QA passes (a user test with Gil's own models, a developer test with two independent code reviews, and a UI/UX test at seven sizes in light and dark).
+
+- **The page no longer stops while the curves are checked.** Check the curves runs in a worker of its own, and a check nobody needs any more is stopped. Before, it ran on the page after every change: on Gil's brain at 20,000 attractors with Resample and Bevel, moving Point spacing froze the page for 1.2 s, and each Undo for up to 2.3 s; now it's 0.36 s and 0.39 s, for the curves themselves.
+- **Colours, Model looks and Speed no longer redo the curves.** Any setting used to run Clean up, Resample and Bevel again, and then the check: Speed alone froze the brain for 1.3 s. Now only the settings that change the curves do (0 ms for Speed and Model looks).
+- **Tubes passing through each other are counted once for each place.** Two veins that cross overlap for several segments of each, and every pair was counted: 18,261 on the brain, 351 on the first design. Now they're places: 349 and 9. A vein's own tube never counts, however short its segments (Bevel's arcs, a fine Resample) or wide the tube (a trunk), and nor do Tree mode's roots, which meet the trunk by design.
+- **With Clean up on, nothing is left in amber.** Bevel's arcs and the small changes Resample makes come after Clean up, and the check ringed them in amber, as if Clean up would fix them: 1,855 very short segments on the springpot with Smooth and Bevel at 0.6 mm. What Clean up fixes is now checked on the curves it works on, before Resample and Bevel.
+- **Clean up makes no hairpins.** 1.16.0 kept a stub only when the turn at the fork itself was sharp; it now measures the turn over the tube's width, as the check does. 2 of 16 networks had a hairpin made by Clean up; now none has. One of them keeps a stub instead, with 23 more crossing pairs (607 → 630).
+- **Space flips a switch** that has the keyboard focus, as it presses a button. Before, it started or paused growth instead, so no switch could be flipped from the keyboard.
+- **The surface in the view always follows the curves.** A change of Widest, Murray exponent, Width rule, Smooth taper or Bevel size could leave the old surface showing, labelled "as the STL will be" (45 of 360 steps of the Bevel size slider). An export started while the surface built left it at Draft until a setting changed. Turning a Solid surface off and on while it built said it "couldn't be built" as it built again. None of these happens any more.
+- **STEP matches the STL.** With Fit to height and Flat base, the STEP was scaled from its round underside, so Tree mode's came out 4.1 % smaller than its STL; it's now scaled from the base, as the STL is. Measuring it no longer subdivides past the STL's own triangle budget (it took up to 2 GB). A very big STEP (past about 73,000 segments) no longer fails for being too long a text, and a point that isn't a number stops the export with why, rather than writing a file no CAD app opens.
+- **Smooth tubes: a branch off a small loop no longer crosses it.** The search for where the branch clears the loop could look at one segment of it (108 crossing pairs on a 13.5 mm loop; now none).
+- **Solid tubes snap onto their true surface about ten times as fast** (Tree mode's 1.34 s → 0.12 s): its grid's cells had run out of numbers, so each corner looked through a whole column of them.
+- **One Undo takes a preset back,** grown veins and all. A preset made two steps, its settings and then its roots, so the first Undo seemed to do nothing.
+- **Smaller fixes.** Clean up collapses a whole run of very short segments, not half of it, and keeps each segment's direction, which To print's rise and the OBJ's widths read. Bevel never moves a curve's ends. Resample takes a stretch of any length (one of 160,000 points stopped it). A very fine Point spacing no longer gives the check billions of grid cells. Compare stays off when Clean up changed nothing. A project with a damaged Clean up value opens with it off. The **?** dialog says which version is open.
+
 ## 1.16.0 2026-12-01
 
 - **Check the curves finds hairpins:** a vein that turns back on itself more than 135° within its tube's width. The Surface sweep found that no Surface setting fixes them: Kink angle can only mitre bends up to 135°, so the tube folds through itself there, about a hundred crossing pairs each. They're ringed in violet, and Smooth centre lines or Bevel corners open some of them up.

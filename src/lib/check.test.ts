@@ -3,7 +3,7 @@ import { Engine, type GrowthParams } from '../veins/engine'
 import { buildSdf, InsideDomain, scatterInside } from '../veins/inside'
 import { checkCurves, cleanCurves, type IssueKind } from './check'
 import { selfCrossings } from './crossings'
-import type { CurveSegs } from './curves'
+import { shapeCurves, type CurveSegs } from './curves'
 import { edgeProblems, pieces } from './mesh'
 import { sphere } from './models'
 import { DEFAULTS } from './settings'
@@ -99,6 +99,101 @@ describe('checking the curves', () => {
       expect(after.count).toBe(segs.length / 8)
       expect(checkCurves(after).counts).toEqual(before)
     }
+  })
+
+  it('counts tubes passing through each other once for each place, however many segments overlap there', () => {
+    // Two veins crossing 0.5 mm apart, each 1 mm wide: a few segments of each overlap, at one place.
+    const cross = [...polyline(line([0, 0, 0], [1, 0, 0], 10)), ...polyline(line([5, -5, 0.5], [0, 1, 0], 10))]
+    const x = checkCurves(net(cross))
+    expect(x.counts.overlap).toBe(1)
+    expect(Math.hypot(x.at.overlap[0] - 5, x.at.overlap[1], x.at.overlap[2])).toBeLessThan(1)
+    // Two veins running alongside 0.6 mm apart for 10 mm: every segment overlaps, at one place.
+    expect(checkCurves(net([...polyline(line([0, 0, 0], [1, 0, 0], 10)), ...polyline(line([0, 0.6, 0], [1, 0, 0], 10))])).counts.overlap).toBe(1)
+    // One vein crossed by two others 20 mm apart: two places.
+    const two = [...polyline(line([0, 0, 0], [1, 0, 0], 30)), ...polyline(line([5, -5, 0.5], [0, 1, 0], 10)), ...polyline(line([25, -5, 0.5], [0, 1, 0], 10))]
+    expect(checkCurves(net(two)).counts.overlap).toBe(2)
+  })
+
+  it('judges what Clean up fixes on the curves before Resample and Bevel, so it never lists what Clean up can’t reach', () => {
+    // A vein of 1 mm segments bending 60° every 5 mm, bevelled 0.05 mm in 3 segments: each arc is two pieces under a
+    // tenth of a segment, short beside the rest, but made by Bevel after Clean up; and a vein crossing it far away.
+    const pts: P[] = [[0, 0, 0]]
+    for (let i = 0; i < 30; i++) { const up = Math.floor(i / 5) % 2 ? -1 : 1, q = pts[pts.length - 1]; pts.push([q[0] + Math.cos(Math.PI / 6), q[1] + up * Math.sin(Math.PI / 6), 0]) }
+    const cleaned = net([...polyline(pts, 0.3), ...polyline(line([20, -6, 0.2], [0, 1, 0], 12), 0.3)])
+    const shaped = shapeCurves(cleaned, [], { spacing: 0, bevel: 0.05, segments: 3 })
+    const after = checkCurves(shaped), judged = checkCurves(shaped, [], cleaned)
+    expect(after.counts.short).toBeGreaterThan(0)
+    expect(judged.counts.short).toBe(0)
+    expect(judged.at.short).toEqual([])
+    // What stays is judged on the shaped curves, which the surface is built round.
+    expect(judged.counts.overlap).toBe(after.counts.overlap)
+    expect(judged.counts.overlap).toBeGreaterThan(0)
+    expect(judged.at.overlap).toEqual(after.at.overlap)
+  })
+
+  it('never counts a vein’s own tube as another’s: short segments, a bevelled bend, a branch leaving a wide trunk', () => {
+    // A vein 2 mm wide in segments of 0.1 mm: its own segments 7 or more along still lie inside its tube.
+    expect(checkCurves(net(polyline(line([0, 0, 0], [0.1, 0, 0], 120), 1))).counts.overlap).toBe(0)
+    // A right-angle bend rounded by a fillet of short pieces, on a tube 2 mm wide.
+    const bend = shapeCurves(net(polyline([...line([0, 0, 0], [1, 0, 0], 10), ...line([10, 1, 0], [0, 1, 0], 9)], 1)), [], { spacing: 0, bevel: 0.5, segments: 8 })
+    expect(checkCurves(bend).counts.overlap).toBe(0)
+    // A branch 1 mm wide leaving a trunk 14 mm wide at 45°: it runs inside the trunk's tube for 10 mm.
+    const s45 = Math.SQRT1_2
+    const tree = [...polyline(line([0, 0, 0], [0, 0, 1], 40), 7), ...polyline(line([0, 0, 20], [s45, 0, s45], 20), 0.5)]
+    expect(checkCurves(net(tree)).counts.overlap).toBe(0)
+    // Two veins far apart along the network still count where they cross.
+    expect(checkCurves(net([...polyline(line([0, 0, 0], [0.1, 0, 0], 120), 1), ...polyline(line([6, -6, 0.5], [0, 0.1, 0], 120), 1)])).counts.overlap).toBe(1)
+  })
+
+  it('checks short segments round wide tubes quickly, as at the finest Point spacing', () => {
+    // 2,000 segments of 0.05 mm on a tube 10 mm wide: a grid of cells two segments wide gave each one a million cells.
+    const t0 = performance.now()
+    const k = checkCurves(net(polyline(line([0, 0, 0], [0.05, 0, 0], 2000), 5)))
+    expect(k.counts.overlap).toBe(0)
+    expect(performance.now() - t0).toBeLessThan(5000)
+  })
+
+  it('keeps a stub when the veins left at its fork would turn back past 135° within the tube’s width, not only at the fork', () => {
+    // A trunk 2 mm wide to a fork at (6, 0, 0), a 1 mm stub on along it, and a branch leaving 130° back from the trunk's
+    // way and turning 12° more half a segment on: 130° at the fork, 142° within the tube's width.
+    const a1 = (130 * Math.PI) / 180, a2 = (142 * Math.PI) / 180
+    const branch: P[] = [[6, 0, 0], [6 + 0.6 * Math.cos(a1), 0.6 * Math.sin(a1), 0]]
+    for (let k = 1; k <= 6; k++) branch.push([branch[1][0] + k * Math.cos(a2), branch[1][1] + k * Math.sin(a2), 0])
+    const fork = net([...polyline(line([0, 0, 0], [1, 0, 0], 6), 1), ...polyline([[6, 0, 0], [7, 0, 0]], 0.5), ...polyline(branch, 0.5)])
+    const cleaned = cleanCurves(fork, [])
+    expect(cleaned.fixed.stubs).toBe(0)
+    expect(checkCurves(cleaned).counts.hairpin).toBe(0)
+    // And the check doesn't list the stub it keeps.
+    expect(checkCurves(fork).counts.stub).toBe(0)
+  })
+
+  it('collapses a run of very short segments until none is left', () => {
+    const run = net([...polyline(line([0, 0, 0], [1, 0, 0], 10)), ...polyline(line([10, 0, 0], [0.01, 0, 0], 5)), ...polyline(line([10.05, 0, 0], [1, 0, 0], 10))])
+    expect(checkCurves(run).counts.short).toBe(5)
+    const cleaned = cleanCurves(run, [])
+    expect(checkCurves(cleaned).counts.short).toBe(0)
+    expect(cleaned.fixed.short).toBe(5)
+  })
+
+  it('keeps each grown segment running from parent to child when it collapses a very short one at a fork', () => {
+    // A vein climbing at 60°, a 0.05 mm segment into a fork, and two branches climbing on at 60°.
+    const up = (from: P, az: number, n: number): P[] => Array.from({ length: n + 1 }, (_, i) => [from[0] + Math.cos(az) * 0.5 * i, from[1] + Math.sin(az) * 0.5 * i, from[2] + 0.866 * i])
+    const trunk = up([0, 0, 0], 0, 6), f0 = trunk[6], f1: P = [f0[0] + 0.025, f0[1], f0[2] + 0.0433]
+    const cleaned = cleanCurves(net([...polyline(trunk, 1), ...polyline([f0, f1], 1), ...polyline(up(f1, 0.5, 6), 0.7), ...polyline(up(f1, -0.5, 6), 0.7)]), [])
+    expect(cleaned.fixed.short).toBe(1)
+    for (let o = 0; o < cleaned.count * 8; o += 8) expect(cleaned.segs[o + 5], `segment ${o / 8}`).toBeGreaterThan(cleaned.segs[o + 2])
+  })
+
+  it('leaves Tree mode’s roots meeting the trunk as they’re made: no ends inside a tube, no tubes passing through each other', () => {
+    // A trunk 6 mm wide; a root along the bed into its foot (Smooth tubes), and one climbing its side (Solid tubes),
+    // neither welded to it.
+    const trunk = polyline(line([0, 0, 0], [0, 0, 1], 30), 3)
+    const into = polyline(line([12, 0, 0.4], [-1, 0, 0], 11), 0.4), climb = polyline([...line([0, 14, 0.4], [0, -1, 0], 10), [0, 2.5, 3]], 0.4)
+    const segs = [...trunk, ...into, ...climb], roots = (into.length + climb.length) / 8
+    const k = checkCurves({ ...net(segs), grown: trunk.length / 8, roots })
+    expect(only(k.counts)).toEqual({})
+    // As grown veins rather than roots, they'd be flagged.
+    expect(checkCurves(net(segs)).counts.poke + checkCurves(net(segs)).counts.overlap).toBeGreaterThan(0)
   })
 
   it('flags a vein that turns back past 135° within its tube’s width, and not a 120° bend', () => {

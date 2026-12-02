@@ -12,7 +12,7 @@ import { centreLines, meshObj, stlFile, subdNetObj, threeMf } from './lib/export
 import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
 import { floorOf } from './lib/print'
-import { previewBuilds, type PreviewBuild } from './lib/preview'
+import { curvesFingerprint, previewBuilds, type PreviewBuild } from './lib/preview'
 import { SPEED, learn, planOf, progressOf, skinTriangles, timeLeft, tubeArea, type Plan } from './lib/eta'
 import { FILLET, PIPE, fitHeight } from './lib/skin'
 import type { PipeOptions } from './lib/subd'
@@ -20,15 +20,17 @@ import { rootsFor, withRoots } from './lib/tree'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
-import { jobRunner } from './lib/jobs'
-import { inTreeMode, leaveTree, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
+import { CANCELLED, jobRunner } from './lib/jobs'
+import { curveKey, curveSettings, inTreeMode, leaveTree, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { BLEND_MAX_SAMPLES, MAX_SAMPLES, countSamples, tubeVoxel } from './lib/tubes'
 import { cleanedView, LINK, pinnedPoints, shapedView, veinView } from './lib/view'
-import { checkCurves, type CurveCheck } from './lib/check'
+import type { CurveCheck } from './lib/check'
+import { takesSpace, typingIn } from './lib/keys'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
 import type { NetJob, SkinJob, SkinProgress, SkinResult, StepJob, TubeStyle } from './worker/export.worker'
+import type { CheckJob, CheckReply } from './worker/check'
 import { version } from '../package.json'
 
 // Written into project files; it comes from package.json, so it moves with every release.
@@ -136,13 +138,18 @@ export function App() {
   // join: how the roots meet the trunk. Solid tubes climb it in a fluted flare; Smooth tubes, and the SubD net and STEP
   // made from them, run each root along the bed into its foot as a tube of its own, as SubD pipes can't join tubes that
   // run alongside each other without crossing.
+  // The curves come from every setting but those that only draw them (colours, the model's look) or set how fast
+  // growth plays (Speed): changing one of those leaves the curves, and their check, as they are, rather than working
+  // Clean up, Resample and Bevel out again, a second or more on a big network.
+  const curvesKey = curveKey(s)
+  const cs = useMemo(() => curveSettings(curvesKey), [curvesKey])
   const printView = useCallback((now: typeof net, opts: { separate?: boolean; settled?: boolean; join?: 'climb' | 'bed' } = {}) => {
-    const v = veinView(now, s, opts)
-    const roots = opts.settled === false || !now.points || !inTreeMode(s) || !s.roots ? null
-      : rootsFor({ spread: s.rootSpread, count: s.rootCount, seed: s.seed, tip: (1.6 * s.rootSpread) / 84, exponent: 2.5, widest: s.trunkWidth, tidy: s.loops ? s.tidy : s.tidyOpen })
-    const whole = roots ? withRoots(v, now, roots, s.crownHeight / 160, { low: s.rootClimbLow, high: s.rootClimbHigh, collar: s.collar, mode: opts.join ?? (tubes === 'subd' ? 'bed' : 'climb') }) : v
-    return shapedView(cleanedView(whole, now, s, opts.settled !== false), now, s, opts.settled !== false)
-  }, [s, tubes])
+    const v = veinView(now, cs, opts)
+    const roots = opts.settled === false || !now.points || !inTreeMode(cs) || !cs.roots ? null
+      : rootsFor({ spread: cs.rootSpread, count: cs.rootCount, seed: cs.seed, tip: (1.6 * cs.rootSpread) / 84, exponent: 2.5, widest: cs.trunkWidth, tidy: cs.loops ? cs.tidy : cs.tidyOpen })
+    const whole = roots ? withRoots(v, now, roots, cs.crownHeight / 160, { low: cs.rootClimbLow, high: cs.rootClimbHigh, collar: cs.collar, mode: opts.join ?? (tubes === 'subd' ? 'bed' : 'climb') }) : v
+    return shapedView(cleanedView(whole, now, cs, opts.settled !== false), now, cs, opts.settled !== false)
+  }, [cs, tubes])
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
   const view = useMemo(() => printView(net, { separate: !running, settled: !running }), [net, running, printView])
   // Comparing needs curves that something moved.
@@ -150,17 +157,28 @@ export function App() {
     : 'The curves are as they grew: turn on Smooth centre lines, Resample or Bevel corners (Grow tab) to compare.'
   const shownCompare: Compare = compareOff ? 'shaped' : compare
   // The curve check (lib/check), on the curves the surface is built from, once growth pauses: 0.3 s after they last
-  // changed, as it takes a tenth of a second or so on a big network. Its problems can be marked in the view.
+  // changed, in a worker of its own, as it takes up to a second or two on the biggest networks. A check nobody wants
+  // any more, as the curves changed again, is stopped. Its problems can be marked in the view.
   const [curveCheck, setCurveCheck] = useState<{ view: typeof view; result: CurveCheck } | null>(null)
   const [showIssues, setShowIssues] = useState(false)
+  const checkJobs = useRef<ReturnType<typeof jobRunner<CheckReply>> | null>(null)
+  const checkIds = useRef(0)
   useEffect(() => {
     if (running || !view.count) return
+    let wanted = true
     const timer = window.setTimeout(() => {
+      const runner = checkJobs.current ??= jobRunner<CheckReply>(() => new Worker(new URL('./worker/check.worker.ts', import.meta.url), { type: 'module' }))
+      runner.cancel()
       const input = { segs: view.segs, system: view.system, count: view.count, grown: view.grown, roots: view.roots ? view.roots.length / 8 : 0 }
-      setCurveCheck({ view, result: checkCurves(input, pinnedPoints(view, net)) })
+      const job: CheckJob = { id: ++checkIds.current, input, pinned: pinnedPoints(view, net), before: view.unshaped }
+      runner(job).then(reply => {
+        if (!wanted) return
+        if (reply.ok) setCurveCheck({ view, result: reply.result })
+        else setStatus({ text: `The curves couldn’t be checked: ${reply.message}`, warning: true })
+      }, () => { /* stopped for a newer check */ })
     }, 300)
-    return () => window.clearTimeout(timer)
-  }, [view, running, net])
+    return () => { wanted = false; window.clearTimeout(timer) }
+  }, [view, running, net, setStatus])
   const shownCheck = !running && curveCheck?.view === view ? curveCheck.result : null
   // Printed with the model, the veins sit on it and the model's own base stands on the bed.
   const withModel = s.mode === 'surface' && joined && !open
@@ -238,14 +256,15 @@ export function App() {
     const mesh = doc ? doc.mesh : design.model.mesh
     const next = applyPreset(s, name, longestSide(mesh))
     const patch: Partial<Settings> = { ...next, model: doc ? p.model! : s.model }
-    void model.change(patch, null, { model: doc ?? design.model }).then(() => {
+    void model.change(patch, null, { model: doc ?? design.model }).then(recorded => {
       // A preset's roots go on its own spots, one for each system. On a model you opened, its spots mean nothing, so
-      // the roots go where the model suits best, except along a rim (or round the top), which any model has.
+      // the roots go where the model suits best, except along a rim (or round the top), which any model has. They're
+      // the preset's own step, so one Undo takes the preset back, grown veins and all.
       const mode = patch.mode ?? s.mode, systems = patch.systems ?? s.systems
       const rule = p.roots ?? defaultRootRule(keepOwn ? 'imported' : (p.model ?? s.model), mode)
       void model.setRoots(keepOwn && rule !== 'rim'
         ? Array.from({ length: systems }, (_, t) => ({ kind: 'auto' as const, system: t, systems }))
-        : rootRequests(mesh, rule, mode, systems))
+        : rootRequests(mesh, rule, mode, systems), undefined, { sameStep: recorded })
     })
     setStatus({ text: `${p.label}: ${p.tip} Press Grow.` })
   }
@@ -302,6 +321,8 @@ export function App() {
   // The export worker, made when first needed; each reply goes to the job that asked for it.
   const exportJobs = useRef<ReturnType<typeof jobRunner<SkinResult, SkinProgress>> | null>(null)
   const jobs = useRef(0)
+  // The surface in the view counts its own builds, so an export started while one builds doesn't make it look stale.
+  const previewIds = useRef(0)
   // Set before anything is awaited, so a second click while the first export starts can't start another.
   const busy = useRef(false)
   // The surface in the view has a worker of its own, so a change can stop a slow build nobody wants any more without
@@ -416,12 +437,13 @@ export function App() {
     setExporting('Building the NURBS tubes…')
     try {
       await model.halt()
-      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, product: baseName, pipe })
+      const stepView = printView(model.mirror.view(), { separate: true, join: 'bed' })
+      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(stepView), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, floor: flat && !flatOff ? floorOf(stepView.segs) : null, product: baseName, pipe })
       if (done.kind !== 'step') throw new Error('The export worker sent the wrong result.')
-      const result = await saveFile(`${baseName}.step`, done.text, 'model/step', 'STEP model')
+      const result = await saveFile(`${baseName}.step`, new Blob(done.chunks, { type: 'model/step' }), 'model/step', 'STEP model')
       const { faces, solids, surfaces } = done.stats
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `STEP ${result}: ${count(faces)} NURBS faces in ${solids} closed solid${solids === 1 ? '' : 's'}, ${bytes(done.text.length)}, made in ${(done.ms / 1000).toFixed(1)} s.${solids > 1 ? ' Where they overlap, join them in your CAD app (Fusion: Combine; Rhino: BooleanUnion).' : ''}${surfaces ? ` ${surfaces} open piece${surfaces === 1 ? ' is a surface' : 's are surfaces'}, not solid.` : ''}${fit ? ` Scaled ×${done.factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${flat && !flatOff ? ' Flat base isn’t in the STEP yet: its undersides stay round.' : ''}${withModel ? ' The STEP has the veins only, not the model.' : ''} Its shape is the Smooth tubes’ shape.`,
+        text: `STEP ${result}: ${count(faces)} NURBS faces in ${solids} closed solid${solids === 1 ? '' : 's'}, ${bytes(done.length)}, made in ${(done.ms / 1000).toFixed(1)} s.${solids > 1 ? ' Where they overlap, join them in your CAD app (Fusion: Combine; Rhino: BooleanUnion).' : ''}${surfaces ? ` ${surfaces} open piece${surfaces === 1 ? ' is a surface' : 's are surfaces'}, not solid.` : ''}${fit ? ` Scaled ×${done.factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${flat && !flatOff ? ' Flat base isn’t in the STEP yet: its undersides stay round.' : ''}${withModel ? ' The STEP has the veins only, not the model.' : ''} Its shape is the Smooth tubes’ shape.`,
         warning: surfaces > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
@@ -469,12 +491,13 @@ export function App() {
   // drawn: the Draft one stays, or the veins.
   const PREVIEW_MAX = 1_500_000
   const surfaceOn = stage === 'surface'
-  const previewKey = surfaceOn && !running && view.count && s.showVeins ? JSON.stringify([tubes, detail, fillet, smoothing, even, pipe, flat && !flatOff, view.count, view.segs.length, view.segs[0], view.segs[view.segs.length - 1], view.segs[view.segs.length >> 1], view.segs[(view.segs.length >> 2) + 6]]) : ''
+  const curvesPrint = useMemo(() => curvesFingerprint(view.segs, view.count, view.system), [view])
+  const previewKey = surfaceOn && !running && view.count && s.showVeins ? JSON.stringify([tubes, detail, fillet, smoothing, even, pipe, flat && !flatOff, curvesPrint]) : ''
   // The note is the build's for this key, so an old one never shows for a new surface.
   const [previewNote, setPreviewNote] = useState({ key: '', text: '' })
   useEffect(() => {
     if (!previewKey) return
-    const id = ++jobs.current, t0 = performance.now(), full = SUBD_LEVELS[detail]
+    const id = ++previewIds.current, t0 = performance.now(), full = SUBD_LEVELS[detail]
     const builds = previewBuilds(tubes, detail, even), quick = builds.length > 1, runner = runnerOf(previewJobs)
     let later = 0
     const build = (b: PreviewBuild, final: boolean) => {
@@ -482,7 +505,7 @@ export function App() {
       return runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: b.perTip, levels: b.levels, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even: b.even, pipe: tubes === 'subd' ? pipe : {}, most: PREVIEW_MAX }, previewJobs, t.onProgress)
         .then(done => {
           t.finish(done.ms)
-          if (id !== jobs.current || done.kind !== 'skin') return false
+          if (id !== previewIds.current || done.kind !== 'skin') return false
           const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
           if (tris > PREVIEW_MAX) { if (!quick) setPreviewMesh(null); setPreviewNote({ key: previewKey, text: `The surface would be ${count(tris)} triangles, too many to draw: export to see it.` }); return false }
           setPreviewMesh({ parts: done.parts, key: previewKey })
@@ -492,11 +515,16 @@ export function App() {
               : `Surface, as the STL will be: ${count(tris)} triangles, built in ${seconds} s.` })
           return true
         })
-        .catch((error: unknown) => { t.finish(); if (id === jobs.current) setPreviewNote({ key: previewKey, text: `The surface couldn’t be built: ${error instanceof Error ? error.message : String(error)}` }); return false })
+        .catch((error: unknown) => {
+          t.finish()
+          // A build stopped because the surface was turned off or changed again isn't a failure: the next one says so.
+          if (id === previewIds.current && !(error instanceof Error && error.message === CANCELLED)) setPreviewNote({ key: previewKey, text: `The surface couldn’t be built: ${error instanceof Error ? error.message : String(error)}` })
+          return false
+        })
     }
     const first = window.setTimeout(() => {
       if (!quick) { void build(builds[0], true); return }
-      void build(builds[0], false).then(drawn => { if (drawn !== false && id === jobs.current) later = window.setTimeout(() => void build(builds[1], true), 450) })
+      void build(builds[0], false).then(drawn => { if (drawn !== false && id === previewIds.current) later = window.setTimeout(() => void build(builds[1], true), 450) })
     }, quick ? 120 : 300)
     // A newer surface, or none, is wanted: a build still running for this one is stopped.
     return () => { window.clearTimeout(first); window.clearTimeout(later); runner.cancel() }
@@ -530,7 +558,7 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null
-      const typing = Boolean(target?.closest('input:not([type=range]):not([type=checkbox]), select, textarea'))
+      const typing = typingIn(target)
       const mod = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
       if (event.key === 'Escape') { setShowHelp(false); setPending(null); if (!typing) setRooting(false); return }
@@ -541,7 +569,7 @@ export function App() {
       if (mod && key === 'z') { event.preventDefault(); if (event.shiftKey) void model.redo(); else void model.undo(); return }
       if (mod && key === 'y') { event.preventDefault(); void model.redo(); return }
       if (mod || event.altKey) return
-      if (event.key === ' ') { if (target?.closest('button')) return; event.preventDefault(); toggleGrow() }
+      if (event.key === ' ') { if (takesSpace(target)) return; event.preventDefault(); toggleGrow() }
       else if (key === 's') { if (!running && !canGrow) { setStatus(null); model.step() } }
       else if (key === 'r') { if (!resetBlocked) reset() }
       else if (key === 'o') setRooting(on => !on)
@@ -654,7 +682,7 @@ export function App() {
     </aside>
 
     {pending && <ConfirmDialog pending={pending} onCancel={() => setPending(null)} />}
-    {showHelp && <HelpDialog onClose={() => setShowHelp(false)} onQuickStart={() => {
+    {showHelp && <HelpDialog version={VERSION} onClose={() => setShowHelp(false)} onQuickStart={() => {
       setShowHelp(false); setShowQuickStart(true)
       window.setTimeout(() => document.querySelector<HTMLElement>('.quick-start button')?.focus(), 0)
     }} />}

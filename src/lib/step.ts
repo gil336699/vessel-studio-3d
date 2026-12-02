@@ -63,13 +63,21 @@ export function patchPoint(patches: Float64Array, f: number, u: number, v: numbe
   return p
 }
 
-// STEP reals need a decimal point; 5 decimals is 10 nm in millimetres.
-const num = (x: number) => { const s = String(+x.toFixed(5)); return s.includes('.') || s.includes('e') ? s : `${s}.` }
+// STEP reals need a decimal point, and an exponent written E; 5 decimals is 10 nm in millimetres. A number that isn't
+// finite can't be written: the export stops and says why, rather than writing a file no CAD app opens.
+const num = (x: number) => {
+  if (!Number.isFinite(x)) throw new Error('a point of the tubes isn’t a finite number, so they can’t be written as STEP')
+  const s = String(+x.toFixed(5))
+  if (s.includes('e')) { const [m, e] = s.split('e'); return `${m.includes('.') ? m : `${m}.`}E${e}` }
+  return s.includes('.') ? s : `${s}.`
+}
 // STEP strings: plain ASCII, quotes doubled.
 const text = (s: string) => s.replace(/[^\x20-\x7e]/g, '_').replace(/'/g, "''")
 
-// The parts' nets as one STEP file (AP214, millimetres): each closed piece of a net a solid of its own.
-export function stepFile(parts: StepPart[], product: string, stamp = new Date().toISOString().slice(0, 19)): { text: string; stats: StepStats } {
+// The parts' nets as one STEP file (AP214, millimetres): each closed piece of a net a solid of its own. The file comes
+// in chunks of lines, as one string of it can pass what a browser allows (536,870,888 characters in Chrome), about
+// 73,000 segments of veins; length: its characters, all ASCII, so its bytes too.
+export function stepFile(parts: StepPart[], product: string, stamp = new Date().toISOString().slice(0, 19)): { chunks: string[]; length: number; stats: StepStats } {
   const L: string[] = []
   let id = 0
   const e = (s: string) => { L.push(`#${++id}=${s};`); return id }
@@ -165,5 +173,7 @@ export function stepFile(parts: StepPart[], product: string, stamp = new Date().
   e(`SHAPE_DEFINITION_REPRESENTATION(#${pds},#${rep})`)
   const head = ['ISO-10303-21;', 'HEADER;', `FILE_DESCRIPTION(('${name}: NURBS tubes, one bicubic patch a quad of the SubD net'),'2;1');`,
     `FILE_NAME('${name}.step','${stamp}',(''),(''),'Vessel Studio 3D','Vessel Studio 3D','');`, `FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));`, 'ENDSEC;', 'DATA;']
-  return { text: [...head, ...L, 'ENDSEC;', 'END-ISO-10303-21;', ''].join('\n'), stats }
+  const lines = [...head, ...L, 'ENDSEC;', 'END-ISO-10303-21;'], chunks: string[] = []
+  for (let i = 0; i < lines.length; i += 20_000) chunks.push(lines.slice(i, i + 20_000).join('\n') + '\n')
+  return { chunks, length: chunks.reduce((n, c) => n + c.length, 0), stats }
 }

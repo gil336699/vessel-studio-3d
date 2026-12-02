@@ -5,7 +5,7 @@
 // Fillets round the Solid tubes' joints (lib/tubes); Smooth tubes blend their forks already.
 import { edgeProblems, pressFlat } from './mesh'
 import { SUBD_MAX_TRIANGLES, subdLevels } from './settings'
-import { pipeNet, skinNet, type PipeOptions } from './subd'
+import { pipeNet, skinNet, type PipeOptions, type QuadNet } from './subd'
 import { BLEND_MAX_SAMPLES, MAX_SAMPLES, tubeSkin, tubeVoxel } from './tubes'
 
 // Fillets as wide as this share of the thinner tube's radius, as the contest's jewelry tree had.
@@ -48,6 +48,27 @@ export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number
     return { name: p.name, color: p.color, positions: skin.mesh.positions, indices: skin.mesh.indices, problems: skin.problems }
   })
   return { parts, voxel, tipLimited, levels: 0 }
+}
+
+// Fit to height for the STEP: scales the SubD nets as fitHeight scales the STL made from them, so the two match. Their
+// smooth surface is measured at the STL's subdivision levels (within its triangle budget), from the flat base when
+// there is one, as the STL is cut there. Returns the factor.
+export function fitNets(nets: QuadNet[], height: number, levels: number, floor: number | null = null): number {
+  const quads = nets.reduce((n, net) => n + net.quads.length / 4, 0), at = subdLevels(quads, levels)
+  let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+  for (const n of nets) {
+    const P = skinNet(n, at).positions
+    for (let i = 0; i < P.length; i += 3) {
+      x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); lo = Math.min(lo, P[i + 2]); hi = Math.max(hi, P[i + 2])
+    }
+  }
+  if (floor !== null) lo = Math.max(lo, floor)
+  if (!(hi > lo) || !(height > 0)) return 1
+  const k = height / (hi - lo), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+  for (const n of nets) for (let i = 0; i < n.positions.length; i += 3) {
+    n.positions[i] = cx + (n.positions[i] - cx) * k; n.positions[i + 1] = cy + (n.positions[i + 1] - cy) * k; n.positions[i + 2] = lo + (n.positions[i + 2] - lo) * k
+  }
+  return k
 }
 
 // Scales every part about the middle of its footprint and the bed, so the whole print stands `height` mm tall, as for a

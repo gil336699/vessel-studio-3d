@@ -241,7 +241,7 @@ const ISSUE_ROWS: Record<IssueKind, { label: string; tip: string }> = {
   closeForks: { label: 'Close forks', tip: 'Forks closer together than their tubes are wide, so their joints overlap. They stay as they are: merging them made the surface cross itself more.' },
   poke: { label: 'Ends inside another tube', tip: 'A vein that ends inside another vein’s tube. They stay as they are: joining or trimming them made the surface cross itself more.' },
   fold: { label: 'Folds', tip: 'Two segments that leave a point within 10° of each other. They stay as they are: turning them into forks made some designs cross themselves more.' },
-  overlap: { label: 'Tubes passing through each other', tip: 'Two veins, far apart along the network, whose tubes pass through each other. A slicer joins them as it slices; a CAD app can’t make one solid of them.' },
+  overlap: { label: 'Tubes passing through each other', tip: 'Places where two veins, far apart along the network, pass through each other’s tubes, each counted once. A slicer joins them as it slices; a CAD app can’t make one solid of them.' },
 }
 function CheckList({ check, running }: { check: CurveCheck | null; running: boolean }) {
   if (!check) return <p className="hint">{running ? 'The curves are checked once growth pauses.' : 'Checking the curves…'}</p>

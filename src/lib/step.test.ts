@@ -55,7 +55,8 @@ describe('STEP export (NURBS)', () => {
 
   it('writes one closed solid: a face a quad, every edge used once each way', () => {
     const net = yNet(), F = net.quads.length / 4
-    const { text, stats } = stepFile([{ name: 'tubes', positions: net.positions, quads: net.quads }], 'Vessel Studio 3D', '2026-12-01T00:00:00')
+    const { chunks, length, stats } = stepFile([{ name: 'tubes', positions: net.positions, quads: net.quads }], 'Vessel Studio 3D', '2026-12-01T00:00:00'), text = chunks.join('')
+    expect(length).toBe(text.length)
     expect(stats).toEqual({ faces: F, solids: 1, surfaces: 0 })
     expect(text.startsWith('ISO-10303-21;')).toBe(true)
     expect(text.trimEnd().endsWith('END-ISO-10303-21;')).toBe(true)
@@ -72,10 +73,36 @@ describe('STEP export (NURBS)', () => {
   it('turns the faces of a net that is inside out, and writes the same file every time', () => {
     const net = yNet(), flipped = Uint32Array.from(net.quads)
     for (let f = 0; f < flipped.length; f += 4) [flipped[f + 1], flipped[f + 3]] = [flipped[f + 3], flipped[f + 1]]
-    const out = stepFile([{ name: 'tubes', positions: net.positions, quads: flipped }], 'p', 'x').text
+    const out = stepFile([{ name: 'tubes', positions: net.positions, quads: flipped }], 'p', 'x').chunks.join('')
     expect(out.match(/=ADVANCED_FACE\([^;]*\.F\.\);/g)?.length).toBe(net.quads.length / 4)
-    const a = stepFile([{ name: 'tubes', positions: net.positions, quads: net.quads }], 'p', 'x').text
-    expect(stepFile([{ name: 'tubes', positions: net.positions, quads: net.quads }], 'p', 'x').text).toBe(a)
+    const a = stepFile([{ name: 'tubes', positions: net.positions, quads: net.quads }], 'p', 'x').chunks.join('')
+    expect(stepFile([{ name: 'tubes', positions: net.positions, quads: net.quads }], 'p', 'x').chunks.join('')).toBe(a)
     expect(a.match(/=ADVANCED_FACE\([^;]*\.T\.\);/g)?.length).toBe(net.quads.length / 4)
+  })
+
+  it('refuses a point that isn’t a finite number, and writes very large ones as STEP reals', () => {
+    const net = pipeNet(Float64Array.from([0, 0, 0, 10, 0, 0, 1, 1]), undefined, {}).net
+    const bad = Float64Array.from(net.positions); bad[4] = NaN
+    expect(() => stepFile([{ name: 'tubes', positions: bad, quads: net.quads }], 'p', 'x')).toThrow(/finite/)
+    const huge = Float64Array.from(net.positions, (v, i) => (i % 3 === 0 ? v + 2e21 : v))
+    const text = stepFile([{ name: 'tubes', positions: huge, quads: net.quads }], 'p', 'x').chunks.join('')
+    expect(text).not.toMatch(/NaN|\de[+-]/)
+    expect(text).toMatch(/\b2\.E\+21\b/)
+  })
+
+  it('writes a big file in chunks of lines that join into one whole file', () => {
+    // A vein of 600 segments: about 2,400 faces, over 20,000 lines.
+    const segs: number[] = []
+    for (let i = 0; i < 600; i++) segs.push(i, Math.sin(i / 9) * 4, 0, i + 1, Math.sin((i + 1) / 9) * 4, 0, 1, 1)
+    const net = pipeNet(Float64Array.from(segs), undefined, {}).net
+    const { chunks, length } = stepFile([{ name: 'tubes', positions: net.positions, quads: net.quads }], 'p', 'x')
+    expect(chunks.length).toBeGreaterThan(1)
+    const text = chunks.join('')
+    expect(text.length).toBe(length)
+    expect(chunks.every(c => c.endsWith('\n'))).toBe(true)
+    expect(text.startsWith('ISO-10303-21;')).toBe(true)
+    expect(text.endsWith('END-ISO-10303-21;\n')).toBe(true)
+    const ids = new Set([...text.matchAll(/^#(\d+)=/gm)].map(m => m[1]))
+    expect([...text.matchAll(/#(\d+)/g)].every(m => ids.has(m[1]))).toBe(true)
   })
 })

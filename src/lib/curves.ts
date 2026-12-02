@@ -78,7 +78,8 @@ function resample(P: V3[], r: number[], h: number, pieces: number[]): { P: V3[];
   const out: V3[] = [P[0]], rad = [r[0]]
   for (let j = 0; j + 1 < stops.length; j++) {
     const piece = evenly(P.slice(stops[j], stops[j + 1] + 1), r.slice(stops[j], stops[j + 1] + 1), h, pieces)
-    out.push(...piece.P.slice(0, -1)); rad.push(...piece.r.slice(0, -1))
+    // One point at a time: a stretch can hold more points than a call takes arguments.
+    for (let k = 0; k + 1 < piece.P.length; k++) { out.push(piece.P[k]); rad.push(piece.r[k]) }
   }
   out.push(P[P.length - 2], P[P.length - 1]); rad.push(r[r.length - 2], r[r.length - 1])
   return { P: out, r: rad }
@@ -96,9 +97,13 @@ function bevelCorners(P: V3[], r: number[], size: number, segments: number): { P
   // Two bevels that each take half the segment between them meet at its middle: one point, not two. So do two that
   // leave a sliver between them, as on smoothed curves, whose segments differ in length by a hair: points closer than
   // a micron for each millimetre of segment are one.
-  const push = (p: V3, q: number) => {
+  // A curve's two ends stay exactly where they were, with their widths, as the next curve welds to them there.
+  const push = (p: V3, q: number, end = false) => {
     const last = out[out.length - 1]
-    if (len(sub(p, last)) <= 1e-3 * scale) { rad[rad.length - 1] = (rad[rad.length - 1] + q) / 2; return }
+    if (len(sub(p, last)) <= 1e-3 * scale) {
+      if (end) { out[out.length - 1] = p; rad[rad.length - 1] = q } else if (out.length > 1) rad[rad.length - 1] = (rad[rad.length - 1] + q) / 2
+      return
+    }
     out.push(p); rad.push(q)
   }
   for (let i = 1; i < m; i++) {
@@ -123,7 +128,7 @@ function bevelCorners(P: V3[], r: number[], size: number, segments: number): { P
     push(B, rB)
     corners++
   }
-  push(P[m], r[m])
+  push(P[m], r[m], true)
   return { P: out, r: rad, corners }
 }
 

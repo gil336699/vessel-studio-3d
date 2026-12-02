@@ -53,7 +53,7 @@ GitHub Actions builds the app and publishes it to GitHub Pages on every push to 
 
 - Hover over any control, or focus it with the keyboard, to see what it does, with its shortcut. Each measurement explains itself the same way.
 - A control that can't be used says why. Grow with no root says "No roots yet: click the model with the Roots tool (O) to add one", and Pull toward says to set Pull above 0 first.
-- A three-step quick start shows on the first visit. The **?** button lists every shortcut and brings the quick start back.
+- A three-step quick start shows on the first visit. The **?** button lists every shortcut, says which version is open and brings the quick start back.
 - When growth stops, the status says why and what to try. A few attractors left is normal ("all but 10 of 3,000 attractors are reached; no vein has a clear path to the rest"). When most are left, it says the model may be too thin or the roots boxed in, and what to change. With Min rise on, it says the rest can't be reached climbing that steeply, and that a lower Min rise or a root further down reaches more.
 - Opening a project over grown veins that aren't saved asks first, in the app's own dialog. Closing or reloading the page asks too, in the browser's. A dot by the title shows unsaved changes. Undo brings the veins back after Reset.
 - Tips too thin to print are flagged on the Surface and Export tabs. Under 0.8 mm suits only resin printers, and under 0.3 mm is too thin for most printers.
@@ -155,7 +155,7 @@ A quick test rebuilt three MultiPipe examples from their paths. Each STEP was ch
 | A Y with an elliptical cross-section (the net squashed to 0.6) | 122 | 0.16 MB | one closed, valid solid, no free edges | no |
 | Three arms from one node | 226 | 0.31 MB | the same | no |
 | A mesh tree, two levels of forks | 210 | 0.28 MB | the same | no |
-| Tree mode's tree, through the Export tab | 3,102 | 4.4 MB, made in 0.1 s | the same, 141.4 mm tall (179.95 mm with Fit to height at 180) | about 1.6 % of the surface, where the roots climb the trunk |
+| Tree mode's tree, through the Export tab | 3,102 | 4.4 MB, made in 0.1 s | the same, 141.4 mm tall (with Fit to height at 180, its top 180 mm above the flat base, as the STL's, since 1.16.1) | about 1.6 % of the surface, where the roots climb the trunk |
 
 Each solid's volume is within 0.7 % of the Smooth STL's. The STEP follows Fit to height as the STL does. It holds the veins only, and it has no flat base yet, so its undersides stay round. Where tubes pass through each other, the STEP crosses itself too. Join them in your CAD app, or use Solid tubes for printing.
 
@@ -311,9 +311,9 @@ In the real app (the production build, in Chrome), on a network grown from 300 a
 
 ### Check the curves (1.13.0)
 
-![Vessel Studio 3D's Check the curves, on a network grown from 300 attractors. Left, the Grow tab's Check the curves: no gaps, duplicate or very short segments; 63 stubs (amber), 35 close forks and 14 tubes passing through each other (violet); then, after Clean up, 27 close forks and 14 tubes passing through each other, and "Cleaned up: left out 63 stubs". Middle, the curves with each problem marked by a ring, amber or violet. Right, after Clean up: the amber rings and their stubs gone, the violet rings left.](docs/check.jpg)
+![Vessel Studio 3D's Check the curves, on a network grown from 300 attractors. Left, the Grow tab's Check the curves: no gaps, duplicate or very short segments; 63 stubs (amber), 35 close forks and 1 place where tubes pass through each other (violet); then, after Clean up, 27 close forks and that 1 place, and "Cleaned up: left out 63 stubs". Middle, the curves with each problem marked by a ring, amber or violet. Right, after Clean up: the amber rings and their stubs gone, the violet rings left.](docs/check.jpg)
 
-**Check the curves** on the Grow tab lists what may give MultiPipe trouble, once growth pauses, on the curves the surface is built from. **Show them in the view** rings each problem where it is: amber where Clean up fixes it, violet where it stays. **Clean up** fixes what it can, and the check runs again on what it leaves. It's on to start (1.15.0): a full factorial sweep of Stage 1's four switches (16 recipes on 12 grown networks) found it halved the surface's crossings and made no design worse. Projects saved before 1.13.0 open with it off, as they grew.
+**Check the curves** on the Grow tab lists what may give MultiPipe trouble, once growth pauses. **Show them in the view** rings each problem where it is: amber where Clean up fixes it, violet where it stays. **Clean up** fixes what it can, and the check runs again on what it leaves. What Clean up fixes is checked on the curves it works on, before Resample and Bevel; the rest on the curves the surface is built from (1.16.1), so with Clean up on there's nothing amber left. It's on to start (1.15.0): a full factorial sweep of Stage 1's four switches (16 recipes on 12 grown networks) found it halved the surface's crossings and made no design worse. Projects saved before 1.13.0 open with it off, as they grew.
 
 | Problem | What it is | Clean up |
 | --- | --- | --- |
@@ -325,7 +325,7 @@ In the real app (the production build, in Chrome), on a network grown from 300 a
 | Close forks | Forks closer together than their tubes are wide, so their joints overlap | Stay |
 | Ends inside another tube | A vein that ends inside another vein's tube | Stay |
 | Folds | Two segments leaving a point within 10° of each other | Stay |
-| Tubes passing through each other | Two veins, far apart along the network, whose tubes pass through each other | Stay |
+| Tubes passing through each other | Places where two veins, far apart along the network, pass through each other's tubes, each counted once (1.16.1) | Stay |
 
 The space colonization grows the curves welded and clean: on 25 grown networks there were no gaps or duplicate segments, and one very short segment, in Tree mode. Those checks matter for curves from elsewhere. What gives the SubD surface trouble is crowding: about two thirds of its crossings sat at stubs, and a quarter at close forks.
 
@@ -345,7 +345,9 @@ Leaving out stubs took the crossings down on every one of those designs: by 12 %
 
 On the wedge's simple structures, Clean up left out a stub and left a close fork and an end inside another tube as they were. On a network grown from 100 attractors, it left out 9 stubs and the crossings went from 55 to 32; on one of 400, it left out 85 and they went from 469 to 322.
 
-In the real app (the production build, in Chrome), on a network grown from 300 attractors, the check found 63 stubs, 35 close forks and 14 tubes passing through each other. Clean up left out the 63 stubs, which left 27 close forks. The surface built in 0.7 s and the STL read back closed. Undo brought the stubs back, and a saved project opened with Clean up on. The check takes up to about 0.15 s on a network of 12,000 segments, so it runs 0.3 s after the curves last change, never while a slider moves.
+In the real app (the production build, in Chrome), on a network grown from 300 attractors, the check found 63 stubs, 35 close forks and 1 place where tubes pass through each other (counted as 14 pairs of segments before 1.16.1). Clean up left out the 63 stubs, which left 27 close forks. The surface built in 0.7 s and the STL read back closed. Undo brought the stubs back, and a saved project opened with Clean up on. The check runs 0.3 s after the curves last change, never while a slider moves, in a worker of its own (1.16.1): it takes up to a second or so on the biggest networks, and the page doesn't wait for it.
+
+In 1.16.1, tubes passing through each other are counted once for each place, rather than once for each pair of segments that overlap there: 18,261 became 349 on Gil's brain at 20,000 attractors, and 351 became 9 on the first design. A vein's own tube never counts, however short its segments (Bevel's arcs, a fine Resample) or wide the tube (a trunk), and neither do Tree mode's roots, which meet the trunk by design.
 
 ### Editing the tubes in another app
 
@@ -460,7 +462,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Smooth centre lines | Off by default. Once growth pauses, each point that runs on along its vein moves Amount (0.45 to start) of the way toward the middle of its two neighbours there, Iterations times over (4 to start). A vein runs on through a fork along its straightest branch within 46° whose width is at least half its own, or else its widest. Tips, roots, entry points and the ends of joins stay put. A point moves at most half the edge clearance (or half a segment, if more); on the surface, at most a quarter of the tip width. With Min rise, a move that would leave a grown segment flatter than it, or flatter than it was, isn't made. Not with interwoven systems. |
 | Resample, Point spacing | Off by default. Once growth pauses, the points along each curve are spaced evenly, 0.05–20 mm apart, the segment length to start. Each curve keeps its nodes and ends, the segment it leaves each of them by, and its corners sharper than 35°; a stretch between two kept points takes as many points as its length rounds to. With MultiPipe's Segment on Auto, the rings round each tube follow the spacing. Not with interwoven systems. |
 | Bevel corners, Bevel size, Bevel segments | Off by default. Once growth pauses, each corner along a curve (not at a node or an end) is cut back Bevel size (0.01–20 mm, 0.4 of the segment length to start) on both sides, at most half of each segment beside it, and closed in Bevel segments pieces (1–8, 3 to start): 1 cuts it straight, more round it on an arc tangent to both sides. A gentler corner takes fewer pieces, in proportion to its angle. Not with interwoven systems. |
-| Check the curves | Once growth pauses, the problems MultiPipe may have with the curves the surface is built from: gaps, duplicate and very short segments, stubs, close forks, ends inside another tube, folds, hairpins, and tubes passing through each other, each with a count. Show them in the view rings each one, amber where Clean up fixes it, violet where it stays. |
+| Check the curves | Once growth pauses, the problems MultiPipe may have with the curves the surface is built from: gaps, duplicate and very short segments, stubs, close forks, ends inside another tube, folds, hairpins, and places where tubes pass through each other, each with a count. Show them in the view rings each one, amber where Clean up fixes it, violet where it stays. What Clean up fixes is checked before Resample and Bevel, where it works. |
 | Clean up | On to start (1.15.0); switch it off to keep every twig, and one click turns it back on. Once growth pauses, it drops duplicate and zero-length segments, welds gaps, collapses very short segments, and leaves out twigs shorter than the tube they leave is wide (but for one whose fork would fold back into a hairpin without it), before Resample and Bevel. Off puts them back. |
 | Compare | Shaped, Both or Original, in the Curves stage (6): the shaped curves, the shaped curves over the curves as they grew (in grey), or the curves as they grew. Unavailable until something shapes the curves. |
 | Smooth taper | Off by default. Once growth pauses, the width along each vein is its mean over 6 segments' length of the vein round it, so it narrows evenly instead of stepping down at each fork. A side branch, and any but the widest branch at a root, starts at its own width. Each vein keeps its widths at its two ends. Not with interwoven systems. |
@@ -468,14 +470,14 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Model looks | Glass, see-through to watch veins grow inside, or Solid. |
 | Detail | Draft, Normal, Fine or Finest: 1.1, 1.6, 2.4 or 3.2 grid points across the finest tip's radius (Smooth tubes: subdivision level 1–4). |
 | Flat base | Off by default. Cuts the STL and 3MF tubes flat at the middle of the lowest vein's centre line. Off, and saying why, when surface veins print with the model. |
-| Fit to height | Off by default. Scales the STL, OBJ and 3MF about their footprint's middle and the bed, so the print stands as tall as the Print height (5–1,000 mm). |
+| Fit to height | Off by default. Scales the STL, OBJ and 3MF about their footprint's middle and the bed, so the print stands as tall as the Print height (5–1,000 mm). The STEP is scaled the same, from the flat base when there is one (1.16.1). |
 | Fillets | Solid tubes, off by default. Rounds the joints where veins meet with a smooth minimum 0.6 of the thinner tube's radius wide. Each limb (a chain of segments from fork to fork, with a trunk running on through its forks along its straightest branch within 32° and at least 0.6 of its width) is worked out on its own and then joined to the rest. |
 
 ## Keyboard shortcuts
 
 | Keys | Action |
 | --- | --- |
-| Space | Grow or pause |
+| Space | Grow or pause; on a focused switch or button, press it |
 | S | Grow one step |
 | R | Reset to the roots |
 | O | Roots tool: click the model to add a root |
@@ -773,6 +775,9 @@ Preparing the kidney's inside took 0.8 s. At 3,000 attractors the engine grows e
 - **Veins never cross between separate pieces of a model.** Give each piece its own root; the status says when attractors are left on a piece without one. They keep their centre lines apart, not their tubes: on the springpot the nearest tube passed 0.04 mm from the saucer without touching it, so a wider vein there could still join the two.
 - **A stray triangle far from the model makes the model bigger,** and every length that follows its size grows with it: the presets' lengths, and the underside's depth. Remove debris in your CAD app first.
 - **Inside a model, changing the kill distance searches all the veins again,** as it sets how far that search reaches: at 60,000 attractors it takes about 2 s. The worker takes only the latest change of a moving slider.
+- **STEP with Cap type None:** the open ends curl inward between their corners, by about half a tube's radius (0.44–0.56 mm on 1 mm tubes). Round and Flat caps are exact. With Cap None, a closed piece is written as a solid inside a surface model, which AP214 doesn't allow; OpenCascade reads it.
+- **A twig of one or two segments becomes a bump or a branch of the Smooth tubes by the last digit of its length,** so the same project can make a few dozen bumps differently in Safari and Chrome. Every result is closed.
+- **Refine curves works on the page itself.** Clean up, Resample and Bevel take a few tenths of a second on the biggest networks (about 50,000 points), so a slider there moves in steps; the check that follows runs in a worker. Colours, Model looks and Speed don't redo the curves.
 - **The design isn't kept in the browser between visits.** Save a project to keep it. Closing or reloading the page with unsaved veins asks first.
 - **Interwoven systems are narrowed apart only when growth pauses,** so the closest gap shows then. Exports always use the veins as they are once growth has stopped.
 - **Tested in Chrome on a Mac.** Safari, Firefox and touch devices haven't been tried yet. The designer jobs have been sliced (see [Exports](#exports)), but none has been printed yet.

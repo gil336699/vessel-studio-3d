@@ -290,13 +290,14 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
     setUnsaved(true)
   }, [halt, remember, current, commit, load])
 
-  // A settings change. Ones that start the veins again wait for growth to stop; the rest apply live.
-  const change = useCallback(async (patch: Partial<Settings>, key: string | null = null, opts: { model?: ModelDoc; quiet?: boolean } = {}) => {
+  // A settings change. Ones that start the veins again wait for growth to stop; the rest apply live. Resolves to whether
+  // it made a step to undo (a change to nothing new makes none).
+  const change = useCallback(async (patch: Partial<Settings>, key: string | null = null, opts: { model?: ModelDoc; quiet?: boolean } = {}): Promise<boolean> => {
     const cur = current()
     const settings = { ...cur.settings, ...patch }
     const model = opts.model ?? cur.model
     const changed = (Object.keys(patch) as (keyof Settings)[]).filter(k => patch[k] !== cur.settings[k])
-    if (!changed.length && model === cur.model) return
+    if (!changed.length && model === cur.model) return false
     const newRoots = Boolean(opts.model) || changed.some(k => NEW_ROOTS.includes(k))
     const restarts = newRoots || changed.some(k => RESTART.includes(k))
     if (restarts) {
@@ -307,7 +308,7 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
       if (newRoots) next.roots = defaultRequests(next)
       restart(next)
       if (hasGrown(now) && !opts.quiet) statusRef.current({ text: newRoots ? 'The veins started again for the new model or systems. Undo brings them back.' : 'The veins started again for the new attractors. Undo brings them back.' })
-      return
+      return true
     }
     remember(cur, key)
     setUnsaved(true)
@@ -322,6 +323,7 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
       }
     }
     if (changed.includes('speed')) client.current?.speed(settings.speed)
+    return true
   }, [current, remember, halt, restart, show, mirror])
 
   const notReady = () => {
@@ -388,11 +390,12 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
     client.current?.roots(gen.current, [request])
   }, [current, remember])
 
-  // Roots placed by rule (a model's own spots, or along the rim) or none: the veins start again from them.
-  const setRoots = useCallback(async (roots: RootRequest[], message?: string) => {
+  // Roots placed by rule (a model's own spots, or along the rim) or none: the veins start again from them. sameStep: part
+  // of the change just made (a preset's roots), so one Undo takes both back.
+  const setRoots = useCallback(async (roots: RootRequest[], message?: string, opts: { sameStep?: boolean } = {}) => {
     await halt()
     const cur = current()
-    remember(cur, null)
+    if (!opts.sameStep) remember(cur, null)
     restart({ ...cur, roots, growth: null })
     if (message) statusRef.current({ text: message })
   }, [halt, current, remember, restart])

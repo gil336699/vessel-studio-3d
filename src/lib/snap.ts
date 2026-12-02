@@ -6,6 +6,11 @@
 import type { MeshData } from './mesh'
 import { limbs, roundCone } from './tubes'
 
+// A grid cell's key: 2^17 cells along each axis, so a key stays under 2^53 and every cell has its own. (2^20 a side
+// passed 2^53: the height was lost, every 128 cells up shared one list, and a snap took 11 to 13 times as long.)
+const K = 1 << 17
+export const cellKey = (i: number, j: number, k: number) => ((i + K / 2) * K + (j + K / 2)) * K + (k + K / 2)
+
 // blend: the fillets' share of the thinner tube's radius (0 for none); voxel: the grid the skin was built on; floor:
 // the flat base's height, whose corners stay on the bed.
 // part: 'walls' moves corners off the base, easing in over two cells above it; 'rim' moves the base's rim across the bed,
@@ -18,12 +23,11 @@ export function snapToTubes(mesh: MeshData, segsIn: Float64Array, voxel: number,
   // Segments by cell, each in the cells within its own fillet's reach (and a few cells of the grid) of its surface: the
   // tubes a corner can be joined to.
   const cell = Math.max(4 * voxel, 1), grid = new Map<number, number[]>()
-  const K = 1 << 20, key = (i: number, j: number, k: number) => ((i + K / 2) * K + (j + K / 2)) * K + (k + K / 2)
   for (let s = 0; s < n; s++) {
     const o = s * 8, rs = Math.max(segs[o + 6], segs[o + 7]), r = rs * (1 + blend) + 5 * voxel
     const lo = [0, 1, 2].map(a => Math.floor((Math.min(segs[o + a], segs[o + 3 + a]) - r) / cell)), hi = [0, 1, 2].map(a => Math.floor((Math.max(segs[o + a], segs[o + 3 + a]) + r) / cell))
     for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) {
-      const q = key(i, j, k), l = grid.get(q)
+      const q = cellKey(i, j, k), l = grid.get(q)
       if (l) l.push(s); else grid.set(q, [s])
     }
   }
@@ -41,7 +45,7 @@ export function snapToTubes(mesh: MeshData, segsIn: Float64Array, voxel: number,
     // The rim pass also finishes the band just above the base that the walls pass eased into, once the rim has moved.
     if (part === 'rim' ? (onFloor ? !rim[i / 3] : P[i + 2] - (floor ?? 0) >= 2 * voxel) : onFloor) continue
     for (let pass = 0; pass < 2; pass++) {
-      const x = P[i], y = P[i + 1], z = P[i + 2], l = grid.get(key(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)))
+      const x = P[i], y = P[i + 1], z = P[i + 2], l = grid.get(cellKey(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)))
       if (!l) break
       // The nearest tube, and the nearest of any other limb, in one sweep.
       let d1 = Infinity, s1 = -1, dOther = Infinity, sOther = -1

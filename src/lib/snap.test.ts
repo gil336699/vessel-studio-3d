@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { evenRemesh, evenSize } from './even'
 import { edgeProblems, pieces, signedVolume, weld } from './mesh'
 import { buildSkins } from './skin'
-import { snapToTubes } from './snap'
+import { cellKey, snapToTubes } from './snap'
 import { roundCone } from './tubes'
 
 // Three thin veins lying on a floor at z = 0.5, cut flat there, and a fourth rising from their joint: grainy on a
@@ -78,5 +78,14 @@ describe('snap to tubes', () => {
       if (Math.hypot(before.positions[i], before.positions[i + 1]) > 1.6 || before.positions[i + 2] < 1.5 || before.positions[i + 2] > 2.5) continue
       expect(after.positions[i]).toBe(before.positions[i]); expect(after.positions[i + 2]).toBe(before.positions[i + 2])
     }
+  })
+})
+
+describe('the snap grid’s cells', () => {
+  it('give every cell its own key, up and across, far from the middle too', () => {
+    const keys = new Set<number>()
+    for (let k = -200; k <= 200; k++) keys.add(cellKey(0, 0, k))
+    for (let i = -60_000; i <= 60_000; i += 15_000) for (let j = -3; j <= 3; j++) for (let k = 60_000; k <= 60_004; k++) keys.add(cellKey(i, j, k))
+    expect(keys.size).toBe(401 + 9 * 7 * 5)
   })
 })

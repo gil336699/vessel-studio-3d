@@ -40,6 +40,22 @@ function check(segs: number[], levels = 2) {
 }
 const loopSegs = (r: number) => [...chain(line([0, 0, 0], [10, 0, 0], 10), r), ...chain(line([10, 0, 0], [10, 10, 0], 10), r), ...chain(line([10, 10, 0], [0, 10, 0], 10), r), ...chain(line([0, 10, 0], [0, 0, 0], 10), r)]
 
+describe('SubD pipes, a branch off a small loop', () => {
+  it('looks for where the branch clears the loop all the way round it, so the branch doesn’t cross the loop', () => {
+    // A loop of 15 segments, 13.5 mm round, 2 mm wide, with a branch 1 mm wide growing out of it: the search round
+    // the loop is nearly the whole way round, and could end in the segment it started in.
+    for (const total of [13.5, 14.5]) {
+      const N = 15, R = total / N / (2 * Math.sin(Math.PI / N))
+      const ring: P[] = Array.from({ length: N + 1 }, (_, i) => [R * Math.cos((2 * Math.PI * i) / N), R * Math.sin((2 * Math.PI * i) / N), 0])
+      ring[N] = ring[0]
+      const at = ring[3], out: P = [at[0] * 1.9, at[1] * 1.9, 0]
+      const m = skinNet(pipeNet(Float64Array.from([...chain(ring, 1), ...chain(line(at, out, 3), 0.5)]), undefined, { joint: 0.5 }).net, 2)
+      expect(edgeProblems(m.indices), `${total} mm`).toBe(0)
+      expect(selfCrossings(m, { withinPieces: true }).pairs, `${total} mm`).toBe(0)
+    }
+  })
+})
+
 describe('SubD pipes', () => {
   it('makes a straight vein a closed tube exactly as wide as the vein', () => {
     const c = check(chain(line([-10, 0, 0], [10, 0, 0], 20), 1), 3)

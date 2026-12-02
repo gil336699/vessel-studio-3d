@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPreset, DEFAULTS, growthParams, leaveTree, PRESETS, sanitizeSettings, SUBD_MAX_TRIANGLES, subdLevels, treeValues } from './settings'
+import { applyPreset, curveKey, curveSettings, DEFAULTS, growthParams, leaveTree, PRESETS, sanitizeSettings, SUBD_MAX_TRIANGLES, subdLevels, treeValues } from './settings'
 
 describe('settings', () => {
   it('drop unknown keys, fill missing ones and bring numbers into range', () => {
@@ -59,5 +59,20 @@ describe('settings', () => {
     const p = growthParams({ ...DEFAULTS, loops: true, systems: 2, coupling: 'join' })
     expect(p.topology).toBe('open')
     expect(growthParams({ ...DEFAULTS, loops: true }).topology).toBe('closed')
+  })
+
+  it('keep the curves’ key while only a colour, the model’s look, Speed or what is shown changes', () => {
+    const s = { ...DEFAULTS, resample: true, bevel: true, spacing: 2.5 }, key = curveKey(s)
+    const drawing = { colorA: '#000000', colorB: '#111111', colorC: '#222222', linkColor: '#333333', modelColor: '#444444', modelLook: 'solid', speed: 40, showVeins: false, showAttractors: true, showModel: false, showRoots: false } as const
+    for (const [k, v] of Object.entries(drawing)) expect(curveKey({ ...s, [k]: v }), k).toBe(key)
+    // Every other setting is part of the key: each changed on its own changes it.
+    const other = (Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[]).filter(k => !(k in drawing))
+    for (const k of other) {
+      const v = s[k], changed = typeof v === 'number' ? v + 1 : typeof v === 'boolean' ? !v : `${v}x`
+      expect(curveKey({ ...s, [k]: changed }), k).not.toBe(key)
+    }
+    // And the settings it gives back are the curves' own.
+    const back = curveSettings(key)
+    for (const k of other) expect(back[k], k).toEqual(s[k])
   })
 })

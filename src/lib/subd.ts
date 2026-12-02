@@ -95,7 +95,12 @@ class Path {
     const m = this.P.length - 1
     let i0 = 0, count = m
     if (!this.closed) { i0 = this.locate(lo)[0]; count = this.locate(hi)[0] - i0 + 1 }
-    else if (hi - lo < this.total) { i0 = this.locate(lo)[0]; count = ((this.locate(hi)[0] - i0 + m) % m) + 1 }
+    else if (hi - lo < this.total) {
+      i0 = this.locate(lo)[0]; count = ((this.locate(hi)[0] - i0 + m) % m) + 1
+      // A window nearly the whole way round a loop can end in the segment it starts in: it covers them all.
+      const end = i0 + count, covered = end <= m ? this.S[end] - this.S[i0] : this.total - this.S[i0] + this.S[end - m]
+      if (covered < hi - lo) { i0 = 0; count = m }
+    }
     let best = Infinity, r = 0, x = 0
     for (let q = 0; q < count; q++) {
       const i = (i0 + q) % m

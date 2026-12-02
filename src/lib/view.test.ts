@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULTS } from './settings'
-import { LINK, shapedView, veinView } from './view'
+import { cleanedView, LINK, shapedView, veinView } from './view'
 
 describe('veinView', () => {
   // Two trees: A is 0 → 1 → 2 (a dead end at 2) and 1 → 3, B is 4 → 5; 3 and 5 met.
@@ -20,6 +20,14 @@ describe('veinView', () => {
     let atRoot = 0
     for (let o = 0; o < v.segs.length; o += 8) for (const at of [o, o + 3]) if (v.segs[at] === 0 && v.segs[at + 1] === 0) atRoot++
     expect(atRoot).toBe(2)
+  })
+
+  it('leaves the curves as they were when Clean up finds nothing to fix, so there is nothing to compare', () => {
+    const x = [0, 1, 2, 3, 4, 5, 6], line = { x, y: x.map(() => 0), z: x.map(() => 0), parent: [-1, 0, 1, 2, 3, 4, 5], sys: x.map(() => 0), joins: [], links: [], points: x.length }
+    const s = { ...DEFAULTS, clean: true }, v = veinView(line, s), c = cleanedView(v, line, s)
+    expect(c.cleaned).toEqual({ duplicates: 0, gaps: 0, short: 0, stubs: 0 })
+    expect(c.segs).toBe(v.segs)
+    expect(c.original).toBeUndefined()
   })
 
   it('Join with Trim dead ends leaves out the end that never met the other tree', () => {

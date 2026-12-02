@@ -1,6 +1,19 @@
 import { DETAIL_PER_TIP, SUBD_LEVELS, type Detail } from './settings'
 import type { TubeStyle } from './skin'
 
+/**
+ * A fingerprint of the curves the surface is built from, from every number in them, so the surface in the view builds
+ * again whenever any of them changes. (Sampling a few let a Bevel size change keep an old surface, labelled as the STL
+ * would be.)
+ */
+export function curvesFingerprint(segs: Float64Array, count: number, system: ArrayLike<number>): string {
+  const words = new Uint32Array(segs.buffer, segs.byteOffset, Math.min(segs.length, count * 8) * 2)
+  let a = 0x811c9dc5, b = 0x9747b28c
+  for (let i = 0; i < words.length; i++) { a = Math.imul(a ^ words[i], 0x01000193); b = Math.imul(b ^ words[i], 0x5bd1e995) ^ (b >>> 15) }
+  for (let i = 0; i < count; i++) a = Math.imul(a ^ system[i], 0x01000193)
+  return `${count}:${(a >>> 0).toString(36)}:${(b >>> 0).toString(36)}`
+}
+
 /** How one surface build in the view is made: the grid per tip width, Smooth tubes' levels and Solid's Even remesh. */
 export type PreviewBuild = { perTip: number; levels: number; even: boolean }
 

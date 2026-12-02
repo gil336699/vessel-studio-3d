@@ -5,7 +5,7 @@
 // function for both, so an export always matches the view.
 import { pipeWidths, pruneStubs, separateWidths, trimDeadEnds, veinWidths } from '../veins/network'
 import { cleanCurves, type CleanStats } from './check'
-import { shapeCurves, type CurveStats } from './curves'
+import { shapeCurves, type CurveSegs, type CurveStats } from './curves'
 import { interweaving, joining, pipeSizes, widthSettings, type Settings } from './settings'
 import { smoothLines, taperWidths, throughChildren } from './shape'
 
@@ -36,6 +36,9 @@ export type VeinView = {
   // What Resample and Bevel made, when either is on, and what Clean up fixed, when it's on.
   shape?: CurveStats
   cleaned?: CleanStats
+  // The curves Resample and Bevel shaped, as Clean up left them, when either is on: the check judges what Clean up
+  // fixes on these.
+  unshaped?: CurveSegs
 }
 
 // How far Smooth centre lines may move a point: half the edge clearance (or half a segment's length, if more), so it
@@ -126,6 +129,8 @@ export function cleanedView(view: VeinView, net: VeinNet, s: Settings, settled =
   if (!settled || !s.clean || !view.count) return view
   const roots = view.roots ? view.roots.length / 8 : 0
   const out = cleanCurves({ segs: view.segs, system: view.system, count: view.count, grown: view.grown, roots }, pinnedPoints(view, net))
+  // Nothing to clean up: the curves stay as they were, and there's nothing to compare them with.
+  if (!(out.fixed.duplicates || out.fixed.gaps || out.fixed.short || out.fixed.stubs)) return { ...view, cleaned: out.fixed }
   return {
     ...view, segs: out.segs, system: out.system, count: out.count, grown: out.grown,
     ...(view.roots ? { roots: out.segs.slice((out.count - out.roots) * 8) } : {}),
@@ -140,13 +145,13 @@ export function shapedView(view: VeinView, net: VeinNet, s: Settings, settled = 
   if (!settled || interweaving(s) || !(s.resample || s.bevel) || !view.count) return view
   const pinned = pinnedPoints(view, net)
   const roots = view.roots ? view.roots.length / 8 : 0
-  const out = shapeCurves({ segs: view.segs, system: view.system, count: view.count, grown: view.grown, roots }, pinned,
-    { spacing: s.resample ? s.spacing : 0, bevel: s.bevel ? s.bevelSize : 0, segments: s.bevelSegments })
+  const unshaped: CurveSegs = { segs: view.segs, system: view.system, count: view.count, grown: view.grown, roots }
+  const out = shapeCurves(unshaped, pinned, { spacing: s.resample ? s.spacing : 0, bevel: s.bevel ? s.bevelSize : 0, segments: s.bevelSegments })
   return {
     ...view, segs: out.segs, system: out.system, count: out.count, grown: out.grown,
     ...(view.roots ? { roots: out.segs.slice((out.count - out.roots) * 8) } : {}),
     original: view.original ?? { segs: view.segs, system: view.system, count: view.count },
-    shape: out.stats,
+    shape: out.stats, unshaped,
   }
 }
 

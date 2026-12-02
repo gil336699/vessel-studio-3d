@@ -21,6 +21,22 @@ function degrees(segs: Float64Array) {
 const straight = (n: number, step = 1): P[] => Array.from({ length: n + 1 }, (_, i) => [i * step, 0, 0])
 
 describe('shaping the curve network', () => {
+  it('resamples a stretch into more points than a call takes arguments', () => {
+    // 8 m between its end segments at 0.05 mm: 160,000 points in one stretch.
+    const out = shapeCurves(net(polyline([[0, 0, 0], [1, 0, 0], [8001, 0, 0], [8002, 0, 0]])), [], shape({ spacing: 0.05 }))
+    expect(out.count).toBe(160_002)
+    expect(pointsOf(out.segs).at(-1)).toEqual([8001, 0, 0])
+  })
+
+  it('keeps each curve’s two ends where they were, with their widths, however near a bevel comes to them', () => {
+    // A first and a last segment of 2 µm next to segments of 10 mm: each bevel starts or ends within a hair of an end.
+    const pts: P[] = [[0, 0, 0], [0.002, 0, 0], [0.002, 10, 0], [10.002, 10, 0], [10.002, 10, 0.002]]
+    const out = shapeCurves(net(polyline(pts, [0.2, 0.5, 0.5, 0.5, 0.3])), [], shape({ bevel: 1, segments: 3 }))
+    const S = out.segs, last = (out.count - 1) * 8
+    expect([S[0], S[1], S[2], S[6]]).toEqual([0, 0, 0, 0.2])
+    expect([S[last + 3], S[last + 4], S[last + 5], S[last + 7]]).toEqual([10.002, 10, 0.002, 0.3])
+  })
+
   it('spaces points evenly between each curve’s first and last segment, its ends where they were and its widths read along it', () => {
     const line = straight(10)
     const out = shapeCurves(net(polyline(line, line.map((_, i) => 1 - i * 0.05))), [], shape({ spacing: 2.5 }))

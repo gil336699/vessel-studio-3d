@@ -69,6 +69,20 @@ export const DEFAULTS: Settings = {
   showVeins: true, showAttractors: false, showModel: true, showRoots: true,
 }
 
+// Settings that only change how the view draws the veins, or how fast growth plays: the curves, the check and the
+// surface are the same whatever they are.
+const DRAWING_ONLY = new Set<string>(['colorA', 'colorB', 'colorC', 'linkColor', 'modelColor', 'modelLook', 'speed', 'showVeins', 'showAttractors', 'showModel', 'showRoots'])
+
+/** The settings the curves are made from, as a key: it stays the same while only drawing settings change. */
+export function curveKey(s: Settings): string {
+  return JSON.stringify(s, (key, value: unknown) => (DRAWING_ONLY.has(key) ? undefined : value))
+}
+
+/** The settings of a curve key, with the drawing settings at their defaults: the curves never read them. */
+export function curveSettings(key: string): Settings {
+  return { ...DEFAULTS, ...(JSON.parse(key) as Partial<Settings>) }
+}
+
 export const LIMITS = {
   count: [100, 60_000], shell: [0.5, 50], seed: [1, 999_999], clearance: [0, 20],
   systems: [1, 3], gap: [0, 20], repel: [0, 1], tipPull: [0, 1],

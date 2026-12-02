@@ -4,7 +4,8 @@ import { buildSdf, InsideDomain, scatterInside } from '../veins/inside'
 import { edgeProblems, meshBounds, signedVolume, type MeshData } from './mesh'
 import { sphere } from './models'
 import { floorOf } from './print'
-import { buildSkins, type TubeStyle } from './skin'
+import { buildSkins, fitHeight, fitNets, PIPE, type TubeStyle } from './skin'
+import { pipeNet } from './subd'
 import { DEFAULTS } from './settings'
 import { veinView } from './view'
 
@@ -46,6 +47,17 @@ describe('a flat base', () => {
       expect(v1 / v0).toBeLessThan(0.62)
     })
   }
+
+  it('fits the STEP to a height as the STL is fitted, from the flat base, so the two stand the same height', () => {
+    // A tree standing on the bed, with a branch: the STL is cut flat at the lowest vein's middle, the STEP stays round.
+    const tree = Float64Array.from([0, 0, 1, 0, 0, 20, 1.5, 1, 0, 0, 12, 8, 0, 22, 0.8, 0.6])
+    const floor = floorOf(tree), stl = buildSkins('subd', [{ name: 'Vessels', color: '#c0392b', segs: tree }], 1.6, 2, floor, 0, 2, PIPE).parts
+    const stlFactor = fitHeight(stl, 100)
+    const net = pipeNet(tree, undefined, PIPE).net
+    expect(fitNets([net], 100, 2, floor)).toBeCloseTo(stlFactor, 4)
+    // Without the base, from its round underside: a smaller factor.
+    expect(fitNets([pipeNet(tree, undefined, PIPE).net], 100, 2, null)).toBeLessThan(stlFactor * 0.99)
+  })
 
   it('fillets Solid tubes when asked, adding material at the forks; Smooth tubes keep their own forks', () => {
     const v = (style: TubeStyle, blend: number) => { const m = buildSkins(style, part(lying), 2, 2, null, blend).parts[0]; return { m, vol: signedVolume(m.positions, m.indices) } }

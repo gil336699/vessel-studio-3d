@@ -79,6 +79,14 @@ describe('project files and Min rise', () => {
 })
 
 describe('project files and Clean up', () => {
+  it('open a project whose Clean up value is damaged with it off, as one from before it existed', () => {
+    for (const clean of ['yes', null, 1]) {
+      const j = JSON.parse(projectJson(design(), 'test'))
+      j.settings.clean = clean
+      expect(parseProject(JSON.stringify(j)).settings.clean, String(clean)).toBe(false)
+    }
+  })
+
   it('start new designs with Clean up on, keep it as saved, and open files from before it existed with it off', () => {
     expect(DEFAULTS.clean).toBe(true)
     for (const clean of [true, false]) expect(parseProject(projectJson({ ...design(), settings: { ...design().settings, clean } }, 'test')).settings.clean).toBe(clean)
