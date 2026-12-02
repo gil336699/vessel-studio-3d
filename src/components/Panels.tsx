@@ -358,6 +358,8 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
     <Section title="MultiPipe" tip="How the Smooth tubes are built round the curves, with Rhino’s MultiPipe settings. STEP NURBS and the OBJ SubD net use them too.">
       <RangeField label="Joint size" value={pipe.joint} min={0} max={1} step={0.05} digits={2} unavailable={forSmooth}
         tip="How soft the forks are, as MultiPipe’s EndOffset: how far out each branch’s first ring sits past where it leaves its tube. 0 is the tightest; 0.5, where it starts, a soft blend; 1 a long one." onChange={joint => setPipe({ joint })} />
+      <SwitchField label="Round joints" checked={pipe.round} unavailable={forSmooth}
+        tip="A branch at least half its trunk's width grows out of a whole face of the trunk: off, that face is short along the trunk, so the branch's tube starts a little flat; on, it is square, so the tube is round from the joint. It takes more of the trunk, so crowded branches cross a little more." onChange={round => setPipe({ round })} />
       <Segmented<ForkStyle> label="Forks" value={pipe.forks} onChange={forks => setPipe({ forks })} unavailable={forSmooth} options={[
         { value: 'graft', label: 'Grafted', tip: 'The straightest pair of veins runs on through each fork, and the other vein grows out of its side. It holds up where forks crowd, as in grown networks.' },
         { value: 'seam', label: 'Shared', tip: 'A fork of three veins of like width, with room round it, is built as vessel models build a bifurcation: the three tubes end at the fork and share their last rings, so nothing pinches below it, and Node smoothing can round its crotch. Crowded forks and thin side branches stay grafted.' },

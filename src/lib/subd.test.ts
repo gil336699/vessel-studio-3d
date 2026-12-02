@@ -529,3 +529,43 @@ describe('Shared-seam forks (Forks: Shared)', () => {
     expect(quadEdgeProblems(net.quads)).toBe(0)
   })
 })
+
+describe('Round joints', () => {
+  // How round a tube is, cut square across at o along d: its widest width over its narrowest, own surface only.
+  function aspect(mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> }, o: P, d: P, reach: number) {
+    const P = mesh.positions, I = mesh.indices, pts: P[] = []
+    for (let t = 0; t < I.length; t += 3) {
+      const v = [0, 1, 2].map(k => [P[I[t + k] * 3], P[I[t + k] * 3 + 1], P[I[t + k] * 3 + 2]] as P)
+      const h = v.map(p => (p[0] - o[0]) * d[0] + (p[1] - o[1]) * d[1] + (p[2] - o[2]) * d[2])
+      for (let k = 0; k < 3; k++) {
+        const a = h[k], b = h[(k + 1) % 3]
+        if ((a < 0) === (b < 0)) continue
+        const s = a / (a - b), p = v[k], q = v[(k + 1) % 3], x: P = [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s, p[2] + (q[2] - p[2]) * s]
+        if (Math.hypot(x[0] - o[0], x[1] - o[1], x[2] - o[2]) <= reach) pts.push(x)
+      }
+    }
+    const e1: P = [0, 1, 0], e2: P = [d[1] * e1[2] - d[2] * e1[1], d[2] * e1[0] - d[0] * e1[2], d[0] * e1[1] - d[1] * e1[0]]
+    let lo = Infinity, hi = 0
+    for (let k = 0; k < 36; k++) {
+      const a = (k * Math.PI) / 36, w = [0, 1, 2].map(i => e1[i] * Math.cos(a) + e2[i] * Math.sin(a))
+      const proj = pts.map(p => p[0] * w[0] + p[1] * w[1] + p[2] * w[2]), width = Math.max(...proj) - Math.min(...proj)
+      lo = Math.min(lo, width); hi = Math.max(hi, width)
+    }
+    return hi / lo
+  }
+  // A trunk 2 mm wide, and a branch 1.2 mm wide leaving it at about 63°: it takes a whole face.
+  const segs = [...chain(line([0, 0, 0], [0, 0, 30], 30), 2), ...chain(line([0, 0, 15], [10, 0, 20], 11), 1.2)]
+  const d: P = [10 / Math.hypot(10, 5), 0, 5 / Math.hypot(10, 5)]
+
+  it('starts a thick branch round from its joint, and builds the tubes as before when off', () => {
+    const at = (round: boolean) => {
+      const { net } = pipeNet(Float64Array.from(segs), undefined, { joint: JOINT, round }), mesh = skinNet(net, 2)
+      expect(edgeProblems(mesh.indices)).toBe(0)
+      return aspect(mesh, [d[0] * 2.4, 0, 15 + d[2] * 2.4], d, 2.4)
+    }
+    const flat = at(false), round = at(true)
+    expect(round).toBeLessThan(flat - 0.1)
+    const plain = pipeNet(Float64Array.from(segs), undefined, { joint: JOINT }).net, off = pipeNet(Float64Array.from(segs), undefined, { joint: JOINT, round: false }).net
+    expect(Array.from(off.positions)).toEqual(Array.from(plain.positions))
+  })
+})

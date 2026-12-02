@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.0 2026-12-02
+
+- **Round joints** (Surface tab, Smooth tubes). A branch at least half its trunk's width grows out of a whole face of the trunk, which was short along the trunk, so the branch's tube started flat near the joint: up to 2.2 times as wide as it is deep about a tube's width out. With Round joints the face is square and the tube rounds sooner (a side branch: 2.16 → 1.71 a tube's width out, round from two). It takes more of the trunk, so crowded branches cross a little more (+2.5 % over 17 saved networks): it's off to start, and off builds the same tubes as before.
+
 ## 1.17.1 2026-12-02
 
 - **Veins grow against the Pull without zig-zagging.** The pull was added whole to each step, so a vein growing against it (down from a top root with Pull up) had almost no drive left: Wiggle swung it from side to side, and at 75 % or more nothing grew at all. Now the part of the pull that points back against a vein's attractors is left out, as Vessel Studio 2D 1.8.0 does. The first design (bean, 1,500 attractors) from a top root with Pull up: at 50 % the main veins turn 13.3° a step rather than 23.7°, and at 75–100 % they now grow, reaching all but 1–2 % of the attractors (before: none). From a side root at 100 %: 33.5° rather than 51.9°, 0.9 % of attractors left rather than 14.9 %, and 9,471 vein points rather than 56,269. Designs with no Pull grow exactly as before.

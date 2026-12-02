@@ -173,7 +173,11 @@ export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?
 // where its two tubes meet, by up to half that far again in the narrowest gaps, filling the crotch.
 export type CapType = 'round' | 'flat' | 'none'
 export type ForkStyle = 'graft' | 'seam'
-export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number }
+// round: Round joints. A branch at least half its tube's width grows out of a whole face, which is as wide as the tube's
+// ring side but, by default, only as long as the branch is wide: a wide, short face, so the branch's tube starts flat
+// along its trunk. With Round joints the face is as long as it is wide, a square, and the tube starts round. It takes
+// more of the trunk, so crowded branches cross a little more (+2.5 % over 17 saved networks).
+export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean }
 // A shared-seam fork's veins: the thinnest at least this share of the widest.
 export const SEAM_BALANCE = 0.6
 export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
@@ -549,7 +553,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       const L = limbs[a.limb], H = limbs[a.host]
       if (!live(a) || L.dropped || H.dropped || H.closed || L.bump) continue
       if (H.start && H.end && H.start.clear + H.end.clear > H.path.total) continue
-      const Rs = a.rs / RING_LIMIT, need = Math.max(0.6 * seg, (Rs >= FULL * (H.path.radius(a.s) / RING_LIMIT) ? 1.41 : 1.86) * Rs)
+      const Rs = a.rs / RING_LIMIT, Rh = H.path.radius(a.s) / RING_LIMIT, need = Math.max(0.6 * seg, Rs >= FULL * Rh ? 1.41 * (options.round ? Math.max(Rs, Rh) : Rs) : 1.86 * Rs)
       const h = H.start && a.s < H.start.clear && H.start.clear + need / 2 - a.s >= PUSH * a.rs ? H.start
         : H.end && a.s > H.path.total - H.end.clear && a.s - (H.path.total - H.end.clear - need / 2) >= PUSH * a.rs ? H.end : null
       if (!h || h.host === a.limb || limbs[h.host].dropped || a.also?.some(o => o.host === h.host)) continue
@@ -657,7 +661,9 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       // A branch at least half this tube's width takes a whole face (its edge shared with the next ring, for a smooth
       // crotch); a thinner one a face inset into it.
       const Rs = a.rs / RING_LIMIT, full = Rs >= FULL * R(a.s)
-      const need = Math.max(0.6 * seg, (full ? 1.41 : 1.86) * Rs)
+      // A whole face is a side of this tube's square ring wide; with Round joints it's as long too, so the branch's
+      // square first ring meets a square and its tube starts round.
+      const need = Math.max(0.6 * seg, full ? 1.41 * (options.round ? Math.max(Rs, R(a.s)) : Rs) : 1.86 * Rs)
       const last = zones[zones.length - 1]
       if (last && Math.abs(last.s - a.s) < 1e-9) { last.L = Math.max(last.L, need); last.a.push(a) } else zones.push({ s: a.s, L: need, a: [a] })
     }

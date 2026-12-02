@@ -240,6 +240,7 @@ MultiPipe's settings for Smooth tubes are on the Surface tab, with the sizes and
 | Joint size | How soft the forks are, as MultiPipe's EndOffset. | 0.5 |
 | Forks | Grafted: the straightest pair of veins runs on through a fork, and the other vein grows out of its side. Shared: a fork of three veins of like width, with room round it, built as vessel models build a bifurcation, its three tubes sharing their last rings (1.17.0). | Grafted |
 | Node smoothing | With Shared forks: how round a shared fork's crotch is, 0 to 1. | 0 |
+| Round joints | A branch at least half its trunk's width grows out of a whole face, square rather than short along the trunk, so its tube is round from the joint (1.18.0). | Off |
 | Segment | How far apart the rings are along each tube, so how dense the net is. | Auto |
 | Kink angle | A bend sharper than this turns at a mitred ring, stretched across the bend to keep the tube's width, with a ring on each leg far enough out to stay clear of it. The mitre is fitted, so the corner is sharp. | Off (180°) |
 | Cap type | Round; Flat, a ring as wide just past the end, then a flat face; or None, open. | Round |
@@ -502,6 +503,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Joint size | Smooth tubes, 0–1, 0.5 to start. How soft the forks are, as MultiPipe's EndOffset. |
 | Forks | Smooth tubes: Grafted or Shared. Grafted, the start: the straightest pair of veins runs on through each fork, and the other vein grows out of its side. Shared: a fork of three veins of like width, with room round it, has its three tubes end at it and share their last rings; other forks graft. |
 | Node smoothing | Smooth tubes with Shared forks, 0–1, 0 to start. How round a shared fork's crotch is: 0 leaves it where its tubes meet; 1 fills it, like a fillet. |
+| Round joints | Smooth tubes, off to start. A branch at least half its trunk's width grows out of a whole face of the trunk. Off, the face is as wide as the trunk's ring side but only as long as the branch is wide, so the branch's tube starts a little flat along the trunk (up to 2.2 times as wide as it is deep, about a tube's width out). On, the face is square and the tube round from the joint (1.71 at that spot on a side branch, 1.04 at two widths). It takes more of the trunk: over 17 saved networks, 2.5 % more crossing pairs. |
 | Segment | Smooth tubes, 0–20 mm. How far apart the rings are along each tube, as MultiPipe's Segment. 0 is Auto, about a tube's width; never closer than a fifth of a vein's segment. |
 | Kink angle | Smooth tubes, 10–180°, off at 180. A bend sharper than this turns at a mitred ring, stretched across the bend to keep the tube's width, rather than flowing round. Bends past 135°, and bends where a branch grows out, flow round. |
 | Cap type | Smooth tubes: Round, Flat or None. How a vein's free end is closed. None leaves it open, for joining in CAD; ends that couldn't join their tube always close round. |
