@@ -78,6 +78,15 @@ describe('Inside', () => {
   const placed = scatterInside(inside, { count: 1500, placement: 'even', seed: 2, clearance: base.clearance, shell: 3 })
   const root = inside.rootFromSkin([0, 0, -15], [0, 0, -1], base.clearance, base.segment)!
 
+  it('grows against a full Pull, which bends veins toward it but never turns one back', () => {
+    // From the top of the ball with Pull up at 100 %, every vein grows down against the pull. Added whole, the pull
+    // left them no drive and nothing grew; with its backward part left out, they reach the attractors below.
+    const top = inside.rootFromSkin([0, 0, 15], [0, 0, 1], base.clearance, base.segment)!
+    const e = grow(new Engine(inside, { p: placed.p, n: null }, { ...base, pull: 1, pullMode: 'up' }, { roots: [top] }))
+    expect(e.points).toBeGreaterThan(500)
+    expect(e.live).toBeLessThan(0.05 * 1500)
+  })
+
   it('places the exact count of attractors, all clear of the wall', () => {
     expect(placed.p.length / 3).toBe(1500)
     for (let i = 0; i < placed.p.length; i += 3) expect(-inside.at(placed.p[i], placed.p[i + 1], placed.p[i + 2])).toBeGreaterThan(base.clearance)

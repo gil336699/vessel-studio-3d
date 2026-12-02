@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.1 2026-12-02
+
+- **Veins grow against the Pull without zig-zagging.** The pull was added whole to each step, so a vein growing against it (down from a top root with Pull up) had almost no drive left: Wiggle swung it from side to side, and at 75 % or more nothing grew at all. Now the part of the pull that points back against a vein's attractors is left out, as Vessel Studio 2D 1.8.0 does. The first design (bean, 1,500 attractors) from a top root with Pull up: at 50 % the main veins turn 13.3° a step rather than 23.7°, and at 75–100 % they now grow, reaching all but 1–2 % of the attractors (before: none). From a side root at 100 %: 33.5° rather than 51.9°, 0.9 % of attractors left rather than 14.9 %, and 9,471 vein points rather than 56,269. Designs with no Pull grow exactly as before.
+- **Smooth tubes keep a design in one piece where a twig finds no face.** A short twig, moved onto a crowded tube where no face was free for it, started inside that tube as a piece of its own: the Tree preset with Loops on came out in 2 pieces. Such a twig, mostly inside its tube and carrying no branch, is now left out, as a twig inside its tube already is. The 17 saved networks build exactly as before.
+
 ## 1.17.0 2026-12-02
 
 - **Forks: Shared.** Smooth tubes can build a fork as vessel models build a bifurcation: the three tubes end at the fork and share their last rings, two poles and three seams. Nothing pinches below the fork, and the STEP and the OBJ SubD net hold the same fork (one valid closed solid each in OpenCascade, with fewer NURBS faces). It takes forks of three veins of like width with room round them; crowded forks and thin side branches stay grafted, as before. On grown networks 0.3 to 11 % of forks qualify, and crossings stay within 0.1 % of where they were over 17 networks (282,440 pairs grafted; 282,617, 282,363 and 282,231 shared at Node smoothing 0, 0.5 and 1), so Grafted stays the default.

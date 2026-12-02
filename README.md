@@ -489,7 +489,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Leave out stubs | Vein ends of one or two segments back to a fork, a join or a root are left out of the view and every export, once growth pauses. Longer free ends stay. With Loops on, on by default; with Loops off, its own switch, off by default, so open trees keep their twigs. |
 | Keep heading | 0–0.95. How much of its last direction a vein keeps. More makes long, smooth vessels. |
 | Wiggle | 0–1.5. A seeded wobble on each step. |
-| Pull, Pull toward | 0–1: a steady pull on every step, Up, Down, Out from the root, or In toward the model's middle. Up is +Z, as in CAD apps and slicers. |
+| Pull, Pull toward | 0–1: a steady pull on every step, Up, Down, Out from the root, or In toward the model's middle. Up is +Z, as in CAD apps and slicers. It bends veins toward its direction but never turns one back against its attractors (1.17.1), so veins growing against it still reach them. |
 | Min rise | 0–80°, off at 0. Every grown step climbs at least this steeply from level (Up is +Z), so at 45° the veins print with no supports. A heading that climbs less turns up to the angle, keeping its compass direction. On the surface it stays in the skin's tangent plane, and a step is refused where the skin is too flat to climb, or lands flatter than the angle even when aimed once more, steeper. With Loops, a junction grows only from a vein it climbs from at the angle. Veins can only climb, so roots go at the bottom. |
 | Keep veins apart | Refuses a new point within 0.45 segments of another vein of its own system. |
 | Speed | 1–40 steps per frame. It changes how fast you see growth, not the result. |

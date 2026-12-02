@@ -140,6 +140,8 @@ type Limb = {
   cut: Map<number, number[]>
   // Ends at a shared-seam fork, if any.
   seamStart: SeamEnd | null; seamEnd: SeamEnd | null
+  // A twig that clears its tube only just short of its tip: mostly inside it.
+  short?: boolean
 }
 
 // A shared-seam fork (Forks: Shared): its two poles, above and below its plane, and a seam point between each two
@@ -515,7 +517,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       if (inside(L)) { L.dropped = true; stats.inside++ } else {
         // It sticks out. A twig that clears its tube just short of its tip stays a branch: a ring where it clears, and a
         // cap at its tip. One that never clears it is a bump, with one ring and no face for a branch of its own.
-        if (L.start.cleared) { if (trace) (trace.why ??= []).push(`${id} short of ${L.start.host}`); continue }
+        if (L.start.cleared) { L.short = true; if (trace) (trace.why ??= []).push(`${id} short of ${L.start.host}`); continue }
         bumpOf(L, id)
         if (!L.bump) continue
       }
@@ -620,7 +622,20 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     // An end that found no face free on its tube starts at its own fork, inside the tube, so it can't float beside it.
     if (L.start && limbs[L.start.host].done === 2 && !L.start.inner) {
       if (trace) (trace.why ??= []).push(`${id} start loose on ${L.start.host}: ${limbs[L.start.host].stations.length} rings, bump ${!!L.bump}`)
-      L.start = null; L.capStart = true; stats.loose++
+      const a = L.start, H = limbs[a.host]
+      L.start = null; L.capStart = true
+      // A twig (its other end a tip) that carries no branch of its own and is mostly inside the tube it left (its
+      // centre line never farther from that tube's than the two radii together, or it cleared its first tube only just
+      // short of its tip) would float there as a piece of its own: it is left out, as a twig inside its tube is. A
+      // longer one stays, starting inside the tube.
+      const W = 4 * Math.max(H.path.radius(a.s), a.rs) + 3 * seg + L.path.total
+      const barely = L.path.P.every((p, i) => { const n = H.path.near(p, a.s - W, a.s + W); return n.d <= n.r + (i < L.path.r0.length ? L.path.r0[i] : L.path.r1[i - 1]) })
+      if (!L.end && !L.seamEnd && L.openEnd && !L.hosted.length && (barely || L.short)) {
+        if (trace) (trace.why ??= []).push(`${id} dropped: no face left for it`)
+        L.dropped = true; L.done = 2; stats.inside++
+        return
+      }
+      stats.loose++
     }
     if (L.end && limbs[L.end.host].done === 2 && !L.end.inner) {
       if (trace) (trace.why ??= []).push(`${id} end loose on ${L.end.host}: ${limbs[L.end.host].stations.length} rings`)

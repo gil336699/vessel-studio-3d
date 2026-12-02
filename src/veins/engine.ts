@@ -650,7 +650,18 @@ export class Engine {
         vy += (this.rng.next() - 0.5) * P.wiggle
         vz += (this.rng.next() - 0.5) * P.wiggle
       }
-      if (P.pull > 0) { const [gx, gy, gz] = this.pullOf(v); vx += gx * P.pull; vy += gy * P.pull; vz += gz * P.pull }
+      if (P.pull > 0) {
+        // Pull bends a vein toward its direction but never turns it back: the part of it that points against the
+        // vein's attractors is left out (as Vessel Studio 2D 1.8.0 does). Added whole, a vein growing against the pull
+        // had almost no drive left, so Wiggle and its other attractors swung it side to side, or it couldn't grow.
+        let [gx, gy, gz] = this.pullOf(v)
+        const tl = Math.hypot(tx, ty, tz)
+        if (tl > 0) {
+          const back = (gx * tx + gy * ty + gz * tz) / tl
+          if (back < 0) { gx -= (back * tx) / tl; gy -= (back * ty) / tl; gz -= (back * tz) / tl }
+        }
+        vx += gx * P.pull; vy += gy * P.pull; vz += gz * P.pull
+      }
       const own = SYS[v]
       if (repel > 0) {
         // Steer away from other systems' veins nearby. The push points away from them and is as strong as Repel when one
