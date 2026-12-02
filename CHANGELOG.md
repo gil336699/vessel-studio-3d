@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.2 2026-12-02
+
+- **STEP with Cap type None ends where the STL does.** Each open end of the STEP stopped short of the STL's, by about two thirds of the tube's radius: 0.34 mm on average and 0.87 mm at most on the first design at 600 attractors, and up to 6.5 mm on a big grown tree. Its open ends now run along the same curve as the STL's: in OpenCascade, the STL's open rim lies on the STEP's open edges. The faces at an open end are the smooth surface exactly where the tube is regular, as everywhere else, and next to a fork they fit about as closely as the STEP's faces by forks elsewhere (0.02 mm on average). Round and Flat caps make the same STEP as before, byte for byte.
+- **A STEP with both solids and open surfaces is valid AP214.** With Cap type None, a closed loop of veins is a solid and a piece with ends a surface. They are now in a representation each, joined to the part, as CAD apps write such a part, rather than a solid inside a surface model, which AP214 doesn't allow. OpenCascade reads it as 1 solid and 1 open shell, as before.
+- **The STEP's message names the open surface:** "11,326 NURBS faces in 1 open surface", rather than "in 0 closed solids… 1 open piece is a surface, not solid".
+
 ## 1.16.1 2026-12-01
 
 Fixes from three QA passes (a user test with Gil's own models, a developer test with two independent code reviews, and a UI/UX test at seven sizes in light and dark).

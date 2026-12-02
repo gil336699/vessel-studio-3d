@@ -442,8 +442,10 @@ export function App() {
       if (done.kind !== 'step') throw new Error('The export worker sent the wrong result.')
       const result = await saveFile(`${baseName}.step`, new Blob(done.chunks, { type: 'model/step' }), 'model/step', 'STEP model')
       const { faces, solids, surfaces } = done.stats
+      // Closed pieces are solids; with Cap type None, a piece with an end is an open surface.
+      const pieces = [solids || !surfaces ? `${solids} closed solid${solids === 1 ? '' : 's'}` : '', surfaces ? `${surfaces} open surface${surfaces === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `STEP ${result}: ${count(faces)} NURBS faces in ${solids} closed solid${solids === 1 ? '' : 's'}, ${bytes(done.length)}, made in ${(done.ms / 1000).toFixed(1)} s.${solids > 1 ? ' Where they overlap, join them in your CAD app (Fusion: Combine; Rhino: BooleanUnion).' : ''}${surfaces ? ` ${surfaces} open piece${surfaces === 1 ? ' is a surface' : 's are surfaces'}, not solid.` : ''}${fit ? ` Scaled ×${done.factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${flat && !flatOff ? ' Flat base isn’t in the STEP yet: its undersides stay round.' : ''}${withModel ? ' The STEP has the veins only, not the model.' : ''} Its shape is the Smooth tubes’ shape.`,
+        text: `STEP ${result}: ${count(faces)} NURBS faces in ${pieces}, ${bytes(done.length)}, made in ${(done.ms / 1000).toFixed(1)} s.${solids > 1 ? ' Where they overlap, join them in your CAD app (Fusion: Combine; Rhino: BooleanUnion).' : ''}${surfaces ? ' Cap type None leaves the ends open, as in the STL.' : ''}${fit ? ` Scaled ×${done.factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${flat && !flatOff ? ' Flat base isn’t in the STEP yet: its undersides stay round.' : ''}${withModel ? ' The STEP has the veins only, not the model.' : ''} Its shape is the Smooth tubes’ shape.`,
         warning: surfaces > 0,
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })

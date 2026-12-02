@@ -147,6 +147,7 @@ Off the tubes and face angle are measured on veins under 2 mm across (under 3 gr
 - Where the net is regular, the face is the smooth surface exactly.
 - Next to a star point, where three, five or more quads meet, it is a close fit.
 - Neighbouring faces share their edges, so each closed piece is one solid.
+- With Cap type None, an open end is the smooth surface's own edge, so the STEP ends where the STL does (1.16.2). On the first design at 600 attractors, the STL's open rim lies on the STEP's open edges in OpenCascade (1.16.1 stopped 0.34 mm short on average, 0.87 mm at most).
 
 A quick test rebuilt three MultiPipe examples from their paths. Each STEP was checked in OpenCascade 7.8, the CAD kernel inside FreeCAD:
 
@@ -424,7 +425,7 @@ In 1.16.1, tubes passing through each other are counted once for each place, rat
 | STL | Binary STL of the tubes, at their widths. Smooth: the SubD net subdivided, each corner on its smooth surface, closed (open at the ends with Cap type None). Solid: each segment a round cone, all joined into one watertight solid, with rounded joints if Fillets is on. With Flat base, cut flat at the middle of the lowest vein. With the model (on the surface), the model's triangles too. | mm |
 | OBJ | The same triangle mesh as the STL, one object for each part, numbered from its own vertices. Z is up. | mm |
 | 3MF | The same tubes with their colours: one part, or one for each interwoven system. With the model, the model is a second part of the same object. | mm |
-| STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. In Tree mode, the trunk and each root are solids of their own that overlap at the foot; join them in your CAD app. It follows Fit to height and MultiPipe's settings. It holds the veins only, with no flat base yet. | mm |
+| STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. With Cap type None, a piece with an open end is a surface, open where the STL is. In Tree mode, the trunk and each root are solids of their own that overlap at the foot; join them in your CAD app. It follows Fit to height and MultiPipe's settings. It holds the veins only, with no flat base yet. | mm |
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
 | OBJ centre lines | The curves as the view draws them (smoothed, resampled and bevelled when those are on): every point once, welded where segments meet, and each segment as a line in a group named for its system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
 | PNG | The view as shown, at 1×, 2× or 4× the screen's size, with or without the background. | px |
@@ -741,7 +742,7 @@ Each preset as above, its Smooth tubes made at Normal detail by the app's code i
 - **MultiPipe's settings** (1.11.0):
   - **Kink angle** mitres bends up to 135°; sharper ones, and bends where a branch grows out, flow round. A mitred corner is sharp, not a crease: at 90° it reaches 85 % of a mitred square pipe's corner.
   - **Flat caps** cross themselves more on dense designs, where tips end close to other tubes (see the table above).
-  - **Cap type None** leaves the STL, OBJ and 3MF open at the ends, as the export says, and the STEP holds those pieces as surfaces. Choose Round or Flat to print.
+  - **Cap type None** leaves the STL, OBJ and 3MF open at the ends, as the export says, and the STEP holds those pieces as surfaces, open where the STL is (since 1.16.2). Choose Round or Flat to print.
   - **Fit** leaves the rings round each fork where they are; fitted too, they tipped the branches' faces into the branches, and the tubes crossed.
   - The Surface tab's settings, like Detail and Tubes, aren't saved in project files yet.
 - **Shaping the curves** (1.12.0):
@@ -775,7 +776,6 @@ Preparing the kidney's inside took 0.8 s. At 3,000 attractors the engine grows e
 - **Veins never cross between separate pieces of a model.** Give each piece its own root; the status says when attractors are left on a piece without one. They keep their centre lines apart, not their tubes: on the springpot the nearest tube passed 0.04 mm from the saucer without touching it, so a wider vein there could still join the two.
 - **A stray triangle far from the model makes the model bigger,** and every length that follows its size grows with it: the presets' lengths, and the underside's depth. Remove debris in your CAD app first.
 - **Inside a model, changing the kill distance searches all the veins again,** as it sets how far that search reaches: at 60,000 attractors it takes about 2 s. The worker takes only the latest change of a moving slider.
-- **STEP with Cap type None:** the open ends curl inward between their corners, by about half a tube's radius (0.44–0.56 mm on 1 mm tubes). Round and Flat caps are exact. With Cap None, a closed piece is written as a solid inside a surface model, which AP214 doesn't allow; OpenCascade reads it.
 - **A twig of one or two segments becomes a bump or a branch of the Smooth tubes by the last digit of its length,** so the same project can make a few dozen bumps differently in Safari and Chrome. Every result is closed.
 - **Refine curves works on the page itself.** Clean up, Resample and Bevel take a few tenths of a second on the biggest networks (about 50,000 points), so a slider there moves in steps; the check that follows runs in a worker. Colours, Model looks and Speed don't redo the curves.
 - **The design isn't kept in the browser between visits.** Save a project to keep it. Closing or reloading the page with unsaved veins asks first.

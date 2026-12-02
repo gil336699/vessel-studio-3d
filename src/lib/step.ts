@@ -10,10 +10,19 @@
 // a star point (three, five or more quads round a corner), it is a close fit. Neighbouring faces share their corner
 // and edge points, so they meet exactly, and each closed piece of the net is one closed shell, a solid. The faces are
 // untrimmed, so the file needs no curves on them.
+//
+// An open rim (Cap type None) ends on its own cubic B-spline, as subdivide and limitPositions make it, so the STL ends
+// there too. Across the rim, that surface is the one a mirror image of the net would make, so the patches treat it so:
+// - A rim point counts its quads twice, as its mirror image has as many: an interior point by it is (4·v + …) / 9
+//   where the rim has two quads at v, as in the middle of a tube.
+// - A rim edge's two edge points are a third and two thirds of the way along it: the rim's B-spline, as a cubic.
+// - Its corners are the rim's limit points, a sixth of each neighbour on the rim and four sixths of the point.
+// So a regular quad on the rim is the subdivision surface exactly, as one in the middle of a tube is.
 import { limitPositions, type QuadNet } from './subd'
 
-export type StepPart = { name: string; positions: ArrayLike<number>; quads: ArrayLike<number> }
-// solids: closed pieces; surfaces: pieces with an open edge, written as surfaces (Smooth tubes' nets are closed).
+// open: the net has open rims (Cap type None), as pipeNet marks it.
+export type StepPart = { name: string; positions: ArrayLike<number>; quads: ArrayLike<number>; open?: boolean }
+// solids: closed pieces; surfaces: pieces with an open edge, written as surfaces (open rims, with Cap type None).
 export type StepStats = { faces: number; solids: number; surfaces: number }
 
 // A face's 16 control points, x y z each, row by row: point (i, j) at (i * 4 + j) * 3, with i running from corner 0
@@ -24,9 +33,16 @@ export function quadPatches(net: QuadNet): Float64Array {
   for (let i = 0; i < Q.length; i++) valence[Q[i]]++
   const twin = new Map<number, number>()
   for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) twin.set(Q[f * 4 + k] * V + Q[f * 4 + ((k + 1) & 3)], f * 4 + k)
+  // Points on an open rim: on an edge no quad uses the other way round.
+  const onRim = new Uint8Array(V)
+  if (net.open) for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
+    const a = Q[f * 4 + k], b = Q[f * 4 + ((k + 1) & 3)]
+    if (!twin.has(b * V + a)) onRim[a] = onRim[b] = 1
+  }
   const inner = new Float64Array(F * 12)
   for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
-    const v = Q[f * 4 + k], a = Q[f * 4 + ((k + 1) & 3)], b = Q[f * 4 + ((k + 3) & 3)], c = Q[f * 4 + ((k + 2) & 3)], n = valence[v]
+    const v = Q[f * 4 + k], a = Q[f * 4 + ((k + 1) & 3)], b = Q[f * 4 + ((k + 3) & 3)], c = Q[f * 4 + ((k + 2) & 3)]
+    const n = onRim[v] ? 2 * valence[v] : valence[v]
     for (let d = 0; d < 3; d++) inner[(f * 4 + k) * 3 + d] = (n * P[v * 3 + d] + 2 * (P[a * 3 + d] + P[b * 3 + d]) + P[c * 3 + d]) / (n + 5)
   }
   const lim = limitPositions(net), out = new Float64Array(F * 48)
@@ -34,14 +50,15 @@ export function quadPatches(net: QuadNet): Float64Array {
     for (let d = 0; d < 3; d++) out[f * 48 + (i * 4 + j) * 3 + d] = src[at * 3 + d]
   }
   // The edge point by corner k of face f, on its edge to corner `to` (k+1 or k−1): halfway between f's interior point
-  // at k and the interior point at the same corner of the face across that edge. An open edge keeps f's own.
+  // at k and the interior point at the same corner of the face across that edge. On an open rim, a third of the way
+  // from k to `to`; an open edge of a net not marked open keeps f's own.
   const edgePoint = (f: number, k: number, to: number, i: number, j: number) => {
     const a = Q[f * 4 + k], b = Q[f * 4 + to]
     const g = to === ((k + 1) & 3) ? twin.get(b * V + a) : twin.get(a * V + b)
     const gk = g === undefined ? -1 : to === ((k + 1) & 3) ? (g & ~3) + (((g & 3) + 1) & 3) : g
     for (let d = 0; d < 3; d++) {
       const own = inner[(f * 4 + k) * 3 + d]
-      out[f * 48 + (i * 4 + j) * 3 + d] = gk < 0 ? own : (own + inner[gk * 3 + d]) / 2
+      out[f * 48 + (i * 4 + j) * 3 + d] = gk >= 0 ? (own + inner[gk * 3 + d]) / 2 : net.open ? (2 * P[a * 3 + d] + P[b * 3 + d]) / 3 : own
     }
   }
   for (let f = 0; f < F; f++) {
@@ -74,7 +91,9 @@ const num = (x: number) => {
 // STEP strings: plain ASCII, quotes doubled.
 const text = (s: string) => s.replace(/[^\x20-\x7e]/g, '_').replace(/'/g, "''")
 
-// The parts' nets as one STEP file (AP214, millimetres): each closed piece of a net a solid of its own. The file comes
+// The parts' nets as one STEP file (AP214, millimetres): each closed piece of a net a solid of its own, and each piece
+// with an open rim a surface. Solids go in an advanced B-rep and surfaces in a manifold surface model, the shape
+// representations AP214 has for each; a file with both has one of each, joined to the part's shape. The file comes
 // in chunks of lines, as one string of it can pass what a browser allows (536,870,888 characters in Chrome), about
 // 73,000 segments of veins; length: its characters, all ASCII, so its bytes too.
 export function stepFile(parts: StepPart[], product: string, stamp = new Date().toISOString().slice(0, 19)): { chunks: string[]; length: number; stats: StepStats } {
@@ -98,11 +117,10 @@ export function stepFile(parts: StepPart[], product: string, stamp = new Date().
   const ctx = e(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#${unc}))GLOBAL_UNIT_ASSIGNED_CONTEXT((#${mm},#${rad},#${sr}))REPRESENTATION_CONTEXT('Context3D','3D Context with UNIT and UNCERTAINTY'))`)
   const origin = e(`CARTESIAN_POINT('',(0.,0.,0.))`)
   const axis = e(`AXIS2_PLACEMENT_3D('',#${origin},#${e(`DIRECTION('',(0.,0.,1.))`)},#${e(`DIRECTION('',(1.,0.,0.))`)})`)
-  const items: number[] = [axis]
+  const solids: number[] = [], surfaces: number[] = []
   const stats: StepStats = { faces: 0, solids: 0, surfaces: 0 }
-  let surfaceModel = false
   for (const part of parts) {
-    const net: QuadNet = { positions: Float64Array.from(part.positions), quads: Uint32Array.from(part.quads) }
+    const net: QuadNet = { positions: Float64Array.from(part.positions), quads: Uint32Array.from(part.quads), ...(part.open ? { open: true } : {}) }
     const V = net.positions.length / 3, F = net.quads.length / 4
     if (F === 0) continue
     const Q = net.quads, B = quadPatches(net)
@@ -165,11 +183,21 @@ export function stepFile(parts: StepPart[], product: string, stamp = new Date().
       })
       stats.faces += ids.length
       const closed = faces.every(f => [0, 1, 2, 3].every(k => half.has(Q[f * 4 + ((k + 1) & 3)] * V + Q[f * 4 + k])))
-      if (closed) { items.push(e(`MANIFOLD_SOLID_BREP('${text(part.name || product)}',#${e(`CLOSED_SHELL('',(${ref(ids)}))`)})`)); stats.solids++ }
-      else { items.push(e(`SHELL_BASED_SURFACE_MODEL('${text(part.name || product)}',(#${e(`OPEN_SHELL('',(${ref(ids)}))`)}))`)); stats.surfaces++; surfaceModel = true }
+      if (closed) { solids.push(e(`MANIFOLD_SOLID_BREP('${text(part.name || product)}',#${e(`CLOSED_SHELL('',(${ref(ids)}))`)})`)); stats.solids++ }
+      else { surfaces.push(e(`SHELL_BASED_SURFACE_MODEL('${text(part.name || product)}',(#${e(`OPEN_SHELL('',(${ref(ids)}))`)}))`)); stats.surfaces++ }
     }
   }
-  const rep = e(`${surfaceModel ? 'MANIFOLD_SURFACE_SHAPE_REPRESENTATION' : 'ADVANCED_BREP_SHAPE_REPRESENTATION'}('',(${ref(items)}),#${ctx})`)
+  const brep = () => e(`ADVANCED_BREP_SHAPE_REPRESENTATION('',(${ref([axis, ...solids])}),#${ctx})`)
+  const model = () => e(`MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(${ref([axis, ...surfaces])}),#${ctx})`)
+  let rep: number
+  if (!surfaces.length) rep = brep()
+  else if (!solids.length) rep = model()
+  else {
+    // Both: the part's shape is a plain representation, and each of the two is related to it, as CAD apps write a
+    // part with more than one representation.
+    rep = e(`SHAPE_REPRESENTATION('',(#${axis}),#${ctx})`)
+    for (const r of [brep(), model()]) e(`SHAPE_REPRESENTATION_RELATIONSHIP('','',#${r},#${rep})`)
+  }
   e(`SHAPE_DEFINITION_REPRESENTATION(#${pds},#${rep})`)
   const head = ['ISO-10303-21;', 'HEADER;', `FILE_DESCRIPTION(('${name}: NURBS tubes, one bicubic patch a quad of the SubD net'),'2;1');`,
     `FILE_NAME('${name}.step','${stamp}',(''),(''),'Vessel Studio 3D','Vessel Studio 3D','');`, `FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));`, 'ENDSEC;', 'DATA;']
