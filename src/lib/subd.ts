@@ -149,7 +149,7 @@ type Limb = {
 // A shared-seam fork (Forks: Shared): its two poles, above and below its plane, and a seam point between each two
 // neighbouring branches; for each branch (by its edge out of the fork), its ring of those points (indices into
 // [up, down, seam 0, seam 1, seam 2]), anticlockwise round its way out, and how far along it its first ring sits.
-type SeamFork = { up: V3; down: V3; seams: V3[]; branches: { e: number; idx: number[]; x: number; ring: number[] }[] }
+type SeamFork = { up: V3; down: V3; seams: V3[]; pts?: V3[]; hubs?: number[]; branches: { e: number; idx: number[]; x: number; ring: number[] }[] }
 // A limb's end at a shared-seam fork: the fork's ring it meets, anticlockwise round the limb's own way (from start to
 // end), and how far along the limb its first ring sits.
 type SeamEnd = { fork: SeamFork; branch: SeamFork['branches'][number]; ring: number[]; x: number }
@@ -174,7 +174,7 @@ export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?
 // node: Node smoothing, 0 to 1, for shared-seam forks: each seam in a gap narrower than a straight line moves out past
 // where its two tubes meet, by up to half that far again in the narrowest gaps, filling the crotch.
 export type CapType = 'round' | 'flat' | 'none'
-export type ForkStyle = 'graft' | 'seam'
+export type ForkStyle = 'graft' | 'seam' | 'node'
 // round: Round joints. A branch at least half its tube's width grows out of a whole face, which is as wide as the tube's
 // ring side but, by default, only as long as the branch is wide: a wide, short face, so the branch's tube starts flat
 // along its trunk. With Round joints the face is as long as it is wide, a square, and the tube starts round. It takes
@@ -182,6 +182,9 @@ export type ForkStyle = 'graft' | 'seam'
 export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean; ring?: 4 | 6 }
 // A shared-seam fork's veins: the thinnest at least this share of the widest.
 export const SEAM_BALANCE = 0.6
+// A node patch's veins all leave at least this far apart (radians), the thinnest at least NODE_BALANCE of the widest.
+export const nodeApart = () => (Number(globalThis.process?.env?.NODE_APART ?? 40) * Math.PI) / 180
+export const NODE_BALANCE = Number(globalThis.process?.env?.NODE_BALANCE ?? 0.5)
 export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
@@ -237,7 +240,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   // Shared-seam forks (Forks: Shared): a fork of three veins of like width, its branches not near its poles, with room
   // along each vein for its ring: half the vein to the next fork, or the vein less a ring and its cap to a tip.
   const seamForks = new Map<number, SeamFork>()
-  if (options.forks === 'seam' && N === 4) {
+  if ((options.forks === 'seam' && N === 4) || options.forks === 'node') {
     const node = Math.min(1, Math.max(0, options.node ?? 0)), joint = Math.min(1, Math.max(0, options.joint ?? 0))
     // Along a vein from a fork, through points of two veins: its points, its length, and whether it ends at a tip.
     const walk = (v: number, e0: number) => {
@@ -282,7 +285,108 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       }
       return worst
     }
+    // Node patches (Forks: Node): a fork of three or more veins, all leaving at least NODE_APART from each other and of
+    // like width (NODE_BALANCE), not four or more in one plane, with room and clear of other tubes as a shared fork
+    // must be. The directions its veins leave in split the sphere round it into cells (a spherical Voronoi diagram,
+    // from their convex hull), one a vein; each vein's last ring is its cell: the cell's corners (where three or more
+    // veins meet) and the midpoints of its sides (where two meet), so the tubes share their points edge to edge and the
+    // node has no faces of its own. A shared-seam fork is the three-vein case.
+    const nodeFork = (v: number) => {
+      const k = inc[v].length
+      if (k < 3 || paired.has(v)) return
+      const r = inc[v].map(e => radiusAt(e, v)), R = r.map(x => x / RL)
+      if (Math.min(...r) < NODE_BALANCE * Math.max(...r)) return
+      const o = pos(v), w = inc[v].map(e => walk(v, e))
+      const d = w.map((x, i) => unit(sub(along(x.P, Math.min(x.L / 2, Math.max(seg, 1.5 * r[i]))), o)))
+      for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) if (dot(d[i], d[j]) > Math.cos(nodeApart())) return
+      let n: V3 = [0, 0, 0]
+      for (let i = 0; i < k && len(n) < 1e-6; i++) for (let j = i + 1; j < k; j++) { const x = cross(d[i], d[j]); if (len(x) > 0.2) { n = unit(x); break } }
+      const planar = d.every(x => Math.abs(dot(x, n)) < 0.2)
+      // Four or more in one plane: two poles, a star point each side, as MultiPipe builds a flat node. (env NODE_FLAT=0: graft.)
+      if (planar && k > 3 && globalThis.process?.env?.NODE_FLAT === '0') return
+      // The cells' corners: each face of the hull (all directions on one side of it), its normal away from them.
+      const corners: V3[] = [], cellCorners: Set<number>[] = d.map(() => new Set())
+      const cornerId = (c: V3) => { let i = corners.findIndex(q => len(sub(q, c)) < 1e-6); if (i < 0) { i = corners.length; corners.push(c) } return i }
+      for (let a = 0; a < k; a++) for (let b = a + 1; b < k; b++) for (let c = b + 1; c < k; c++) {
+        const nn = cross(sub(d[b], d[a]), sub(d[c], d[a]))
+        if (len(nn) < 1e-9) continue
+        const u = unit(nn), side = d.map(x => dot(u, sub(x, d[a])))
+        const lo = side.every(q => q <= 1e-7), hi = side.every(q => q >= -1e-7)
+        for (const [ok, dir] of [[lo, u], [hi, addS([0, 0, 0], u, -1)]] as const) if (ok) { const id = cornerId(dir); cellCorners[a].add(id); cellCorners[b].add(id); cellCorners[c].add(id) }
+      }
+      // Its sides: two cells sharing two corners, each side's midpoint where the two veins meet, pushed out by Node
+      // smoothing in narrow gaps as a shared fork's seams are.
+      const sides: { i: number; j: number; a: number; b: number; dir: V3 }[] = []
+      for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) {
+        const both = [...cellCorners[i]].filter(q => cellCorners[j].has(q))
+        if (both.length < 2) continue
+        let a = both[0], b = both[1], far = -1
+        for (const x of both) for (const y of both) if (x < y && len(sub(corners[x], corners[y])) > far) { far = len(sub(corners[x], corners[y])); a = x; b = y }
+        let mid = addS(corners[a], corners[b], 1)
+        if (len(mid) < 1e-6) mid = addS(d[i], d[j], 1)
+        sides.push({ i, j, a, b, dir: unit(mid) })
+      }
+      if (cellCorners.some(c => c.size < 2)) return
+      const pts: V3[] = corners.map((c, q) => { const cells = d.map((_, i) => i).filter(i => cellCorners[i].has(q)); return addS(o, c, cells.reduce((m, i) => m + R[i], 0) / cells.length) })
+      const sideAt = sides.map(sd => {
+        const gap = Math.acos(Math.max(-1, Math.min(1, dot(d[sd.i], d[sd.j])))), meetR = Math.max(R[sd.i], R[sd.j]) / Math.sin(gap / 2)
+        const most = (0.5 * Math.min(w[sd.i].L, w[sd.j].L)) / Math.max(0.05, Math.cos(gap / 2))
+        pts.push(addS(o, sd.dir, Math.min(most, meetR * (1 + 0.5 * node * (1 - gap / Math.PI)))))
+        return pts.length - 1
+      })
+      let roomy = true
+      const turns: number[] = []
+      const branches = d.map((t, i) => {
+        // Its corners and side midpoints, walked round the cell (corner, side, corner, …), then turned to run
+        // anticlockwise round its way out.
+        const mine = sides.map((sd, q) => ({ ...sd, q })).filter(sd => sd.i === i || sd.j === i)
+        const idx: number[] = []
+        let at = mine[0]?.a ?? -1
+        const left = new Set(mine.map(sd => sd.q))
+        while (left.size) {
+          const sd = mine.find(x => left.has(x.q) && (x.a === at || x.b === at))
+          if (!sd) break
+          left.delete(sd.q); idx.push(at, sideAt[sd.q]); at = sd.a === at ? sd.b : sd.a
+        }
+        if (left.size || idx.length < 4) return { e: inc[v][i], idx: [], x: 0, ring: [] as number[], bad: true }
+        // Which way it winds round the vein's way out: the azimuths' steps add to ±2π, as the cell holds that direction.
+        const e1 = perp(t), e2 = cross(t, e1), az = (q: number) => { const u = sub(pts[q], o); return Math.atan2(dot(u, e2), dot(u, e1)) }
+        let turn = 0
+        for (let q = 0; q < idx.length; q++) turn += wrap(az(idx[(q + 1) % idx.length]) - az(idx[q]))
+        turns[i] = turn
+        const reach = Math.max(...idx.map(q => dot(sub(pts[q], o), t)))
+        const x = reach + (0.35 + 0.7 * joint) * R[i]
+        if (w[i].tip ? x + 1.2 * R[i] > w[i].L : x > 0.5 * w[i].L) roomy = false
+        return { e: inc[v][i], idx, x, ring: [] as number[], bad: false }
+      })
+      if (!roomy || branches.some(b => b.bad)) return
+      // Turn every cell to run the same way: the one whose winding is clearest by its own, then each neighbour so the
+      // side they share runs the other way in it.
+      const done = new Set<number>(), ref = turns.reduce((m, x, i) => (Math.abs(x) > Math.abs(turns[m]) ? i : m), 0)
+      if (turns[ref] < 0) branches[ref].idx.reverse()
+      const queue = [ref]; done.add(ref)
+      while (queue.length) {
+        const i = queue.shift()!, A = branches[i].idx
+        for (let q = 0; q < sides.length; q++) {
+          const sd = sides[q]
+          if (sd.i !== i && sd.j !== i) continue
+          const j = sd.i === i ? sd.j : sd.i
+          if (done.has(j)) continue
+          const B = branches[j].idx, m = sideAt[q], ia = A.indexOf(m), ib = B.indexOf(m)
+          if (A[(ia + A.length - 1) % A.length] === B[(ib + B.length - 1) % B.length]) B.reverse()
+          done.add(j); queue.push(j)
+        }
+      }
+      const own = new Set<number>()
+      for (const x of w) { for (const e of x.edges) own.add(e); for (const e of inc[x.end]) own.add(e) }
+      const rings = d.flatMap((t, i) => {
+        const c = along(w[i].P, branches[i].x), b1 = perp(t), b2 = cross(t, b1)
+        return [0, 1, 2, 3].map(q => addS(addS(c, b1, R[i] * Math.cos(q * QUARTER)), b2, R[i] * Math.sin(q * QUARTER)))
+      })
+      if ([...pts, ...rings].every(q => into(q, own) < 0.05)) seamForks.set(v, { up: o, down: o, seams: [], pts, hubs: corners.map((_, q) => q), branches })
+    }
     for (let v = 0; v < V; v++) {
+      if (options.forks === 'node') { nodeFork(v); continue }
       if (inc[v].length !== 3 || paired.has(v)) continue
       const r = inc[v].map(e => radiusAt(e, v)), R = r.map(x => x / RL)
       if (Math.min(...r) < SEAM_BALANCE * Math.max(...r)) continue
@@ -611,17 +715,20 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
 
   const positions: number[] = []
   const addPoint = (p: V3) => { positions.push(p[0], p[1], p[2]); return positions.length / 3 - 1 }
+  // Node patches' hubs (see zip).
+  const hubs = new Set<number>()
   const P3 = (i: number): V3 => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
   // Each shared-seam fork's points, and each of its limbs' rings: anticlockwise round the limb's own way, so an end that
   // arrives at the fork (its way runs into it) takes its branch's ring turned the other way.
   for (const sf of seamForks.values()) {
-    const ids = [addPoint(sf.up), addPoint(sf.down), ...sf.seams.map(addPoint)]
+    const ids = sf.pts ? sf.pts.map(addPoint) : [addPoint(sf.up), addPoint(sf.down), ...sf.seams.map(addPoint)]
     for (const b of sf.branches) b.ring = b.idx.map(k => ids[k])
+    if (sf.hubs) for (const k of sf.hubs) hubs.add(ids[k])
     stats.seams++
   }
   for (const L of limbs) {
     if (L.seamStart) L.seamStart.ring = L.seamStart.branch.ring
-    if (L.seamEnd) { const q = L.seamEnd.branch.ring; L.seamEnd.ring = [q[0], q[3], q[2], q[1]] }
+    if (L.seamEnd) { const q = L.seamEnd.branch.ring; L.seamEnd.ring = [q[0], ...q.slice(1).reverse()] }
   }
 
   // A limb's rings: stations along it, framed so they don't twist, turned so faces look at their branches.
@@ -807,7 +914,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     // An end at a shared-seam fork: its ring turned to meet the fork's, point for point.
     const meet = (i: number, ring: number[]) => {
       let sx = 0, sy = 0
-      ring.forEach((p, k) => { const a = azimuth(i, sub(P3(p), st[i].c)) - k * STEP; sx += Math.cos(a); sy += Math.sin(a) })
+      ring.forEach((p, k) => { const a = azimuth(i, sub(P3(p), st[i].c)) - (k * 2 * Math.PI) / ring.length; sx += Math.cos(a); sy += Math.sin(a) })
       return Math.atan2(sy, sx)
     }
     if (L.seamStart && st.length) keys.push({ i: 0, phi: meet(0, L.seamStart.ring), hard: true })
@@ -917,6 +1024,38 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     }
     for (let k = 0; k < n; k++) quad(a[k], a[(k + 1) % n], b[(k + 1 + shift) % n], b[(k + shift) % n])
   }
+  // A band between rings of different even counts, both anticlockwise round the same way (a node patch's mouth and a
+  // tube's ring): as many plain quads as the smaller has sides, and corner quads, spread evenly, taking up the other's
+  // two extra sides each. Equal counts make a plain band.
+  // hubs: node points where three or more tubes meet; a corner quad's middle point is always one, so it keeps a
+  // quad from each of its other tubes (a side's midpoint taken by corner quads from both its tubes would be left with
+  // two edges).
+  const zip = (a: number[], b: number[]) => {
+    if (a.length === b.length) return band(a, b)
+    const ca: V3 = [0, 0, 0], cb: V3 = [0, 0, 0]
+    for (const i of a) for (let d = 0; d < 3; d++) ca[d] += P3(i)[d] / a.length
+    for (const i of b) for (let d = 0; d < 3; d++) cb[d] += P3(i)[d] / b.length
+    const t = unit(sub(cb, ca)), e1 = perp(t), e2 = cross(t, e1)
+    const ang = (i: number, c: V3) => { const u = sub(P3(i), c); return Math.atan2(dot(u, e2), dot(u, e1)) }
+    const bigA = a.length > b.length
+    // Start the bigger ring on a point that isn't a hub, b as near a's start as it can.
+    let A = a
+    if (bigA && hubs.has(A[0])) A = [...A.slice(1), A[0]]
+    const a0 = ang(A[0], ca)
+    let s = 0, bd = Infinity
+    b.forEach((x, j) => { if (!bigA && hubs.has(x)) return; const g = Math.abs(wrap(ang(x, cb) - a0)); if (g < bd) { bd = g; s = j } })
+    const B = [...b.slice(s), ...b.slice(0, s)], m = A.length, nb = B.length, X = bigA ? A : B, corners = Math.abs(nb - m) / 2
+    // The corner quads' middles: hubs of the bigger ring, evenly spread.
+    const hubAt = X.map((x, k) => k).filter(k => k > 0 && hubs.has(X[k]))
+    const pool = hubAt.length >= corners ? hubAt : X.map((_, k) => k).filter(k => k % 2 === 1)
+    const mids = new Set(Array.from({ length: corners }, (_, q) => pool[Math.floor(((q + 0.5) * pool.length) / corners)]))
+    let i = 0, j = 0
+    while (i < m || j < nb) {
+      if (bigA && mids.has(i + 1)) { quad(A[i % m], A[(i + 1) % m], A[(i + 2) % m], B[j % nb]); i += 2 }
+      else if (!bigA && mids.has(j + 1)) { quad(A[i % m], B[(j + 2) % nb], B[(j + 1) % nb], B[j % nb]); j += 2 }
+      else { quad(A[i % m], A[(i + 1) % m], B[(j + 1) % nb], B[j % nb]); i++; j++ }
+    }
+  }
   // An end closed as Cap type says: round, a smaller ring 0.45 of the ring's radius past it, then a face; flat, a ring as
   // wide 0.12 past it, then a smaller ring and a face in its plane, for a flat end with a crisp rim; or left open.
   let opened = false
@@ -972,12 +1111,12 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     const first = L.rings[0], end = L.rings[n - 1]
     if (!L.closed) {
       part = 'start'
-      if (L.seamStart) { part = 'seam'; band(L.seamStart.ring, first) }
+      if (L.seamStart) { part = 'seam'; zip(L.seamStart.ring, first) }
       else if (L.start?.inner) band(L.start.inner, first)
       else if (L.start) { stats.loose++; toFork(L, first, L.stations[0], 0, false) }
       else cap(first, L.stations[0], false, L.openStart ? capType : 'round')
       part = 'end'
-      if (L.seamEnd) { part = 'seam'; band(end, L.seamEnd.ring) }
+      if (L.seamEnd) { part = 'seam'; zip(end, L.seamEnd.ring) }
       else if (L.end?.inner) band(end, [L.end.inner[0], ...L.end.inner.slice(1).reverse()])
       else if (L.end) { stats.loose++; toFork(L, end, L.stations[n - 1], L.path.total, true) }
       else cap(end, L.stations[n - 1], true, L.openEnd ? capType : 'round')
