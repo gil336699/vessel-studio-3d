@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.21.1 2026-12-03
 
 - **No spikes from Smooth tubes (Forks: Rhino).** Where two veins leave a node nearly side by side, or a vein folds back on itself, MultiPipe's node put a seam, side or hull corner at ρ over the sine of a tiny angle: two veins 4° apart put a point 28 ρ out, a spike through everything round it. The Lattice preset grew one at least 99 radii long, and a Voronoi lattice in Remesh Studio a 36 mm cone out of its box. A node's points now stay within 6 ρ of it. Rhino's own nodes, as the tests decode them, reach past 5.5 ρ and none past 6, so every ordinary node is built as before: of the 8 presets grown to the end, 6 are unchanged and Join's farthest point comes in from 6.3 to 4.3 radii.
+
 ## 1.21.0 2026-12-03
 
 The base of a growth, where the vessel comes in through the model's skin, made clean, by tuning growth and the tubes together, on Gil's kidney (the bean at 100 attractors) and a stress set of five presets at 100 and 400 attractors, three seeds each.

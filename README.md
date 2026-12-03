@@ -653,6 +653,8 @@ Forks of four or more veins (1.20.3): a fork whose hull corners fuse into two po
 
 The 288 sweep results that differ are a symmetric eight-vein fork, where Rhino breaks a tie another way, and a tree, where one of its 16 bands puts its two triangles one point over. The smooth surface passes each control point where Rhino's does, to 0.000001 mm. Every one of the 17 saved networks closes, and its STEP is one valid closed solid in OpenCascade. Grown networks cross themselves more than with Grafted (1,450,342 crossing pairs over 17 networks, against 282,445), as Rhino's own MultiPipe does.
 
+**A node's reach (1.21.1).** A node puts its seams, sides and hull corners at ρ over the sine of an angle between its veins, so two veins leaving almost side by side, or a vein folding back, threw a point far out: 28 ρ at 4°. Every such point now stays within 6 ρ of its node. Rhino's own nodes, as these tests decode them, reach past 5.5 ρ and none past 6, so all the results above are unchanged; caps of 4, 5 and 5.5 each broke some. Of the 8 presets grown to the end, Lattice's farthest point came in from at least 99 radii to 1.9, Join's from 6.3 to 4.3, and the other six are unchanged.
+
 ### Curves for MultiPipe and Length taper (1.20.0)
 
 ![Five ways to prepare the same grown veins for Rhino's MultiPipe, each built by Rhino 9: raw veins make lumpy tubes; a resampled polyline is cleaner; a cubic spline through the grown points, spaced to the tube's width, is smooth and keeps Murray's widths (picked, in green); one curve a vein is smoothest but its twigs flare.](docs/rhino-curves.jpg)
