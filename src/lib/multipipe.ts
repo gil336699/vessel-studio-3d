@@ -10,7 +10,8 @@
 //  - Four or more whose tips lie within 0.001 of their least-squares plane: built flat, as Rhino's plane fit allows,
 //    each seam at the height of the vein before it round the plane's normal.
 //  - Four or more otherwise: one corner a face of the convex hull of the veins' directions (a spherical Voronoi), ρ
-//    from its veins; each hull edge in order of its veins, its two corners fused at their midpoint when closer than ρ. Fused into two
+//    from its veins; vein by vein, round each clockwise from its first-listed neighbour, each hull edge's two corners
+//    fused at their midpoint when closer than ρ. Fused into two
 //    poles shared by every vein (a lune): those poles where fusing put them. Then a side between two veins takes a
 //    point where the two tubes' cylinders meet, aimed at the middle of its edge's two corners as they were before
 //    fusing, when that point lies more than ρ from both those corners (Rhino leaves out short edges; a fused corner
@@ -140,14 +141,26 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
     const a = Math.min(...f.map(i => angle(n, D[i])))
     return add([0, 0, 0], n, capped(rho, Math.sin(a)))
   })
-  // Fusing, as Rhino does it: each hull edge once, in order of its two veins (i < j, by i then j), its two faces'
-  // corners (as fused so far) fused at their midpoint when closer than ρ. A corner fused twice is the midpoint of a
-  // midpoint, not the mean of all three.
+  // Fusing, as Rhino does it: vein by vein in their given order, round each vein clockwise (seen from outside) from its
+  // first-listed neighbour, each hull edge to a later vein once (an edge placed round the vein by the middle of its two
+  // corners). The edge's two faces' corners, as fused so far, are fused at their midpoint when closer than ρ: a corner
+  // fused twice is the midpoint of a midpoint, not the mean of all three.
   const cl = base.map((p, q) => ({ s: new Set(faces[q].f), p, faces: [q] }))
   if (fuse) {
     const byEdge = new Map<string, number[]>()
     faces.forEach(({ f }, q) => { for (let t = 0; t < 3; t++) { const i = f[t], j = f[(t + 1) % 3], key = i < j ? `${i},${j}` : `${j},${i}`; (byEdge.get(key) ?? byEdge.set(key, []).get(key)!).push(q) } })
-    const keys = [...byEdge.keys()].sort((x, y) => { const [a, b] = x.split(',').map(Number), [c, d] = y.split(',').map(Number); return a - c || b - d })
+    const keys: string[] = [], tau = 2 * Math.PI
+    for (let v = 0; v < k; v++) {
+      const nbs: { w: number; az: number }[] = []
+      for (const [key, fs] of byEdge) {
+        const [i, j] = key.split(',').map(Number)
+        if (fs.length === 2 && (i === v || j === v)) nbs.push({ w: i === v ? j : i, az: azimuth(D[v], add(base[fs[0]], base[fs[1]])) })
+      }
+      if (!nbs.length) continue
+      const s = nbs.reduce((m, x) => (x.w < m.w ? x : m)), cw = (x: { az: number }) => (((s.az - x.az) % tau) + tau) % tau
+      nbs.sort((x, y) => cw(x) - cw(y))
+      for (const { w } of nbs) if (w > v) keys.push(`${v},${w}`)
+    }
     for (const key of keys) {
       const fs = byEdge.get(key)!
       if (fs.length !== 2) continue

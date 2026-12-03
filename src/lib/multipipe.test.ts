@@ -40,10 +40,12 @@ describe('MultiPipe as Rhino builds it', () => {
     exact('split-short')
     exact('split-many')
   })
-  it('fuses hull corners as Rhino does: edge by edge in order of their veins, at midpoints', () => {
+  it('fuses hull corners as Rhino does: vein by vein, clockwise round each from its first-listed neighbour, at midpoints', () => {
     exact('fuse-chain')
     exact('fuse-chain7')
     exact('fuse-order')
+    exact('fuse-walk')
+    exact('fuse-walk8')
   })
   it('keeps a side point next to a fused corner as Rhino does, only when that corner’s face runs clockwise in the veins’ order', () => {
     exact('split-fused-order')

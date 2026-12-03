@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.2 2026-12-03
+
+- **Forks: Rhino fuses a fork's close corners in Rhino's own order.** Rhino goes through the veins in the order they're listed, and round each one clockwise from its first-listed neighbour, joining each pair of corners closer than ρ at their midpoint; 1.20.4 went by vein pairs, which put corners joined in a chain elsewhere at many forks of five or more veins. Worked out from Rhino building 30 forks in 24 vein orders each: which edge of a chain it fuses first followed this walk in 560 of 560 cases.
+- Against Rhino's own forks: random forks of 5 to 8 veins exact 270 → 314 of 396 (with 1.21.1's limit on how far out a node's points go); a symmetric six-vein fork that differed on all 144 settings of the test sweep now matches on all of them.
+
 ## 1.21.1 2026-12-03
 
 - **No spikes from Smooth tubes (Forks: Rhino).** Where two veins leave a node nearly side by side, or a vein folds back on itself, MultiPipe's node put a seam, side or hull corner at ρ over the sine of a tiny angle: two veins 4° apart put a point 28 ρ out, a spike through everything round it. The Lattice preset grew one at least 99 radii long, and a Voronoi lattice in Remesh Studio a 36 mm cone out of its box. A node's points now stay within 6 ρ of it. Rhino's own nodes, as the tests decode them, reach past 5.5 ρ and none past 6, so every ordinary node is built as before: of the 8 presets grown to the end, 6 are unchanged and Join's farthest point comes in from 6.3 to 4.3 radii.
