@@ -160,6 +160,36 @@ describe('Inside', () => {
       expect(on.live).toBe(0)
     })
 
+    it('never starts a branch heading back down the vein it leaves, as one moved past its attractors would', () => {
+      // A branch that turns more than 105° from the way its vein came in runs back beside that thicker vein, and the
+      // two tubes cross. Growing without the rule makes a few here; letting a moved branch leave at 45° from the vein
+      // behind it, as 1.21.0 did, made 43.
+      const backward = (e: Engine) => {
+        const kids: number[][] = Array.from({ length: e.points }, () => [])
+        for (let v = 0; v < e.points; v++) if (e.parent[v] >= 0) kids[e.parent[v]].push(v)
+        let n = 0
+        for (let v = 0; v < e.points; v++) {
+          const u = e.parent[v]
+          if (u < 0 || kids[v].length < 2) continue
+          for (const c of kids[v]) {
+            const a = [e.x[v] - e.x[u], e.y[v] - e.y[u], e.z[v] - e.z[u]], b = [e.x[c] - e.x[v], e.y[c] - e.y[v], e.z[c] - e.z[v]]
+            if ((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b)) < Math.cos((105 * Math.PI) / 180)) n++
+          }
+        }
+        return n
+      }
+      expect(backward(grown(0))).toBeGreaterThan(0)
+      expect(backward(grown(2.5))).toBeLessThanOrEqual(backward(grown(0)))
+    })
+
+    it('makes no 4-way fork even where growth would otherwise stop, from the branches that waited for room', () => {
+      // 600 attractors: here a fork that waited for room, grown once nothing else did, took a third branch three times.
+      const many = scatterInside(inside, { count: 600, placement: 'even', seed: 6, clearance: base.clearance, shell: 3 })
+      const e = grow(new Engine(inside, { p: many.p, n: null }, { ...base, widths, spaceForks: 2.5 }, { roots: [deep] }), 4000)
+      expect(e.spacing.waited).toBeGreaterThan(0)
+      expect(forksOf(e).four).toBe(0)
+    })
+
     it('carries on bit for bit after a save half way through', () => {
       const whole = grown(2.5)
       const params = { ...base, widths, spaceForks: 2.5 }, first = new Engine(inside, { p: few.p, n: null }, params, { roots: [deep] })

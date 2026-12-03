@@ -121,6 +121,9 @@ const TIP_REACH = 3
 // How far the vein point that sees an attractor may be and still count, squared: the attraction distance, or the kill
 // distance where that is longer, so a vein that reaches an attractor still uses it up; no limit by default.
 const reach2 = (p: GrowthParams) => (p.attraction > 0 ? Math.max(p.attraction, p.kill) ** 2 : Infinity)
+// Space forks: a branch heads back down the vein it leaves by at most 15° past square, so this is the most its
+// direction may line up with the way back (cos 75°).
+const BACK = Math.cos((75 * Math.PI) / 180)
 // Min rise as the sine of the angle, at most that of 89°; 0 when off.
 const riseSine = (p: GrowthParams) => Math.sin(Math.min(1.553, Math.max(0, p.minRise ?? 0)))
 
@@ -532,18 +535,35 @@ export class Engine {
     return steps
   }
 
+  // Space forks: how far along the tree a fork at v keeps others, mm. Never less than 1.5 segments, so two forks are
+  // never next to each other: a vein widens as it grows on.
+  private forkSpacing(v: number): number {
+    return Math.max(1.5 * this.params.segment, 2 * (this.params.spaceForks ?? 0) * this.radius(v))
+  }
+
+  // Space forks leaves a branch at v out: its attractors near v are used up, as a refused step's are, since the veins
+  // already there fill that space, and v doesn't grow.
+  private leaveOut(v: number, list: number, pairS: number[], pairNext: number[], usedNow: number[]) {
+    const X = this.xs.data, Y = this.ys.data, Z = this.zs.data, reach2 = (2 * this.forkSpacing(v) + this.params.kill) ** 2
+    for (let q = list; q >= 0; q = pairNext[q]) {
+      const s = pairS[q], dx = this.ax[s] - X[v], dy = this.ay[s] - Y[v], dz = this.az[s] - Z[v]
+      if (this.used[s] === LIVE && dx * dx + dy * dy + dz * dz < reach2) { this.used[s] = USED; usedNow.push(s) }
+    }
+    this.pullX[v] = 0; this.pullY[v] = 0; this.pullZ[v] = 0; this.pullN[v] = 0; this.head[v] = -1
+    this.spacing.dropped++
+  }
+
   // Space forks (GrowthParams.spaceForks): each pulled point that would start a branch, in index order. One too near
   // another fork along the tree (one already, or one starting this step), or a fork already, hands its pulls to the
   // nearest point along the tree that has room: one with a single child, not pulled itself, no fork within its own
-  // spacing. The branch then starts there, toward the same attractors. With no such point within reach, it starts
-  // where it was, as without the rule, so growth never stalls on it.
+  // spacing, from which the branch leaves the vein at a good angle. The branch then starts there, toward the same
+  // attractors. With no such point, it waits while a vein end nearby grows on, and is left out otherwise.
   private spaceForks(touched: number[], pulls: (v: number, s: number, d: number) => void, pairS: number[], pairNext: number[], usedNow: number[]): { waiting: number[]; moved: boolean } {
     const X = this.xs.data, Y = this.ys.data, Z = this.zs.data, K = this.kids.data, F0 = this.firstKid.data, NX = this.nextKid.data
     const UP = this.parents.data, FIX = this.fixedFlag.data, pullN = this.pullN, head = this.head
-    const k = this.params.spaceForks ?? 0, D = this.params.segment
+    const D = this.params.segment
     const starting = new Set<number>()
-    // Never less than 1.5 segments, so two forks are never next to each other: a vein widens as it grows on.
-    const spacing = (v: number) => Math.max(1.5 * D, 2 * k * this.radius(v))
+    const spacing = (v: number) => this.forkSpacing(v)
     // The tree's points within `reach` of v along it, nearest first: [point, distance].
     const along = (v: number, reach: number) => {
       const out: [number, number][] = [], seen = new Set([v]), queue: [number, number][] = [[v, 0]]
@@ -564,8 +584,11 @@ export class Engine {
     }
     const isFork = (w: number) => K[w] >= 2 || starting.has(w)
     const crowded = (v: number) => along(v, spacing(v)).some(([w]) => isFork(w))
-    // Where a branch would head from u toward v's attractors: it must leave u's vein, both ways, at 45° or more, or
-    // the two tubes run side by side out of the fork and cross. Attractors along the vein, its own end reaches.
+    // Where a branch would head from u toward v's attractors: it must leave the vein ahead at 45° or more, or the two
+    // tubes run side by side out of the fork and cross; and it must not head back down the vein it came up by more than
+    // 15° past square (75° or more from it), or it runs back beside that thicker vein and the tubes cross there. A
+    // branch moved along the vein to a point past its attractors would head back to them. Attractors along the vein,
+    // its own end reaches.
     const apart = (v: number, u: number) => {
       let hx = 0, hy = 0, hz = 0
       for (let q = head[v]; q >= 0; q = pairNext[q]) {
@@ -577,7 +600,7 @@ export class Engine {
       for (const w of [UP[u], F0[u]]) {
         if (w < 0) continue
         const dx = X[w] - X[u], dy = Y[w] - Y[u], dz = Z[w] - Z[u], d = Math.hypot(dx, dy, dz) || 1
-        if ((hx * dx + hy * dy + hz * dz) / (hl * d) > Math.SQRT1_2) return false
+        if ((hx * dx + hy * dy + hz * dz) / (hl * d) > (w === UP[u] ? BACK : Math.SQRT1_2)) return false
       }
       return true
     }
@@ -600,13 +623,7 @@ export class Engine {
       // fill that space, so its attractors near them are used up, as a refused step's are.
       if (!room) {
         if (growing) { waiting.push(v); this.spacing.waited++; continue }
-        const reach2 = (2 * spacing(v) + this.params.kill) ** 2
-        for (let q = head[v]; q >= 0; q = pairNext[q]) {
-          const s = pairS[q], dx = this.ax[s] - X[v], dy = this.ay[s] - Y[v], dz = this.az[s] - Z[v]
-          if (this.used[s] === LIVE && dx * dx + dy * dy + dz * dz < reach2) { this.used[s] = USED; usedNow.push(s) }
-        }
-        this.pullX[v] = 0; this.pullY[v] = 0; this.pullZ[v] = 0; pullN[v] = 0; head[v] = -1
-        this.spacing.dropped++; moved = true
+        this.leaveOut(v, head[v], pairS, pairNext, usedNow); moved = true
         continue
       }
       const u = room[0]
@@ -714,7 +731,8 @@ export class Engine {
         pullN[u] += w
       }
     }
-    const spaced = (P.spaceForks ?? 0) > 0 && !closed && !this.joining && !this.unspaced ? this.spaceForks(touched, pulls, pairS, pairNext, usedNow) : { waiting: [], moved: false }
+    const spacingOn = (P.spaceForks ?? 0) > 0 && !closed && !this.joining
+    const spaced = spacingOn && !this.unspaced ? this.spaceForks(touched, pulls, pairS, pairNext, usedNow) : { waiting: [], moved: false }
     const waiting = spaced.waiting
     touched.sort((a, b) => a - b)
 
@@ -743,6 +761,9 @@ export class Engine {
       if (batch === waiting && (newX.length || usedNow.length)) break
       for (const v of batch) {
         const count = pullN[v], list = head[v]
+        // Space forks: a fork never takes a third branch, not even when growth would otherwise stop (a branch that
+        // waited for room, or a step taken again without the rule). It's left out instead.
+        if (spacingOn && (batch === waiting || this.unspaced) && this.kids.data[v] >= 2) { this.leaveOut(v, list, pairS, pairNext, usedNow); continue }
         const tx = pullX[v] / count, ty = pullY[v] / count, tz = pullZ[v] / count
         pullX[v] = 0; pullY[v] = 0; pullZ[v] = 0; pullN[v] = 0; head[v] = -1
         let vx = tx, vy = ty, vz = tz

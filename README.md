@@ -397,7 +397,7 @@ Node hulls, as Exoskeleton, IntraLattice and Blender's Skin build them, were tri
 forks, and on grown networks their spheres chained every fork into one node. Relaxing the cage round a fork barely
 showed and shrank it.
 
-### The base of a growth, and Space forks (1.21.0)
+### The base of a growth, and Space forks (1.21.0, 1.21.4)
 
 Growth and the tubes are tuned together where they meet worst: at the base, where a thick trunk comes in through the
 skin. Growth used to start the root 1.5 mm in, under a trunk that Murray's law makes 2.4 mm wide in radius on the
@@ -407,8 +407,9 @@ the skin. Now:
 - the root starts the widest vein's radius deeper than the edge clearance, so the trunk is a tube before it forks;
 - the tube ends flat at the entry point, flush with the skin, whatever Cap type says;
 - **Space forks**: a branch starts no nearer another fork than five times its vein's radius, never at a fork already,
-  and never at under 45° to its vein; it moves along the vein to where there's room, waits for the vein to grow some,
-  or, once nothing near it grows, isn't made.
+  never at under 45° to the vein ahead, and never heading back down the vein behind by more than 15° past square; it
+  moves along the vein to where there's room, waits for the vein to grow some, or, once nothing near it grows, isn't
+  made. A fork never takes a third branch, even when growth would otherwise stop.
 
 Measured on five presets (Organ vessels, Coral, Tree, Surface vessels and the bean) at 100 and 400 attractors, three
 seeds each, each grown as the app grows it, with Space forks off and on:
@@ -425,6 +426,28 @@ seeds each, each grown as the app grows it, with Space forks off and on:
 Not every design gains: Coral's Forks: Rhino crossings rose 1,822 → 2,222 and Surface vessels' Grafted ones 127 → 179.
 On Gil's kidney (the bean at 100 attractors) the Forks: Rhino surface now stays inside the bean, and the trunk runs
 4.5 mm in before its first fork. A saved project keeps its veins until Reset and Grow.
+
+The presets grow 2,500 to 4,000 attractors, so 1.21.4 measured again up to 8,000: the same five presets at 100, 400,
+1,000, 3,000 and 8,000 attractors, three seeds each, 75 designs. There 1.21.0's rule had a flaw the small set hid: a
+branch moved along the vein often landed past its own attractors and headed back to them, beside the thicker vein it
+left, and the two tubes crossed. At 8,000 attractors Grafted crossed itself twice as often as with Space forks off.
+Branches now never head back like that, and a fork never takes a third branch even when nothing else can grow:
+
+| | Off | 1.21.3 | 1.21.4 |
+| --- | --- | --- | --- |
+| Forks of four veins grown at one point | 741 | 0 | 0 |
+| Forks closer than their widths add up to | 8,903 | 4,826 | 3,776 |
+| The worst of them | 9.0 × | 3.0 × | 3.0 × |
+| Forks: Rhino: crossings of itself, points outside the model | 242,368, 3,493 | 168,889, 1,818 | 119,223, 1,796 |
+| Grafted: crossings of itself, points outside the model | 15,468, 1,902 | 20,144, 1,883 | 12,396, 1,819 |
+| Attractors more than two kill distances from every vein | 49 | 367 | 758 |
+| Designs whose growth didn't reach every attractor | 46 of 75 | 44 of 75 | 37 of 75 |
+
+The cost is a slightly sparser fill: 4 % fewer vein points than 1.21.3, and twice as many attractors left more than two
+kill distances from a vein, though still under 0.5 % of them, mostly at 400 to 1,000 attractors. At 8,000 attractors the
+tips ask for a fork about every 1.1 mm on a vein 0.9 mm wide, closer than tubes can fork without a lump, so the rule
+leaves some twigs out. Not every design gains: Surface vessels at 400 and 1,000 attractors cross more (Grafted 179 →
+313 and 132 → 225, Forks: Rhino 1,220 → 1,696 and 2,429 → 2,773).
 
 ### Editing the tubes in another app
 
@@ -586,7 +609,7 @@ Each step does three things.
    - **On the surface**, a point sees an attractor when both are on the same piece of the model and their surface normals are less than 120° apart, so veins never pair across a thin wall, a narrow gap or a gap between parts. Seeing is a quick test here, so any vein that sees an attractor counts, however far: a pot's inside walls reach its floor.
 2. **Grow.** Every pulled point grows one new point a segment length away, toward the average direction of its attractors, blended with Keep heading, Wiggle and Pull. With Min rise, a heading that climbs less than the angle then turns up to it, keeping its compass direction (on the surface, within the skin's tangent plane), so every grown segment climbs at least that steeply.
    - **Inside**, a step that would leave the model, or come nearer the wall than the edge clearance anywhere along it, is refused.
-   - **Space forks (1.21.0):** a point that would start a branch nearer another fork, along the tree, than five times the vein's radius (as Murray's law makes it so far, and at least 1.5 segments), or at a fork already, or heading off at under 45° to its vein, hands its attractors to the nearest point along the vein with room, and the branch starts there. With none yet, it waits while the vein grows on; once nothing near it grows, the branch isn't made and the veins already there count as filling that space. A step this changes that then grows nothing is taken again without it, so growth never stops for it.
+   - **Space forks (1.21.0):** a point that would start a branch nearer another fork, along the tree, than five times the vein's radius (as Murray's law makes it so far, and at least 1.5 segments), or at a fork already, or heading off at under 45° to the vein ahead, or back down the vein behind by more than 15° past square (1.21.4), hands its attractors to the nearest point along the vein with room, and the branch starts there. With none yet, it waits while the vein grows on; once nothing near it grows, the branch isn't made and the veins already there count as filling that space. A step this changes that then grows nothing is taken again without it, so growth never stops for it; a fork never takes a third branch, there or anywhere.
    - **On the surface**, a step is laid along the skin. It lands on the nearest point of the surface, and at an edge it turns over the edge as the surface does, up to four times a step. A step that would jump to another sheet or another piece of the model, or come nearer an open rim than the edge clearance, is refused. Pieces are told apart by the corners their triangles share, so a vein never crosses the gap between a pot and its saucer, which a print would join.
    - **On each closed piece, veins stay off the underside it stands on:** skin that doesn't face more than 30° above level, so a vein's tube on it hangs below its centre line, with less room below it than 2.5 % of the model's size, the radius of the widest vein the presets grow. The room is measured straight down, to the bed (the model's lowest point) or to another piece of the model: a pot's bottom is underside, and so is its side just above the floor of its saucer. Veins also keep the edge clearance from the bed. No attractors go there, and roots and steps there are refused; a model's own root asked for there moves to the nearest skin where veins can start. A vein there would lift the model off the bed, or fill the gap to the part below and join the two in a print. A piece counts as closed with a small hole or a missing triangle or two, and its triangles may face in or out: its signed volume tells. Open sheets, which have no thickness to print with, aren't affected. The underside is 7.4 % of the kidney's skin, 7.6 % of the lens's, 2.5 % of the sphere's and 0.3 % of the heart's.
    - With Loops off, a refused step uses up the attractors it would have reached, since a vein or the wall already fills that space.

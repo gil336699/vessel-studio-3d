@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.21.4 2026-12-03
+
+Space forks measured again at the attractor counts the presets grow (2,500 to 4,000), on five presets at 100 to 8,000 attractors, three seeds each: 75 designs.
+
+- **Branches no longer head back down the vein they leave.** Space forks moves a branch that would start too near another fork to a point along the vein with room. Often that point lay past the branch's own attractors, so the branch headed back to them, beside the thicker vein it left, and the two tubes crossed. At 8,000 attractors Grafted crossed itself twice as often as with Space forks off. Now a branch may leave the vein behind it at no less than 75° (15° past square); forward forks keep their 45°. On the engine's test ball such branches fell from 43 to 3, fewer than growing without Space forks makes (6).
+- **A fork never takes a third branch**, not even when growth would otherwise stop: a branch that waited for room, or a step taken again without Space forks, made one now and then. Its attractors are left out instead.
+- On the 75 designs (1.21.3 → 1.21.4): Forks: Rhino crossings of itself 168,889 → 119,223; Grafted 20,144 → 12,396 (15,468 with Space forks off); forks closer than their widths add up to 4,826 → 3,776; forks of four veins still 0; designs whose growth reached every attractor 31 → 38.
+- The cost is a slightly sparser fill: 4 % fewer vein points, and attractors left more than two kill distances from every vein 367 → 758, under 0.5 % of them, mostly at 400 to 1,000 attractors. Surface vessels at 400 and 1,000 attractors cross more than before.
+- On Gil's kidney, regrown: every attractor reached, the Forks: Rhino STL entirely inside the bean, every surface closed.
+- Saved projects keep their veins as they grew. Reset and Grow regrows them with the new rules.
+
 ## 1.21.3 2026-12-03
 
 - **Forks: Rhino lets a node's points reach 8 ρ, as far as Rhino's own go.** 1.21.1 kept every point within 6 ρ of its node, to stop spikes where two veins leave side by side; Rhino itself puts a seam 7.6 ρ out between two nearly parallel branches, and up to 7.1 ρ in random forks, so 6 ρ made those differ. Now they match: the test sweep's two nearly parallel branches on all 144 settings (sweep 1,152 → 1,296 of 1,440), random forks of 4 to 8 veins 415 → 439 of 500.
