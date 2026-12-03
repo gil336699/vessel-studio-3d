@@ -1,0 +1,434 @@
+// MultiPipe: SubD tubes round a vein network built as Rhino's MultiPipe (the Grasshopper component) builds them,
+// worked out by running it (local/qa/ring6/multipipe). r is the vein's radius at a point, ρ = 1.5 r (a SubD's limit
+// surface passes 2/3 of the way to its control ring).
+//
+// Every point where veins meet, or where a vein bends more than Kink angle, is a node. A node has no faces of its own:
+// the tubes' mouths share its points edge to edge.
+//  - Two veins (a bend): two poles off the bend's plane, ρ out, and a seam inside and outside the bend.
+//  - Three: two poles on the normal of the plane through the three tips, (8/9)ρ / √(1 − h²) out (h, that plane's
+//    distance from the node), and a seam between each two neighbours.
+//  - Four or more: one corner a face of the convex hull of the veins' directions (a spherical Voronoi), ρ from its
+//    veins; neighbouring corners closer than ρ fused into one at their mean, nearest first. Then a side between two
+//    veins takes its seam point (where the two tubes' cylinders meet) where that seam lies well past the side, and
+//    any mouth still short of 4 points takes its farthest-out seams.
+// A seam point lies on the two veins' bisector, ρ / sin(half the angle between them) out: where their cylinders meet.
+//
+// Tubes: a mouth's points in order round its vein. The first loop sits EndOffset × r past the mouth's reach; points
+// along a vein that bends less than Kink angle each carry a ring, mitred. A tube carries the smaller of its two ends'
+// counts; the larger end steps down with triangles. A tip is open, or capped round (a ring 0.25ρ out, a fan to a point
+// 1.12ρ out) or flat (one face). Faces of 3 and more sides, as Rhino's SubD; polySubdivide turns them into quads.
+import { polySubdivide, type PolyNet } from './polysub'
+import type { QuadNet } from './subd'
+
+type V3 = [number, number, number]
+export type MultiPipeRun = { from: number[]; to: number[]; length: number; points: number; reachA: number; reachB: number; loops: number[] }
+export type MultiPipeOptions = { endOffset?: number; kink?: number; caps?: 'none' | 'round' | 'flat'; trace?: MultiPipeRun[] }
+export type MultiPipeStats = { nodes: number; tubes: number; triangles: number; faces: number; rings: Record<number, number> }
+
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const add = (a: V3, b: V3, s = 1): V3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s]
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const len = (a: V3) => Math.hypot(a[0], a[1], a[2])
+const unit = (a: V3): V3 => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l] }
+const angle = (a: V3, b: V3) => Math.acos(Math.max(-1, Math.min(1, dot(unit(a), unit(b)))))
+// A ring of m points whose SubD limit is a circle of radius r: its B-spline passes (4 + 2 cos(2π/m)) / 6 of the way out.
+const ringRadius = (m: number, r: number) => (3 * r) / (2 + Math.cos((2 * Math.PI) / m))
+// A unit vector square to t.
+const perp = (t: V3): V3 => unit(Math.abs(t[0]) < 0.9 ? cross(t, [1, 0, 0]) : cross(t, [0, 1, 0]))
+// The angle of v round axis t, from a frame fixed by t.
+const azimuth = (t: V3, v: V3) => { const e1 = perp(t), e2 = cross(t, e1); return Math.atan2(dot(v, e2), dot(v, e1)) }
+
+// A node's points (relative to the node) and, for each vein leaving it, its mouth: point indices in order
+// anticlockwise round the vein's way out.
+type Node = { pts: V3[]; mouths: number[][] }
+
+// n: for two veins running straight on through each other, the seam goes square to them, turned a quarter round n
+// from a (the gap's own side).
+function seamPoint(a: V3, b: V3, rho: number, n?: V3): V3 {
+  const th = angle(a, b)
+  let dir = add(a, b)
+  if (len(dir) < 1e-6 * len(a)) dir = n ? cross(n, a) : perp(a)
+  return add([0, 0, 0], unit(dir), rho / Math.max(1e-6, Math.sin(th / 2)))
+}
+
+// A side's point: on the seam where the two veins' cylinders (radius ρ) meet, in the direction of the side's middle
+// (in the plane halfway between the veins, where both its corners lie).
+function sidePoint(a: V3, b: V3, A: V3, B: V3, rho: number): V3 {
+  const w = unit(sub(a, b))
+  let M: V3 = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2]
+  M = add(M, w, -dot(M, w))
+  const ax = Math.sqrt(Math.max(0, dot(M, M) - dot(M, a) ** 2))
+  return ax < 1e-6 * rho ? seamPoint(a, b, rho) : add([0, 0, 0], M, rho / ax)
+}
+
+// Orders each vein's points round it, anticlockwise round its way out.
+function orderMouths(D: V3[], pts: V3[], member: number[][]): number[][] {
+  return D.map((t, i) => member[i].slice().sort((p, q) => azimuth(t, pts[p]) - azimuth(t, pts[q])))
+}
+
+// A pole node's seam between a and the next vein b anticlockwise round n: both flattened onto the node's plane (square
+// to n), the elbow in the gap between them there (ρ / sin(half the gap) out along the gap's bisector, on whichever
+// side the gap is, past 180° too), lifted by the veins' own tilt h off that plane (as far out again, times h).
+function flatSeam(a: V3, b: V3, n: V3, rho: number): V3 {
+  const ha = dot(a, n), hb = dot(b, n), af = unit(add(a, n, -ha)), bf = unit(add(b, n, -hb))
+  let g = Math.atan2(dot(cross(af, bf), n), dot(af, bf))
+  if (g <= 0) g += 2 * Math.PI
+  const E = rho / Math.max(1e-6, Math.sin(g / 2)), dir = add(add([0, 0, 0], af, Math.cos(g / 2)), cross(n, af), Math.sin(g / 2))
+  return add(add([0, 0, 0], dir, E), n, (E * (ha + hb)) / 2)
+}
+
+// Two poles on ±n and a seam between each two veins next to each other round n: the node of 2 and 3 veins, and of
+// more when its corners fuse into two poles.
+function poleNode(D: V3[], n: V3, poleR: number, rho: number): Node {
+  const pts: V3[] = [add([0, 0, 0], n, poleR), add([0, 0, 0], n, -poleR)]
+  const member: number[][] = D.map(() => [0, 1])
+  const order = D.map((d, i) => i).sort((p, q) => azimuth(n, D[p]) - azimuth(n, D[q]))
+  for (let q = 0; q < order.length; q++) {
+    const i = order[q], j = order[(q + 1) % order.length]
+    pts.push(flatSeam(D[i], D[j], n, rho))
+    member[i].push(pts.length - 1); member[j].push(pts.length - 1)
+  }
+  return { pts, mouths: orderMouths(D, pts, member) }
+}
+
+// The convex hull of unit directions, by brute force (a node has few veins): its faces and their outward normals.
+function hull(D: V3[]) {
+  const k = D.length, faces: { f: number[]; n: V3 }[] = []
+  for (let a = 0; a < k; a++) for (let b = a + 1; b < k; b++) for (let c = b + 1; c < k; c++) {
+    const nn = cross(sub(D[b], D[a]), sub(D[c], D[a]))
+    if (len(nn) < 1e-12) continue
+    const n = unit(nn), s = D.map(d => dot(n, sub(d, D[a])))
+    if (s.every(x => x <= 1e-9)) faces.push({ f: [a, b, c], n })
+    else if (s.every(x => x >= -1e-9)) faces.push({ f: [a, b, c], n: [-n[0], -n[1], -n[2]] })
+  }
+  return faces
+}
+
+function hullNode(D: V3[], rho: number): Node {
+  const k = D.length
+  // Corners: each hull face's normal, ρ from its veins.
+  const base = hull(D).map(({ f, n }) => {
+    const a = Math.min(...f.map(i => angle(n, D[i])))
+    return { s: new Set(f), p: add([0, 0, 0], n, rho / Math.max(1e-6, Math.sin(a))), m: 1 }
+  })
+  // Fusing: neighbouring corners (sharing two veins) closer than ρ, nearest first, into one at their mean.
+  const cl = base.map(c => ({ s: new Set(c.s), p: c.p, sum: [...c.p] as V3, m: 1 }))
+  for (;;) {
+    let best: [number, number, number] | null = null
+    for (let a = 0; a < cl.length; a++) for (let b = a + 1; b < cl.length; b++) {
+      let common = 0
+      for (const x of cl[a].s) if (cl[b].s.has(x)) common++
+      if (common < 2) continue
+      const d = len(sub(cl[a].p, cl[b].p))
+      if (d < rho && (!best || d < best[0])) best = [d, a, b]
+    }
+    if (!best) break
+    const [, a, b] = best, s = new Set([...cl[a].s, ...cl[b].s]), sum = add(cl[a].sum, cl[b].sum), m = cl[a].m + cl[b].m
+    cl[a] = { s, sum, m, p: [sum[0] / m, sum[1] / m, sum[2] / m] }
+    cl.splice(b, 1)
+  }
+  // Fused into two poles shared by every vein: a pole node.
+  if (cl.length === 2 && cl.every(c => c.s.size === k)) {
+    const n = unit(sub(cl[0].p, cl[1].p))
+    return poleNode(D, n, (len(cl[0].p) + len(cl[1].p)) / 2, rho)
+  }
+  const pts: V3[] = cl.map(c => c.p)
+  const member: number[][] = D.map((_, i) => cl.map((c, q) => (c.s.has(i) ? q : -1)).filter(q => q >= 0))
+  // Sides: consecutive corners round each vein; the vein across is the one lying in that gap.
+  const sides = new Map<string, { i: number; j: number; A: V3; B: V3; gap: Map<number, number> }>()
+  D.forEach((t, i) => {
+    const mine = member[i].slice().sort((p, q) => azimuth(t, pts[p]) - azimuth(t, pts[q]))
+    for (let q = 0; q < mine.length; q++) {
+      const pa = mine[q], pb = mine[(q + 1) % mine.length]
+      const a = azimuth(t, pts[pa]), g = ((azimuth(t, pts[pb]) - a + 4 * Math.PI) % (2 * Math.PI)) || 2 * Math.PI
+      const cand = [...cl[pa].s].filter(j => j !== i && cl[pb].s.has(j))
+      if (!cand.length) continue
+      const rel = (j: number) => (azimuth(t, D[j]) - a + 4 * Math.PI) % (2 * Math.PI)
+      const inside = cand.filter(j => rel(j) < g)
+      const j = (inside.length ? inside : cand).sort((x, y) => Math.abs(rel(x) - g / 2) - Math.abs(rel(y) - g / 2))[0]
+      const key = i < j ? `${i},${j}` : `${j},${i}`
+      if (!sides.has(key)) sides.set(key, { i: Math.min(i, j), j: Math.max(i, j), A: pts[pa], B: pts[pb], gap: new Map() })
+      sides.get(key)!.gap.set(i, g)
+    }
+  })
+  const reach = (s: { i: number; j: number; A: V3; B: V3 }) => {
+    const seam = rho / Math.max(1e-6, Math.sin(angle(D[s.i], D[s.j]) / 2))
+    const mid = len([(s.A[0] + s.B[0]) / 2, (s.A[1] + s.B[1]) / 2, (s.A[2] + s.B[2]) / 2])
+    return { out: seam / Math.max(mid, 1e-9), far: seam / Math.max(len(s.A), len(s.B)) }
+  }
+  const split = new Set<string>()
+  for (const [key, s] of sides) { const r = reach(s); if (r.out > 2.06 || r.far > 1.3) split.add(key) }
+  const count = D.map((_, i) => member[i].length + [...split].filter(key => sides.get(key)!.i === i || sides.get(key)!.j === i).length)
+  // A mouth still short of 4, vein by vein in order: every side whose gap round it is wider than 93°, then (if it's
+  // still short) its farthest-out seams.
+  const take = (key: string) => { const s = sides.get(key)!; split.add(key); count[s.i]++; count[s.j]++ }
+  for (let i = 0; i < k; i++) {
+    if (count[i] >= 4) continue
+    for (const [key, s] of sides) if (!split.has(key) && (s.gap.get(i) ?? 0) > (93 * Math.PI) / 180) take(key)
+    while (count[i] < 4) {
+      const opts = [...sides].filter(([key, s]) => !split.has(key) && (s.i === i || s.j === i)).sort((x, y) => reach(y[1]).out - reach(x[1]).out)
+      if (!opts.length) break
+      take(opts[0][0])
+    }
+  }
+  for (const key of split) {
+    const s = sides.get(key)!
+    pts.push(sidePoint(D[s.i], D[s.j], s.A, s.B, rho))
+    member[s.i].push(pts.length - 1); member[s.j].push(pts.length - 1)
+  }
+  return { pts, mouths: orderMouths(D, pts, member) }
+}
+
+// Veins whose tips all lie in one plane (any two or three do): a pole node, its poles on the plane's normal r(k+1)/k
+// out, over √(1 − h²) for a plane h from the node.
+export function nodeOf(D: V3[], r: number): Node {
+  const rho = 1.5 * r, k = D.length
+  let n: V3 | null = null
+  if (k === 2) n = len(cross(D[0], D[1])) < 1e-9 ? perp(D[0]) : unit(cross(D[0], D[1]))
+  else {
+    for (let a = 1; a < k && !n; a++) for (let b = a + 1; b < k && !n; b++) {
+      const c = cross(sub(D[a], D[0]), sub(D[b], D[0]))
+      if (len(c) > 1e-6) n = unit(c)
+    }
+    if (!n) n = perp(D[0])
+    const h0 = dot(n, D[0])
+    if (k > 3 && !D.every(d => Math.abs(dot(n!, d) - h0) < 1e-6)) return hullNode(D, rho)
+  }
+  const h = Math.min(0.999, Math.abs(dot(n, D[0])))
+  return poleNode(D, n, (r * (k + 1)) / k / Math.sqrt(1 - h * h), rho)
+}
+
+export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}): { net: PolyNet; stats: MultiPipeStats } {
+  const endOffset = options.endOffset ?? 1, kink = options.kink ?? 0.6, caps = options.caps ?? 'round'
+  // The graph, welded where segment ends meet exactly; each point's radius the largest of its segments' there.
+  const ids = new Map<string, number>(), X: V3[] = [], R: number[] = [], nb: number[][] = []
+  const at = (p: V3, r: number) => {
+    const key = p.map(v => v.toFixed(6)).join()
+    let i = ids.get(key)
+    if (i === undefined) { i = X.length; ids.set(key, i); X.push(p); R.push(0); nb.push([]) }
+    R[i] = Math.max(R[i], r)
+    return i
+  }
+  for (let s = 0; s + 7 < segs.length; s += 8) {
+    const a = at([segs[s], segs[s + 1], segs[s + 2]], segs[s + 6]), b = at([segs[s + 3], segs[s + 4], segs[s + 5]], segs[s + 7])
+    if (a !== b && !nb[a].includes(b)) { nb[a].push(b); nb[b].push(a) }
+  }
+  const V = X.length
+  // Nodes: three or more veins, or a bend sharper than Kink angle.
+  const isNode = (v: number) => nb[v].length >= 3 || (nb[v].length === 2 && Math.PI - angle(sub(X[nb[v][0]], X[v]), sub(X[nb[v][1]], X[v])) > kink)
+  const positions: number[] = [], faces: number[][] = []
+  const P = (p: V3) => { positions.push(p[0], p[1], p[2]); return positions.length / 3 - 1 }
+  const pt = (i: number): V3 => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
+  // Each node's points, and the mouth (point ids) it gives each of its veins, keyed by the neighbour.
+  const mouthOf = new Map<string, number[]>()
+  let nodes = 0
+  for (let v = 0; v < V; v++) {
+    if (!isNode(v)) continue
+    nodes++
+    const D = nb[v].map(w => unit(sub(X[w], X[v])))
+    const node = nodeOf(D, R[v])
+    const id = node.pts.map(p => P(add(X[v], p)))
+    nb[v].forEach((w, i) => mouthOf.set(`${v}>${w}`, node.mouths[i].map(q => id[q])))
+  }
+  // Runs: from a node or a tip along points of two veins (not nodes) to a node or a tip.
+  const done = new Set<string>()
+  const runs: number[][] = []
+  for (let v = 0; v < V; v++) {
+    if (nb[v].length === 2 && !isNode(v)) continue
+    for (const w0 of nb[v]) {
+      if (done.has(`${v}>${w0}`)) continue
+      const run = [v, w0]
+      while (nb[run[run.length - 1]].length === 2 && !isNode(run[run.length - 1])) {
+        const u = run[run.length - 1], prev = run[run.length - 2]
+        const next = nb[u][0] === prev ? nb[u][1] : nb[u][0]
+        run.push(next)
+        if (next === v) break
+      }
+      done.add(`${v}>${w0}`); done.add(`${run[run.length - 1]}>${run[run.length - 2]}`)
+      // From a node to a tip, never the other way: its rings keep the mouth's turn all the way out.
+      runs.push(!isNode(v) && isNode(run[run.length - 1]) ? run.reverse() : run)
+    }
+  }
+  // A band from ring a to ring b (b ahead), both anticlockwise round the way along: quads where they match, and the
+  // larger ring's extra points taken up by triangles, spread evenly; b turned to start nearest a's first point.
+  let triangles = 0
+  const band = (a: number[], b: number[]) => {
+    const ca = centroid(a), cb = centroid(b), t = unit(sub(cb, ca))
+    const az = (i: number, c: V3) => azimuth(t, sub(pt(i), c))
+    const a0 = az(a[0], ca)
+    let s = 0, bd = Infinity
+    b.forEach((x, j) => { const g = Math.abs(Math.atan2(Math.sin(az(x, cb) - a0), Math.cos(az(x, cb) - a0))); if (g < bd) { bd = g; s = j } })
+    const B = [...b.slice(s), ...b.slice(0, s)], m = a.length, n = B.length
+    if (m === n) { for (let k = 0; k < m; k++) faces.push([a[k], a[(k + 1) % m], B[(k + 1) % m], B[k]]); return }
+    // Rings of different counts: each point of the larger joins the smaller's point nearest it in angle round the tube;
+    // two in a row on the same point make a triangle.
+    {
+      const aBig = m > n, P = aBig ? a : b, Q = aBig ? b : a, cP = aBig ? ca : cb, cQ = aBig ? cb : ca
+      const qa = Q.map(x => az(x, cQ))
+      const near = P.map(x => { const p = az(x, cP); let best = 0, bd = Infinity; qa.forEach((q, k) => { const g = Math.abs(Math.atan2(Math.sin(q - p), Math.cos(q - p))); if (g < bd) { bd = g; best = k } }); return best })
+      let ok = true, steps = 0
+      for (let i = 0; i < P.length; i++) { const d = (near[(i + 1) % P.length] - near[i] + Q.length) % Q.length; if (d > 1) ok = false; steps += d }
+      if (ok && steps === Q.length) {
+        for (let i = 0; i < P.length; i++) {
+          const i1 = (i + 1) % P.length, k = near[i], k1 = near[i1]
+          if (aBig) { if (k === k1) { faces.push([P[i], P[i1], Q[k]]); triangles++ } else faces.push([P[i], P[i1], Q[k1], Q[k]]) }
+          else if (k === k1) { faces.push([Q[k], P[i1], P[i]]); triangles++ } else faces.push([Q[k], Q[k1], P[i1], P[i]])
+        }
+        return
+      }
+    }
+    const big = Math.max(m, n), small = Math.min(m, n), extra = big - small
+    let i = 0, j = 0
+    for (let q = 0; q < big; q++) {
+      const tri = Math.floor(((q + 1) * extra) / big) > Math.floor((q * extra) / big)
+      if (tri && m > n) { faces.push([a[i % m], a[(i + 1) % m], B[j % n]]); i++; triangles++ }
+      else if (tri) { faces.push([a[i % m], B[(j + 1) % n], B[j % n]]); j++; triangles++ }
+      else { faces.push([a[i % m], a[(i + 1) % m], B[(j + 1) % n], B[j % n]]); i++; j++ }
+    }
+  }
+  const centroid = (ring: number[]): V3 => { const c: V3 = [0, 0, 0]; for (const i of ring) for (let q = 0; q < 3; q++) c[q] += pt(i)[q] / ring.length; return c }
+  // A ring of m points round c, square to t, ρ out, its first point along e (square to t); mitred across the plane
+  // whose normal is mt (a bend's halfway plane), when given.
+  const ring = (c: V3, t: V3, e: V3, m: number, rho: number, mt?: V3) => {
+    const e2 = cross(t, e), out: number[] = []
+    for (let k = 0; k < m; k++) {
+      const th = (2 * Math.PI * k) / m
+      let p = add(add(c, e, rho * Math.cos(th)), e2, rho * Math.sin(th))
+      if (mt) { const off = sub(p, c), s = dot(off, mt) / Math.max(1e-6, dot(t, mt)); p = add(p, t, -s) }
+      out.push(P(p))
+    }
+    return out
+  }
+  const ringCounts: Record<number, number> = {}
+  for (const run of runs) {
+    const v0 = run[0], v1 = run[run.length - 1]
+    const startNode = isNode(v0), endNode = isNode(v1) && run.length > 1
+    const mA = startNode ? mouthOf.get(`${v0}>${run[1]}`)! : null
+    const mB = endNode ? mouthOf.get(`${v1}>${run[run.length - 2]}`)! : null
+    const m = mA && mB ? Math.min(mA.length, mB.length) : mA ? mA.length : mB ? mB.length : 4
+    ringCounts[m] = (ringCounts[m] ?? 0) + 1
+    // Arc length along the run, and where the loops go.
+    const S = [0]
+    for (let q = 1; q < run.length; q++) S.push(S[q - 1] + len(sub(X[run[q]], X[run[q - 1]])))
+    const L = S[S.length - 1]
+    const pointAt = (s: number) => {
+      let q = 0
+      while (q + 2 < S.length && S[q + 1] < s) q++
+      const f = (s - S[q]) / Math.max(1e-12, S[q + 1] - S[q])
+      return { c: add(X[run[q]], sub(X[run[q + 1]], X[run[q]]), f), t: unit(sub(X[run[q + 1]], X[run[q]])), r: R[run[q]] + (R[run[q + 1]] - R[run[q]]) * f }
+    }
+    const reachOf = (mouth: number[] | null, v: number, d: V3) => (mouth ? Math.max(...mouth.map(i => dot(sub(pt(i), X[v]), d))) : 0)
+    const dA = unit(sub(X[run[1]], X[v0])), dB = unit(sub(X[run[run.length - 2]], X[v1]))
+    // A node's loop: EndOffset × r past its mouth's reach, along the run's first (or last) segment.
+    //  - Toward a tip: there if it lands short of the tip.
+    //  - Toward a point of the run: there if it keeps EndOffset × r clear of the point, else in the segment's middle,
+    //    and none if it would pass the point.
+    //  - Toward another node, on one segment: none if the two loops would cross, one in the middle if either passes
+    //    halfway, else both.
+    const L1 = S[1], Ln = L - S[S.length - 2]
+    const rA = mA ? reachOf(mA, v0, dA) : 0, rB = mB ? reachOf(mB, v1, dB) : 0
+    const gA = endOffset * R[v0], gB = endOffset * R[v1]
+    const wantA = mA && endOffset > 0 ? rA + gA : null, wantB = mB && endOffset > 0 ? rB + gB : null
+    let sA: number | null = null, sB: number | null = null
+    if (run.length === 2) {
+      if (mA && mB) {
+        if (wantA !== null && wantB !== null && wantA + wantB <= L) {
+          if (wantA > L / 2 || wantB > L / 2) sA = L / 2
+          else { sA = wantA; sB = L - wantB }
+        }
+      } else if (wantA !== null && wantA < L) sA = wantA
+      else if (wantB !== null && wantB < L) sB = L - wantB
+    } else {
+      if (wantA !== null && wantA < L1) sA = wantA + gA <= L1 ? wantA : L1 / 2
+      if (wantB !== null && wantB < Ln) sB = L - (wantB + gB <= Ln ? wantB : Ln / 2)
+    }
+    options.trace?.push({ from: [...X[v0]], to: [...X[v1]], length: L, points: run.length, reachA: mA ? rA : -1, reachB: mB ? rB : -1, loops: [sA, sB].filter((x): x is number => x !== null) })
+    // Stations: the first loop or tip, the points of the run, the last loop or tip.
+    type Station = { c: V3; t: V3; r: number; mitre?: V3 }
+    const st: Station[] = []
+    if (sA !== null) { const q = pointAt(sA); st.push({ c: q.c, t: q.t, r: q.r }) }
+    if (!mA) st.push({ c: X[v0], t: dA, r: R[v0] })
+    for (let q = 1; q + 1 < run.length; q++) {
+      const tin = unit(sub(X[run[q]], X[run[q - 1]])), tout = unit(sub(X[run[q + 1]], X[run[q]]))
+      st.push({ c: X[run[q]], t: tin, r: R[run[q]], mitre: unit(add(tin, tout)) })
+    }
+    if (sB !== null) { const q = pointAt(sB); st.push({ c: q.c, t: q.t, r: q.r }) }
+    if (!mB) st.push({ c: X[v1], t: unit(sub(X[v1], X[run[run.length - 2]])), r: R[v1] })
+    // Frames carried along without twist (rotation-minimising: two reflections a step), from the start node's own axis
+    // (the vein out of it) through every station to the end node's axis.
+    const axes: { c: V3; t: V3 }[] = []
+    if (mA) axes.push({ c: X[v0], t: dA })
+    axes.push(...st)
+    if (mB) axes.push({ c: X[v1], t: unit(sub(X[v1], X[run[run.length - 2]])) })
+    const reflect = (v: V3, n: V3, nn: number): V3 => sub(v, [(n[0] * 2 * dot(n, v)) / nn, (n[1] * 2 * dot(n, v)) / nn, (n[2] * 2 * dot(n, v)) / nn])
+    const carried: V3[] = []
+    let e = perp(axes[0].t)
+    axes.forEach((s, q) => {
+      if (q) {
+        const v1x = sub(s.c, axes[q - 1].c), c1 = dot(v1x, v1x)
+        let r = e, tl = axes[q - 1].t
+        if (c1 > 1e-18) { r = reflect(r, v1x, c1); tl = reflect(tl, v1x, c1) }
+        const v2 = sub(s.t, tl), c2 = dot(v2, v2)
+        if (c2 > 1e-18) r = reflect(r, v2, c2)
+        e = unit(add(r, s.t, -dot(r, s.t)))
+      }
+      carried.push(e)
+    })
+    const frames = carried.slice(mA ? 1 : 0, (mA ? 1 : 0) + st.length)
+    // The rings' turn, the same all along (in those frames), from the mouths measured round their own veins:
+    //  - between two nodes, along the sum of the radial vectors of the two points, one a mouth, closest in angle round
+    //    the tube (a tie to the pair closest in space);
+    //  - from a node to a tip, the mean of the mouth's points' angles, each less its place round the ring.
+    const step = (2 * Math.PI) / m, wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+    const polar = (i: number, q: number) => {
+      const s = axes[q], d = sub(pt(i), s.c), e2 = cross(s.t, carried[q]), x = dot(d, carried[q]), y = dot(d, e2)
+      return { a: Math.atan2(y, x), r: Math.hypot(x, y) }
+    }
+    let phase = 0
+    if (mA && mB) {
+      const pairs: { d: number; gap: number; a: number; ra: number; b: number; rb: number }[] = []
+      for (const i of mA) for (const j of mB) {
+        const pa = polar(i, 0), pb = polar(j, axes.length - 1)
+        pairs.push({ d: Math.abs(wrap(pb.a - pa.a)), gap: len(sub(pt(i), pt(j))), a: pa.a, ra: pa.r, b: pa.a + wrap(pb.a - pa.a), rb: pb.r })
+      }
+      // Ties: within 1e-4 rad (a symmetric node's mouths tie, short of rounding).
+      const dMin = Math.min(...pairs.map(q => q.d))
+      const best = pairs.filter(q => q.d <= dMin + 1e-4).sort((x, y) => x.gap - y.gap)[0]
+      phase = Math.atan2(best.ra * Math.sin(best.a) + best.rb * Math.sin(best.b), best.ra * Math.cos(best.a) + best.rb * Math.cos(best.b))
+    } else if (mA || mB) {
+      const q = mA ? 0 : axes.length - 1, angles = (mA ?? mB)!.map(i => polar(i, q).a).sort((x, y) => x - y)
+      const off = angles.map((a, k) => a - step * k)
+      phase = off.reduce((acc, o) => acc + off[0] + wrap(o - off[0]), 0) / off.length
+    }
+    const rings = st.map((s, q) => {
+      const e2 = cross(s.t, frames[q]), eq = add(add([0, 0, 0], frames[q], Math.cos(phase)), e2, Math.sin(phase))
+      return ring(s.c, s.t, unit(eq), m, ringRadius(m, s.r), s.mitre)
+    })
+    // Bands: start mouth to the first ring, ring to ring, last ring to the end mouth; mouths joined directly when there's
+    // no ring between them.
+    const seq: number[][] = []
+    if (mA) seq.push(mA)
+    seq.push(...rings)
+    if (mB) seq.push([...mB].reverse())
+    for (let q = 0; q + 1 < seq.length; q++) band(seq[q], seq[q + 1])
+    // Tips.
+    for (const [isTip, rg, tip, out] of [[!mA, rings[0], X[v0], -1], [!mB, rings[rings.length - 1], X[v1], 1]] as const) {
+      if (!isTip || !rg || caps === 'none') continue
+      const s = out < 0 ? st[0] : st[st.length - 1], dir = add([0, 0, 0], s.t, out), rho = ringRadius(rg.length, s.r)
+      const ordered = out < 0 ? [...rg].reverse() : rg
+      if (caps === 'flat') { faces.push([...ordered]); continue }
+      const capRing = ordered.map(i => P(add(pt(i), dir, 0.25 * rho)))
+      band(ordered, capRing)
+      const apex = P(add(tip, dir, 1.1173 * rho))
+      for (let k = 0; k < capRing.length; k++) { faces.push([capRing[k], capRing[(k + 1) % capRing.length], apex]); triangles++ }
+    }
+  }
+  const net: PolyNet = { positions: Float64Array.from(positions), faces, ...(caps === 'none' ? { open: true } : {}) }
+  return { net, stats: { nodes, tubes: runs.length, triangles, faces: faces.length, rings: ringCounts } }
+}
+
+export function multiPipe(segs: Float64Array, options: MultiPipeOptions = {}): { net: QuadNet; stats: MultiPipeStats } {
+  const { net, stats } = multiPipeCage(segs, options)
+  return { net: polySubdivide(net), stats }
+}
