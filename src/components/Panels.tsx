@@ -367,7 +367,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
         <Segmented<RhinoPipe['sizes']> label="SizePoints" value={rp.sizes} onChange={sizes => setRhino({ sizes })} unavailable={forSmooth} options={[
           { value: 'veins', label: 'Veins', tip: 'Every point of the curves its own width, as Sizes sets it: MultiPipe’s NodeSize with a SizePoint at every point.' },
           { value: 'one', label: 'One size', tip: 'One NodeSize everywhere, and no SizePoints.' },
-          { value: 'gradient', label: 'Gradient', tip: 'Two SizePoints, at the network’s two ends along an axis: NodeSize grows from one to the other, spread between as MultiPipe spreads it.' },
+          { value: 'gradient', label: 'Gradient', tip: 'NodeSize grows evenly from one end of the network to the other along an axis: a SizePoint at every point, each its own size.' },
         ]} />
         {rp.sizes === 'one' && <RangeField label="NodeSize" value={rp.nodeSize} min={0.05} max={10} step={0.05} digits={2} suffix="mm" unavailable={forSmooth}
           tip="MultiPipe’s NodeSize: the tubes’ radius at every node and point. 0.5 is its default." onChange={nodeSize => setRhino({ nodeSize })} />}
@@ -378,9 +378,9 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
             { value: 'z', label: 'Z', tip: 'From the network’s bottom to its top.' },
           ]} />
           <RangeField label="NodeSize from" value={rp.from} min={0.05} max={10} step={0.05} digits={2} suffix="mm" unavailable={forSmooth}
-            tip="The NodeSize at the first SizePoint, the network’s start along the axis." onChange={from => setRhino({ from })} />
+            tip="The NodeSize at the network’s start along the axis." onChange={from => setRhino({ from })} />
           <RangeField label="NodeSize to" value={rp.to} min={0.05} max={10} step={0.05} digits={2} suffix="mm" unavailable={forSmooth}
-            tip="The NodeSize at the second SizePoint, the network’s end along the axis." onChange={to => setRhino({ to })} />
+            tip="The NodeSize at the network’s end along the axis." onChange={to => setRhino({ to })} />
         </>}
         <RangeField label="EndOffset" value={rp.endOffset} min={0} max={3} step={0.05} digits={2} unavailable={forSmooth}
           tip="MultiPipe’s EndOffset: each tube’s first ring this many node radii past where it leaves its node; with too little room it moves in or goes. 0 joins the nodes’ mouths straight on. 1 is its default." onChange={endOffset => setRhino({ endOffset })} />

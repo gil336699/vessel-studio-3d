@@ -118,10 +118,11 @@ describe('MultiPipe’s smooth surface as Rhino’s', () => {
 })
 
 describe('Forks: Rhino’s sizes', () => {
-  it('puts a gradient’s two SizePoints at the network’s ends along its axis, in the middle across', () => {
-    const segs = Float64Array.from([0, -2, 1, 10, 4, 3, 0.5, 0.5])
+  it('gives a gradient a SizePoint at every point, sized evenly along its axis', () => {
+    const segs = Float64Array.from([0, -2, 1, 5, 4, 3, 0.5, 0.5, 5, 4, 3, 10, 0, 0, 0.5, 0.5])
     const o = rhinoOptions(segs, { ...RHINO_PIPE, sizes: 'gradient', axis: 'x', from: 0.3, to: 0.9 }, 'round')
-    expect(o.sizePoints).toEqual({ points: [0, 1, 2, 10, 1, 2], sizes: [0.3, 0.9] })
+    expect(o.sizePoints!.points).toEqual([0, -2, 1, 5, 4, 3, 10, 0, 0])
+    expect(o.sizePoints!.sizes.map(x => Math.round(x * 1e9) / 1e9)).toEqual([0.3, 0.6, 0.9])
     expect(rhinoOptions(segs, { ...RHINO_PIPE, sizes: 'one', nodeSize: 0.7 }, 'none')).toMatchObject({ nodeSize: 0.7, caps: 'none' })
     expect(rhinoOptions(segs, RHINO_PIPE, 'flat').nodeSize).toBeUndefined()
   })
