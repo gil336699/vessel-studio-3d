@@ -80,6 +80,10 @@ const DEADLINE_MS = 30 // a batch stops early after this, so Stop and edits neve
 // missed, for up to half the time since the last batch and never more than this.
 const CATCH_UP_MS = 120
 
+// The widest a trunk's tube can be (its radius): a root on the skin goes that much deeper than the clearance, so the trunk
+// is a tube before it forks.
+export const trunkRadius = (params: GrowthParams) => (params.widths ? Math.max(params.widths.tip, params.widths.max) / 2 : 0)
+
 // Attractors for a scatter spec in a domain. Two or three interwoven systems get their own attractors each, spread
 // through the whole space: every system's points are drawn from one even spread, in turn.
 export function placeAttractors(domain: Domain, spec: ScatterSpec): { attractors: Attractors; short: boolean } {
@@ -223,7 +227,7 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
     for (const r of requests) {
       if (d instanceof InsideDomain) {
         if (r.kind === 'skin') {
-          const root = d.rootFromSkin(r.point, r.normal, clear, params.segment)
+          const root = d.rootFromSkin(r.point, r.normal, clear, params.segment, trunkRadius(params))
           if (root) added.push({ ...root, system: r.system })
           else refused = 'The model is too thin there for a root clear of its walls. Try a thicker spot, or a smaller edge clearance.'
         } else if (r.kind === 'inside') {

@@ -194,7 +194,15 @@ export type ForkStyle = 'graft' | 'seam' | 'node' | 'rhino'
 // curves: the veins as grown, or a spline through them with points `spacing` tube radii apart (lib/splinecurves).
 export type RhinoPipe = { sizes: 'veins' | 'one' | 'gradient'; nodeSize: number; axis: 'x' | 'y' | 'z'; from: number; to: number; endOffset: number; strutSize: number; segment: number; kink: number; cubeFit: number; curves: 'grown' | 'spline'; spacing: number }
 export const RHINO_PIPE: RhinoPipe = { sizes: 'veins', nodeSize: 0.5, axis: 'x', from: 0.5, to: 1, endOffset: 1, strutSize: 1, segment: 0, kink: 0.6, cubeFit: 0, curves: 'spline', spacing: SPLINE_FIT.spacing }
-export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean; ring?: 4 | 6; rhino?: RhinoPipe }
+// ends: points [x, y, z, …] where the vessel comes in through the model's skin (the roots' entry points). A vein ending
+// at one ends flat there, flush with the skin, even with Cap type Round, so its tube doesn't bulge out of the model.
+export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean; ring?: 4 | 6; rhino?: RhinoPipe; ends?: number[] }
+// Whether a point is one of the ends (to 1e-6 mm: the view never moves entry points).
+export const isEnd = (ends: ArrayLike<number> | undefined, x: number, y: number, z: number) => {
+  if (!ends) return false
+  for (let i = 0; i + 2 < ends.length; i += 3) if (Math.abs(ends[i] - x) < 1e-6 && Math.abs(ends[i + 1] - y) < 1e-6 && Math.abs(ends[i + 2] - z) < 1e-6) return true
+  return false
+}
 // MultiPipe's inputs for a network from Forks: Rhino's settings: the gradient's SizePoints at every point.
 export function rhinoOptions(segs: Float64Array, rhino: RhinoPipe, cap: CapType): MultiPipeOptions {
   const base: MultiPipeOptions = { endOffset: rhino.endOffset, strutSize: rhino.strutSize, segment: rhino.segment, kink: rhino.kink, cubeFit: rhino.cubeFit, caps: cap }
@@ -238,7 +246,7 @@ export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, join
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
   if (options.forks === 'rhino') {
     const rp = options.rhino ?? RHINO_PIPE, curves = rhinoCurves(segs, rp)
-    const { net, stats } = multiPipe(curves, rhinoOptions(curves, rp, options.cap ?? 'round'))
+    const { net, stats } = multiPipe(curves, { ...rhinoOptions(curves, rp, options.cap ?? 'round'), ...(options.ends?.length ? { flatEnds: options.ends } : {}) })
     return { net, stats: { limbs: stats.tubes, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0, seams: 0 } }
   }
   // A first look finds the short bridges that run on into a vein at a fork instead; then the net is built.
@@ -271,6 +279,9 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     if (v === undefined) { v = X.length; ids.set(k, v); X.push(segs[o]); Y.push(segs[o + 1]); Z.push(segs[o + 2]) }
     return v
   }
+  // A vein's open end: Cap type's, but flat where the vessel comes in through the model's skin (ends), so its tube stops
+  // there rather than bulging out of the model.
+  const endCap = (v: number): CapType => (capType === 'round' && isEnd(options.ends, X[v], Y[v], Z[v]) ? 'flat' : capType)
   const ea: number[] = [], eb: number[] = [], ra: number[] = [], rb: number[] = []
   const pairs = new Set<string>()
   for (let o = 0; o + 7 < segs.length; o += 8) {
@@ -1168,12 +1179,12 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       if (L.seamStart) { part = 'seam'; zip(L.seamStart.ring, first) }
       else if (L.start?.inner) band(L.start.inner, first)
       else if (L.start) { stats.loose++; toFork(L, first, L.stations[0], 0, false) }
-      else cap(first, L.stations[0], false, L.openStart ? capType : 'round')
+      else cap(first, L.stations[0], false, L.openStart ? endCap(L.verts[0]) : 'round')
       part = 'end'
       if (L.seamEnd) { part = 'seam'; zip(end, L.seamEnd.ring) }
       else if (L.end?.inner) band(end, [L.end.inner[0], ...L.end.inner.slice(1).reverse()])
       else if (L.end) { stats.loose++; toFork(L, end, L.stations[n - 1], L.path.total, true) }
-      else cap(end, L.stations[n - 1], true, L.openEnd ? capType : 'round')
+      else cap(end, L.stations[n - 1], true, L.openEnd ? endCap(L.verts[L.verts.length - 1]) : 'round')
     }
   }
   if (trace) trace.limbs = limbs.map(L => ({ closed: L.closed, start: L.start ? L.start.host : -1, end: L.end ? L.end.host : -1, verts: L.verts.length, at: L.verts.map(v => [X[v], Y[v], Z[v]]) }))

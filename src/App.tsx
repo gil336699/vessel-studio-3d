@@ -24,7 +24,7 @@ import { CANCELLED, jobRunner } from './lib/jobs'
 import { curveKey, curveSettings, inTreeMode, leaveTree, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { BLEND_MAX_SAMPLES, MAX_SAMPLES, countSamples, tubeVoxel } from './lib/tubes'
-import { cleanedView, LINK, pinnedPoints, shapedView, veinView } from './lib/view'
+import { cleanedView, entryPoints, LINK, pinnedPoints, shapedView, veinView } from './lib/view'
 import type { CurveCheck } from './lib/check'
 import { takesSpace, typingIn } from './lib/keys'
 import { useMedia } from './useMedia'
@@ -152,6 +152,8 @@ export function App() {
   }, [cs, tubes])
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.
   const view = useMemo(() => printView(net, { separate: !running, settled: !running }), [net, running, printView])
+  // Smooth tubes end flat at the roots' entry points, flush with the model's skin, rather than bulging out of it.
+  const tubePipe = useMemo(() => ({ ...pipe, ends: entryPoints(net) }), [pipe, net])
   // Comparing needs curves that something moved.
   const compareOff: string | false = view.original ? false : running ? 'The curves are smoothed and shaped once growth pauses.'
     : 'The curves are as they grew: turn on Smooth centre lines, Resample or Bevel corners (Grow tab) to compare.'
@@ -369,7 +371,7 @@ export function App() {
   const buildSkin = async (view: ReturnType<typeof veinView>) => {
     const t = track('export', view.segs, { perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], even })
     try {
-      const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, pipe: tubes === 'subd' ? pipe : {} }, exportJobs, t.onProgress)
+      const done = await runJob({ id: ++jobs.current, kind: 'skin', style: tubes, parts: skinParts(view), perTip: DETAIL_PER_TIP[detail], levels: SUBD_LEVELS[detail], floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even, pipe: tubes === 'subd' ? tubePipe : {} }, exportJobs, t.onProgress)
       if (done.kind !== 'skin') throw new Error('The export worker sent the wrong result.')
       t.finish(done.ms)
       return done
@@ -430,7 +432,7 @@ export function App() {
     setExporting('Building the SubD net…')
     try {
       await model.halt()
-      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), pipe })
+      const done = await runJob({ id: ++jobs.current, kind: 'net', parts: skinParts(printView(model.mirror.view(), { separate: true, join: 'bed' })), pipe: tubePipe })
       if (done.kind !== 'net') throw new Error('The export worker sent the wrong result.')
       const text = subdNetObj(done.nets)
       const quads = done.nets.reduce((n, p) => n + p.quads.length / 4, 0)
@@ -449,7 +451,7 @@ export function App() {
     try {
       await model.halt()
       const stepView = printView(model.mirror.view(), { separate: true, join: 'bed' })
-      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(stepView), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, floor: flat && !flatOff ? floorOf(stepView.segs) : null, product: baseName, pipe })
+      const done = await runJob({ id: ++jobs.current, kind: 'step', parts: skinParts(stepView), levels: SUBD_LEVELS[detail], fitTo: fit ? fitTo : null, floor: flat && !flatOff ? floorOf(stepView.segs) : null, product: baseName, pipe: tubePipe })
       if (done.kind !== 'step') throw new Error('The export worker sent the wrong result.')
       const result = await saveFile(`${baseName}.step`, new Blob(done.chunks, { type: 'model/step' }), 'model/step', 'STEP model')
       const { faces, solids, surfaces } = done.stats
@@ -534,7 +536,7 @@ export function App() {
     let later = 0
     const build = (b: PreviewBuild, final: boolean) => {
       const t = track('view', view.segs, b)
-      return runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: b.perTip, levels: b.levels, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even: b.even, pipe: tubes === 'subd' ? pipe : {}, most: PREVIEW_MAX }, previewJobs, t.onProgress)
+      return runJob({ id, kind: 'skin', style: tubes, parts: skinParts(view), perTip: b.perTip, levels: b.levels, floor: flat && !flatOff ? floorOf(view.segs) : null, blend: tubes === 'voxel' ? fillet : 0, smooth: smoothing, even: b.even, pipe: tubes === 'subd' ? tubePipe : {}, most: PREVIEW_MAX }, previewJobs, t.onProgress)
         .then(done => {
           t.finish(done.ms)
           if (id !== previewIds.current || done.kind !== 'skin') return false

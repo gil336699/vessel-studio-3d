@@ -650,3 +650,31 @@ describe('Smooth tubes as 1.18.0 built them', () => {
     expect([net.positions.length / 3, net.quads.length / 4, s, q]).toEqual([136, 134, -2361307426, 101336])
   })
 })
+
+describe('Entry points', () => {
+  // A trunk coming in from an entry point on the skin at the origin (down −y, radius 1, 4 mm) to a fork of two 6 mm
+  // branches (radius 0.6), with Cap type Round.
+  const along = (pts: number[][], r: number) => pts.slice(1).flatMap((p, i) => [...pts[i], ...p, r, r])
+  const segs = Float64Array.from([...along([[0, 0, 0], [0, -1, 0], [0, -2, 0], [0, -3, 0], [0, -4, 0]], 1), ...along([[0, -4, 0], [2, -6, 0], [4, -8, 0], [6, -10, 0]], 0.6), ...along([[0, -4, 0], [-2, -6, 0], [-4, -8, 0], [-6, -10, 0]], 0.6)])
+  const reach = (forks: 'graft' | 'rhino', ends?: number[]) => {
+    const { net } = pipeNet(segs, undefined, { ...PIPE, forks, cap: 'round', rhino: { ...PIPE.rhino, curves: 'grown' }, ends: ends ?? [] }), sk = skinNet(net, 2)
+    // How far past the entry (up +y), and past a branch's tip along it.
+    let up = -Infinity, tip = -Infinity
+    const d = [Math.SQRT1_2, -Math.SQRT1_2, 0]
+    for (let i = 0; i < sk.positions.length; i += 3) {
+      up = Math.max(up, sk.positions[i + 1])
+      tip = Math.max(tip, (sk.positions[i] - 6) * d[0] + (sk.positions[i + 1] + 10) * d[1])
+    }
+    return { up, tip }
+  }
+  it('ends the vein flat at the skin where the vessel comes in, even with round caps, so it doesn’t bulge out', () => {
+    for (const forks of ['graft', 'rhino'] as const) {
+      const round = reach(forks), flush = reach(forks, [0, 0, 0])
+      expect(round.up).toBeGreaterThan(0.5)
+      expect(flush.up).toBeLessThan(forks === 'rhino' ? 1e-6 : 0.2)
+      // The other tips stay round.
+      expect(flush.tip).toBeCloseTo(round.tip, 9)
+      expect(flush.tip).toBeGreaterThan(0.3)
+    }
+  })
+})

@@ -5,7 +5,7 @@ import { DEFAULTS, growthParams, scatterSpec } from '../lib/settings'
 import { Engine } from '../veins/engine'
 import { buildSdf, InsideDomain } from '../veins/inside'
 import { SurfaceDomain } from '../veins/surface'
-import { createRunner, placeAttractors, type Frame, type FromRunner } from './runner'
+import { createRunner, placeAttractors, trunkRadius, type Frame, type FromRunner } from './runner'
 
 describe('growth runner', () => {
   it('sends frames that rebuild exactly the veins an engine grows on its own', async () => {
@@ -30,7 +30,7 @@ describe('growth runner', () => {
     // The same growth, straight from an engine.
     const dom = new InsideDomain(buildSdf(mesh).sdf)
     const { attractors } = placeAttractors(dom, scatterSpec(settings))
-    const root = dom.rootFromSkin(request.point, request.normal, params.clearance, params.segment)!
+    const root = dom.rootFromSkin(request.point, request.normal, params.clearance, params.segment, trunkRadius(params))!
     const e = new Engine(dom, attractors, params, { roots: [{ ...root, system: 0 }] })
     for (let s = 0; s < 5000 && e.stepOnce() && !e.done; s++) { /* grow */ }
     expect(x).toEqual(Array.from(e.x))

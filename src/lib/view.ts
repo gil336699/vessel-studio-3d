@@ -123,6 +123,14 @@ export function pinnedPoints(view: Pick<VeinView, 'x' | 'y' | 'z'>, net: VeinNet
   return pinned
 }
 
+// The roots' entry points, where the vessel comes in through the model's skin, [x, y, z] each. The view never moves
+// them, so they're where the network has them. Smooth tubes end flat there (lib/subd's PipeOptions.ends).
+export function entryPoints(net: VeinNet): number[] {
+  const out: number[] = [], fixed = net.fixed
+  if (fixed) for (let v = 0; v < net.points; v++) if (fixed[v]) out.push(net.x[v], net.y[v], net.z[v])
+  return out
+}
+
 // Clean up (lib/check), on the finished view, Tree mode's roots and all, once growth pauses, before Resample and Bevel
 // shape what it leaves.
 export function cleanedView(view: VeinView, net: VeinNet, s: Settings, settled = true): VeinView {

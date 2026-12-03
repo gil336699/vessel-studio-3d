@@ -60,6 +60,11 @@ export type GrowthParams = {
   // 0 or missing: no limit.
   minRise?: number
   crowd: number // 0–0.9 of a segment: a new point this close to another vein point is refused; 0 turns it off
+  // Space forks: a branch doesn't start closer to another fork, along the tree, than this many times the two forks'
+  // tubes are wide (twice the vein's radius as Murray's law makes it so far), nor at a fork already; it starts at the
+  // nearest point along the vein that has room. Forks closer than their tubes are wide merge into one lump. 0 or
+  // missing: off.
+  spaceForks?: number
   clearance: number // mm: veins stay this far from the walls (inside) or the open rims (surface)
   minLoop: number // loops: veins this many segments apart along the tree don't join, so no tiny bulbs
   maxPoints: number // a cap on vein points, to keep the browser responsive
@@ -207,6 +212,8 @@ export class Engine {
   private depths = new Grow('i')
   private roots = new Grow('i') // the root each vein point grew from
   private kids = new Grow('i') // children of each vein point
+  private firstKid = new Grow('i') // each vein point's children, as a list: its first, and each one's next sibling
+  private nextKid = new Grow('i')
   private ends = new Grow('i') // vein ends each point feeds, for widths
   private sysOf = new Grow('i') // the system each point belongs to
   private fixedFlag = new Grow('i') // 1 for entry points
@@ -229,6 +236,9 @@ export class Engine {
   private head = new Int32Array(0)
   private out = new Float64Array(6)
   private heading = new Float64Array(3)
+  private unspaced = false // taking a step again without Space forks
+  // How often Space forks moved a branch, made one wait, left one out, and took a step again without it.
+  spacing = { moved: 0, waited: 0, dropped: 0, retakes: 0 }
 
   constructor(domain: Domain, attractors: Attractors, params: GrowthParams, from: { roots: Root[] } | { state: EngineState }) {
     this.domain = domain
@@ -377,6 +387,9 @@ export class Engine {
     // An entry point's vein counts as rooted at the point inside it, for the Pull away from the root.
     this.roots.push(parent >= 0 && !this.fixedFlag.data[parent] ? this.roots.data[parent] : id)
     this.kids.push(0)
+    this.firstKid.push(-1)
+    this.nextKid.push(parent >= 0 ? this.firstKid.data[parent] : -1)
+    if (parent >= 0) this.firstKid.data[parent] = id
     this.ends.push(1)
     this.sysOf.push(system)
     this.fixedFlag.push(fixed ? 1 : 0)
@@ -519,6 +532,99 @@ export class Engine {
     return steps
   }
 
+  // Space forks (GrowthParams.spaceForks): each pulled point that would start a branch, in index order. One too near
+  // another fork along the tree (one already, or one starting this step), or a fork already, hands its pulls to the
+  // nearest point along the tree that has room: one with a single child, not pulled itself, no fork within its own
+  // spacing. The branch then starts there, toward the same attractors. With no such point within reach, it starts
+  // where it was, as without the rule, so growth never stalls on it.
+  private spaceForks(touched: number[], pulls: (v: number, s: number, d: number) => void, pairS: number[], pairNext: number[], usedNow: number[]): { waiting: number[]; moved: boolean } {
+    const X = this.xs.data, Y = this.ys.data, Z = this.zs.data, K = this.kids.data, F0 = this.firstKid.data, NX = this.nextKid.data
+    const UP = this.parents.data, FIX = this.fixedFlag.data, pullN = this.pullN, head = this.head
+    const k = this.params.spaceForks ?? 0, D = this.params.segment
+    const starting = new Set<number>()
+    // Never less than 1.5 segments, so two forks are never next to each other: a vein widens as it grows on.
+    const spacing = (v: number) => Math.max(1.5 * D, 2 * k * this.radius(v))
+    // The tree's points within `reach` of v along it, nearest first: [point, distance].
+    const along = (v: number, reach: number) => {
+      const out: [number, number][] = [], seen = new Set([v]), queue: [number, number][] = [[v, 0]]
+      while (queue.length) {
+        queue.sort((a, b) => a[1] - b[1] || a[0] - b[0])
+        const [w, dw] = queue.shift()!
+        if (w !== v) out.push([w, dw])
+        const next = (u: number) => {
+          if (u < 0 || seen.has(u)) return
+          seen.add(u)
+          const du = dw + Math.hypot(X[u] - X[w], Y[u] - Y[w], Z[u] - Z[w])
+          if (du < reach) queue.push([u, du])
+        }
+        next(UP[w])
+        for (let c = F0[w]; c >= 0; c = NX[c]) next(c)
+      }
+      return out
+    }
+    const isFork = (w: number) => K[w] >= 2 || starting.has(w)
+    const crowded = (v: number) => along(v, spacing(v)).some(([w]) => isFork(w))
+    // Where a branch would head from u toward v's attractors: it must leave u's vein, both ways, at 45° or more, or
+    // the two tubes run side by side out of the fork and cross. Attractors along the vein, its own end reaches.
+    const apart = (v: number, u: number) => {
+      let hx = 0, hy = 0, hz = 0
+      for (let q = head[v]; q >= 0; q = pairNext[q]) {
+        const s = pairS[q], dx = this.ax[s] - X[u], dy = this.ay[s] - Y[u], dz = this.az[s] - Z[u], d = Math.hypot(dx, dy, dz) || 1
+        hx += dx / d; hy += dy / d; hz += dz / d
+      }
+      const hl = Math.hypot(hx, hy, hz)
+      if (!(hl > 0)) return false
+      for (const w of [UP[u], F0[u]]) {
+        if (w < 0) continue
+        const dx = X[w] - X[u], dy = Y[w] - Y[u], dz = Z[w] - Z[u], d = Math.hypot(dx, dy, dz) || 1
+        if ((hx * dx + hy * dy + hz * dz) / (hl * d) > Math.SQRT1_2) return false
+      }
+      return true
+    }
+    const waiting: number[] = []
+    let moved = false
+    for (const v of [...touched]) {
+      if (K[v] === 0 || FIX[v] || !(pullN[v] > 0)) continue
+      const near = along(v, 2 * spacing(v) + D)
+      // A vein end nearby that's pulled this step, while growth hasn't been idle half as long as it takes to stall: the
+      // vein grows on, which makes room, or reaches attractors along it.
+      const growing = this.idle < this.idleLimit / 2 && near.some(([u]) => K[u] === 0 && !FIX[u] && pullN[u] > 0)
+      if (K[v] < 2 && !crowded(v)) {
+        // Room here. A branch heading off nearly along the vein waits while the vein grows on; then it starts anyway.
+        if (apart(v, v) || !growing) { starting.add(v); continue }
+        waiting.push(v); this.spacing.waited++; continue
+      }
+      const free = (u: number) => K[u] === 1 && !FIX[u] && UP[u] >= 0 && pullN[u] === 0 && !starting.has(u) && apart(v, u)
+      const room = near.find(([u]) => free(u) && !crowded(u))
+      // No room yet: while the vein grows on (above) it waits. Otherwise the branch isn't made: the veins already there
+      // fill that space, so its attractors near them are used up, as a refused step's are.
+      if (!room) {
+        if (growing) { waiting.push(v); this.spacing.waited++; continue }
+        const reach2 = (2 * spacing(v) + this.params.kill) ** 2
+        for (let q = head[v]; q >= 0; q = pairNext[q]) {
+          const s = pairS[q], dx = this.ax[s] - X[v], dy = this.ay[s] - Y[v], dz = this.az[s] - Z[v]
+          if (this.used[s] === LIVE && dx * dx + dy * dy + dz * dz < reach2) { this.used[s] = USED; usedNow.push(s) }
+        }
+        this.pullX[v] = 0; this.pullY[v] = 0; this.pullZ[v] = 0; pullN[v] = 0; head[v] = -1
+        this.spacing.dropped++; moved = true
+        continue
+      }
+      const u = room[0]
+      for (let q = head[v]; q >= 0; q = pairNext[q]) {
+        const s = pairS[q], d = Math.hypot(this.ax[s] - X[u], this.ay[s] - Y[u], this.az[s] - Z[u])
+        if (d > 0) pulls(u, s, d)
+      }
+      this.pullX[v] = 0; this.pullY[v] = 0; this.pullZ[v] = 0; pullN[v] = 0; head[v] = -1
+      starting.add(u); moved = true; this.spacing.moved++
+    }
+    // Points that handed their pulls on, or wait, don't grow with the rest.
+    const later = new Set(waiting)
+    let kept = 0
+    for (const v of touched) if (pullN[v] > 0 && !later.has(v)) touched[kept++] = v
+    touched.length = kept
+    return { waiting, moved }
+  }
+
   // Grow one step. Returns what changed, or null once growth has stopped.
   stepOnce(): StepChange | null {
     if (this.done) return null
@@ -608,6 +714,8 @@ export class Engine {
         pullN[u] += w
       }
     }
+    const spaced = (P.spaceForks ?? 0) > 0 && !closed && !this.joining && !this.unspaced ? this.spaceForks(touched, pulls, pairS, pairNext, usedNow) : { waiting: [], moved: false }
+    const waiting = spaced.waiting
     touched.sort((a, b) => a - b)
 
     // Grow the pulled points, all from the positions before this step.
@@ -629,101 +737,123 @@ export class Engine {
       }
     }
     const out = this.out
-    for (const v of touched) {
-      const count = pullN[v], list = head[v]
-      const tx = pullX[v] / count, ty = pullY[v] / count, tz = pullZ[v] / count
-      pullX[v] = 0; pullY[v] = 0; pullZ[v] = 0; pullN[v] = 0; head[v] = -1
-      let vx = tx, vy = ty, vz = tz
-      if (P.inertia > 0 && (P.headingEndsOnly === false || this.kids.data[v] === 0)) {
-        const p = this.parents.data[v]
-        let hx = 0, hy = 0, hz = 0
-        if (p >= 0) {
-          const dx = X[v] - X[p], dy = Y[v] - Y[p], dz = Z[v] - Z[p], mag = Math.hypot(dx, dy, dz) || 1
-          hx = dx / mag; hy = dy / mag; hz = dz / mag
-        }
-        vx = tx * (1 - P.inertia) + hx * P.inertia
-        vy = ty * (1 - P.inertia) + hy * P.inertia
-        vz = tz * (1 - P.inertia) + hz * P.inertia
-      }
-      if (P.wiggle > 0) {
-        vx += (this.rng.next() - 0.5) * P.wiggle
-        vy += (this.rng.next() - 0.5) * P.wiggle
-        vz += (this.rng.next() - 0.5) * P.wiggle
-      }
-      if (P.pull > 0) {
-        // Pull bends a vein toward its direction but never turns it back: the part of it that points against the
-        // vein's attractors is left out (as Vessel Studio 2D 1.8.0 does). Added whole, a vein growing against the pull
-        // had almost no drive left, so Wiggle and its other attractors swung it side to side, or it couldn't grow.
-        let [gx, gy, gz] = this.pullOf(v)
-        const tl = Math.hypot(tx, ty, tz)
-        if (tl > 0) {
-          const back = (gx * tx + gy * ty + gz * tz) / tl
-          if (back < 0) { gx -= (back * tx) / tl; gy -= (back * ty) / tl; gz -= (back * tz) / tl }
-        }
-        vx += gx * P.pull; vy += gy * P.pull; vz += gz * P.pull
-      }
-      const own = SYS[v]
-      if (repel > 0) {
-        // Steer away from other systems' veins nearby. The push points away from them and is as strong as Repel when one
-        // is close, never stronger, so the veins still follow their own attractors.
-        const R = gap + 2 * widest + 2 * D
-        let rx = 0, ry = 0, rz = 0, closest = 0
-        this.grid.near(X[v], Y[v], Z[v], R, X, Y, Z, (id, d2) => {
-          if (SYS[id] === own || d2 <= 0) return
-          const d = Math.sqrt(d2), f = 1 - d / R
-          if (f > closest) closest = f
-          rx += ((X[v] - X[id]) / d) * f; ry += ((Y[v] - Y[id]) / d) * f; rz += ((Z[v] - Z[id]) / d) * f
-        })
-        const L = Math.hypot(rx, ry, rz)
-        if (L > 0) { const k = (repel * closest) / L; vx += rx * k; vy += ry * k; vz += rz * k }
-      }
-      const mag = Math.hypot(vx, vy, vz)
-      if (!(mag > 1e-12)) continue
-      let hx = vx / mag, hy = vy / mag, hz = vz / mag
-      // A step that another system's tube blocks turns away from it and tries again, three times at most, so veins pass
-      // round each other's vessels. It uses up no attractors: they can still be reached the long way round.
-      const tries = this.interweaving ? 4 : 1
-      for (let attempt = 0; attempt < tries; attempt++) {
-        const placed = this.place(v, hx, hy, hz, D, clear, out, sinRise)
-        // Where it aimed, turned up for Min rise.
-        hx = H[0]; hy = H[1]; hz = H[2]
-        if (!placed) {
-          if (attempt === 0) refuse(list, X[v] + hx * D, Y[v] + hy * D, Z[v] + hz * D)
-          break
-        }
-        const px = out[0], py = out[1], pz = out[2]
-        if (crowd2 > 0) {
-          let crowded = false
-          this.grid.near(px, py, pz, P.crowd * D, X, Y, Z, id => { if (id !== v && SYS[id] === own) { crowded = true; return true } })
-          if (!crowded) for (let i = 0; i < newX.length; i++) {
-            if (SYS[newParent[i]] !== own) continue
-            const dx = newX[i] - px, dy = newY[i] - py, dz = newZ[i] - pz
-            if (dx * dx + dy * dy + dz * dz < crowd2) { crowded = true; break }
+    // The pulled points grow; branches waiting for room (Space forks) grow too when nothing else did, so growth never
+    // stops on them.
+    for (const batch of [touched, waiting]) {
+      if (batch === waiting && (newX.length || usedNow.length)) break
+      for (const v of batch) {
+        const count = pullN[v], list = head[v]
+        const tx = pullX[v] / count, ty = pullY[v] / count, tz = pullZ[v] / count
+        pullX[v] = 0; pullY[v] = 0; pullZ[v] = 0; pullN[v] = 0; head[v] = -1
+        let vx = tx, vy = ty, vz = tz
+        if (P.inertia > 0 && (P.headingEndsOnly === false || this.kids.data[v] === 0)) {
+          const p = this.parents.data[v]
+          let hx = 0, hy = 0, hz = 0
+          if (p >= 0) {
+            const dx = X[v] - X[p], dy = Y[v] - Y[p], dz = Z[v] - Z[p], mag = Math.hypot(dx, dy, dz) || 1
+            hx = dx / mag; hy = dy / mag; hz = dz / mag
           }
-          if (crowded) { if (attempt === 0) refuse(list, px, py, pz); break }
+          vx = tx * (1 - P.inertia) + hx * P.inertia
+          vy = ty * (1 - P.inertia) + hy * P.inertia
+          vz = tz * (1 - P.inertia) + hz * P.inertia
         }
-        // The new tube, as wide as a tip, must keep the gap from every other system's tube as wide as it is now.
-        let blocker = -1, bx = 0, by = 0, bz = 0
-        if (this.interweaving) {
-          const mine = this.params.widths ? this.params.widths.tip / 2 : 0
-          this.grid.near(px, py, pz, gap + mine + widest, X, Y, Z, (id, d2) => {
-            if (SYS[id] === own) return
-            const need = gap + mine + this.radius(id)
-            if (d2 < need * need) { blocker = id; bx = X[id]; by = Y[id]; bz = Z[id]; return true }
+        if (P.wiggle > 0) {
+          vx += (this.rng.next() - 0.5) * P.wiggle
+          vy += (this.rng.next() - 0.5) * P.wiggle
+          vz += (this.rng.next() - 0.5) * P.wiggle
+        }
+        if (P.pull > 0) {
+          // Pull bends a vein toward its direction but never turns it back: the part of it that points against the
+          // vein's attractors is left out (as Vessel Studio 2D 1.8.0 does). Added whole, a vein growing against the pull
+          // had almost no drive left, so Wiggle and its other attractors swung it side to side, or it couldn't grow.
+          let [gx, gy, gz] = this.pullOf(v)
+          const tl = Math.hypot(tx, ty, tz)
+          if (tl > 0) {
+            const back = (gx * tx + gy * ty + gz * tz) / tl
+            if (back < 0) { gx -= (back * tx) / tl; gy -= (back * ty) / tl; gz -= (back * tz) / tl }
+          }
+          vx += gx * P.pull; vy += gy * P.pull; vz += gz * P.pull
+        }
+        const own = SYS[v]
+        if (repel > 0) {
+          // Steer away from other systems' veins nearby. The push points away from them and is as strong as Repel when one
+          // is close, never stronger, so the veins still follow their own attractors.
+          const R = gap + 2 * widest + 2 * D
+          let rx = 0, ry = 0, rz = 0, closest = 0
+          this.grid.near(X[v], Y[v], Z[v], R, X, Y, Z, (id, d2) => {
+            if (SYS[id] === own || d2 <= 0) return
+            const d = Math.sqrt(d2), f = 1 - d / R
+            if (f > closest) closest = f
+            rx += ((X[v] - X[id]) / d) * f; ry += ((Y[v] - Y[id]) / d) * f; rz += ((Z[v] - Z[id]) / d) * f
           })
-          if (blocker < 0) for (let i = 0; i < newX.length; i++) {
-            if (SYS[newParent[i]] === own) continue
-            const dx = newX[i] - px, dy = newY[i] - py, dz = newZ[i] - pz, need = gap + 2 * mine
-            if (dx * dx + dy * dy + dz * dz < need * need) { blocker = i; bx = newX[i]; by = newY[i]; bz = newZ[i]; break }
-          }
+          const L = Math.hypot(rx, ry, rz)
+          if (L > 0) { const k = (repel * closest) / L; vx += rx * k; vy += ry * k; vz += rz * k }
         }
-        if (blocker < 0) { newX.push(px); newY.push(py); newZ.push(pz); newN.push(out[3], out[4], out[5]); newParent.push(v); break }
-        // Turn away from the blocking vein, more on each try.
-        const ox = px - bx, oy = py - by, oz = pz - bz, oL = Math.hypot(ox, oy, oz) || 1, k = 0.75 * 2 ** attempt
-        hx += (ox / oL) * k; hy += (oy / oL) * k; hz += (oz / oL) * k
-        const hL = Math.hypot(hx, hy, hz) || 1
-        hx /= hL; hy /= hL; hz /= hL
+        const mag = Math.hypot(vx, vy, vz)
+        if (!(mag > 1e-12)) continue
+        let hx = vx / mag, hy = vy / mag, hz = vz / mag
+        // A step that another system's tube blocks turns away from it and tries again, three times at most, so veins pass
+        // round each other's vessels. It uses up no attractors: they can still be reached the long way round.
+        const tries = this.interweaving ? 4 : 1
+        for (let attempt = 0; attempt < tries; attempt++) {
+          const placed = this.place(v, hx, hy, hz, D, clear, out, sinRise)
+          // Where it aimed, turned up for Min rise.
+          hx = H[0]; hy = H[1]; hz = H[2]
+          if (!placed) {
+            if (attempt === 0) refuse(list, X[v] + hx * D, Y[v] + hy * D, Z[v] + hz * D)
+            break
+          }
+          const px = out[0], py = out[1], pz = out[2]
+          if (crowd2 > 0) {
+            let crowded = false
+            this.grid.near(px, py, pz, P.crowd * D, X, Y, Z, id => { if (id !== v && SYS[id] === own) { crowded = true; return true } })
+            if (!crowded) for (let i = 0; i < newX.length; i++) {
+              if (SYS[newParent[i]] !== own) continue
+              const dx = newX[i] - px, dy = newY[i] - py, dz = newZ[i] - pz
+              if (dx * dx + dy * dy + dz * dz < crowd2) { crowded = true; break }
+            }
+            // Nor alongside the vein it grows from: the segment into v, measured along its length, not only at its ends.
+            // A root's segment from its entry point is as long as the root is deep, so a branch could start back up beside
+            // it, a few degrees off, and the two tubes then bulge into one far out at the root.
+            const up = this.parents.data[v]
+            if (!crowded && up >= 0) {
+              const ux = X[up] - X[v], uy = Y[up] - Y[v], uz = Z[up] - Z[v], L2 = ux * ux + uy * uy + uz * uz
+              const t = L2 > 0 ? Math.max(0, Math.min(1, ((px - X[v]) * ux + (py - Y[v]) * uy + (pz - Z[v]) * uz) / L2)) : 0
+              const dx = X[v] + t * ux - px, dy = Y[v] + t * uy - py, dz = Z[v] + t * uz - pz
+              if (dx * dx + dy * dy + dz * dz < crowd2) crowded = true
+            }
+            if (crowded) { if (attempt === 0) refuse(list, px, py, pz); break }
+          }
+          // The new tube, as wide as a tip, must keep the gap from every other system's tube as wide as it is now.
+          let blocker = -1, bx = 0, by = 0, bz = 0
+          if (this.interweaving) {
+            const mine = this.params.widths ? this.params.widths.tip / 2 : 0
+            this.grid.near(px, py, pz, gap + mine + widest, X, Y, Z, (id, d2) => {
+              if (SYS[id] === own) return
+              const need = gap + mine + this.radius(id)
+              if (d2 < need * need) { blocker = id; bx = X[id]; by = Y[id]; bz = Z[id]; return true }
+            })
+            if (blocker < 0) for (let i = 0; i < newX.length; i++) {
+              if (SYS[newParent[i]] === own) continue
+              const dx = newX[i] - px, dy = newY[i] - py, dz = newZ[i] - pz, need = gap + 2 * mine
+              if (dx * dx + dy * dy + dz * dz < need * need) { blocker = i; bx = newX[i]; by = newY[i]; bz = newZ[i]; break }
+            }
+          }
+          if (blocker < 0) { newX.push(px); newY.push(py); newZ.push(pz); newN.push(out[3], out[4], out[5]); newParent.push(v); break }
+          // Turn away from the blocking vein, more on each try.
+          const ox = px - bx, oy = py - by, oz = pz - bz, oL = Math.hypot(ox, oy, oz) || 1, k = 0.75 * 2 ** attempt
+          hx += (ox / oL) * k; hy += (oy / oL) * k; hz += (oz / oL) * k
+          const hL = Math.hypot(hx, hy, hz) || 1
+          hx /= hL; hy /= hL; hz /= hL
+        }
       }
+    }
+    for (const v of waiting) { pullX[v] = 0; pullY[v] = 0; pullZ[v] = 0; pullN[v] = 0; head[v] = -1 }
+    // A step that Space forks changed and that then grew nothing and used up nothing (a branch moved somewhere it
+    // couldn't grow, or left out with attractors farther off) is taken again without it, so growth never stops for it.
+    if ((spaced.moved || waiting.length) && !newX.length && !usedNow.length) {
+      this.unspaced = true; this.spacing.retakes++
+      try { return this.stepOnce() } finally { this.unspaced = false }
     }
     const from = this.xs.length
     for (let i = 0; i < newX.length; i++) this.addPoint(newX[i], newY[i], newZ[i], newN[i * 3], newN[i * 3 + 1], newN[i * 3 + 2], newParent[i], false, SYS[newParent[i]])

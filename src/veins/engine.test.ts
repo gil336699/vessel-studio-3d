@@ -87,6 +87,30 @@ describe('Inside', () => {
     expect(e.live).toBeLessThan(0.05 * 1500)
   })
 
+  it('places a skin root as deep as its trunk is wide, past the clearance, or as deep as before where there’s no room', () => {
+    const depth = (r: { at: number[] }) => -inside.at(r.at[0], r.at[1], r.at[2])
+    expect(depth(inside.rootFromSkin([0, 0, -15], [0, 0, -1], base.clearance, base.segment, 2.5)!)).toBeGreaterThanOrEqual(base.clearance + 2.5)
+    expect(depth(root)).toBeLessThan(base.clearance + base.segment)
+    // A trunk wider than the ball has room for: the root goes where it would without one.
+    expect(depth(inside.rootFromSkin([0, 0, -15], [0, 0, -1], base.clearance, base.segment, 40)!)).toBeCloseTo(depth(root), 9)
+  })
+
+  it('doesn’t start a vein back up alongside the root’s segment from its entry, a few degrees off it', () => {
+    // A deep root: its segment from the entry point is 4.8 mm long. Three attractors lie just off that segment, past
+    // the kill distance of both its ends, so the root would grow straight back beside it; others lie well away.
+    const deep = { ...inside.rootFromSkin([0, 0, -15], [0, 0, -1], base.clearance, base.segment, 4)!, system: 0 }
+    const near = [[0.3, 0, -12.5], [-0.3, 0.1, -12.4], [0.2, -0.25, -12.6]], away = [[6, 0, -7], [-6, 2, -6], [0, -6, -5], [3, 5, -4]]
+    const e = grow(new Engine(inside, { p: Float64Array.from([...near, ...away].flat()), n: null }, base, { roots: [deep] }))
+    expect(e.points).toBeGreaterThan(8)
+    const [ex, ey, ez] = deep.entry, [rx, ry, rz] = deep.at, ux = ex - rx, uy = ey - ry, uz = ez - rz, L2 = ux * ux + uy * uy + uz * uz
+    const fixed = new Set(e.fixedPoints())
+    for (let i = 0; i < e.points; i++) {
+      if (e.parent[i] < 0 || fixed.has(i) || fixed.has(e.parent[i])) continue
+      const t = Math.max(0, Math.min(1, ((e.x[i] - rx) * ux + (e.y[i] - ry) * uy + (e.z[i] - rz) * uz) / L2))
+      expect(Math.hypot(rx + t * ux - e.x[i], ry + t * uy - e.y[i], rz + t * uz - e.z[i])).toBeGreaterThanOrEqual(base.crowd * base.segment)
+    }
+  })
+
   it('places the exact count of attractors, all clear of the wall', () => {
     expect(placed.p.length / 3).toBe(1500)
     for (let i = 0; i < placed.p.length; i += 3) expect(-inside.at(placed.p[i], placed.p[i + 1], placed.p[i + 2])).toBeGreaterThan(base.clearance)
@@ -112,6 +136,38 @@ describe('Inside', () => {
     const saved: EngineState = JSON.parse(JSON.stringify({ ...first.snapshot(), x: [...first.x], y: [...first.y], z: [...first.z], n: [...first.normals()], parent: [...first.parent], sys: [...first.sys], joins: [...first.joins], links: [...first.links], used: [...first.used] }))
     const resumed = grow(new Engine(inside, { p: placed.p, n: null }, base, { state: saved }))
     expect(fingerprint(resumed)).toEqual(fingerprint(whole))
+  })
+
+  describe('Space forks', () => {
+    // Murray widths as the app grows with them, a ball of 300 attractors and a deep skin root.
+    const widths = { rule: 'murray' as const, tip: 0.8, max: 5, exponent: 2.5 }
+    const few = scatterInside(inside, { count: 300, placement: 'even', seed: 5, clearance: base.clearance, shell: 3 })
+    const deep = { ...inside.rootFromSkin([0, 0, -15], [0, 0, -1], base.clearance, base.segment, 2.5)!, system: 0 }
+    const grown = (spaceForks: number) => grow(new Engine(inside, { p: few.p, n: null }, { ...base, widths, spaceForks }, { roots: [deep] }), 4000)
+    const forksOf = (e: Engine) => {
+      const kids = new Array(e.points).fill(0)
+      for (let v = 0; v < e.points; v++) if (e.parent[v] >= 0) kids[e.parent[v]]++
+      return { four: kids.filter(k => k >= 3).length, next: [...kids.keys()].filter(v => kids[v] >= 2 && e.parent[v] >= 0 && kids[e.parent[v]] >= 2).length }
+    }
+
+    it('starts a branch where there’s room along the vein, not at a fork already, so no fork becomes a 4-way one', () => {
+      const off = grown(0), on = grown(2.5)
+      expect(forksOf(off).four).toBeGreaterThan(5)
+      expect(forksOf(on).four).toBe(0)
+      expect(forksOf(on).next).toBeLessThan(forksOf(off).next)
+      // It reaches every attractor, as growing without it does.
+      expect(on.done).toBe('reached')
+      expect(on.live).toBe(0)
+    })
+
+    it('carries on bit for bit after a save half way through', () => {
+      const whole = grown(2.5)
+      const params = { ...base, widths, spaceForks: 2.5 }, first = new Engine(inside, { p: few.p, n: null }, params, { roots: [deep] })
+      for (let s = 0; s < 20; s++) first.stepOnce()
+      const saved: EngineState = JSON.parse(JSON.stringify({ ...first.snapshot(), x: [...first.x], y: [...first.y], z: [...first.z], n: [...first.normals()], parent: [...first.parent], sys: [...first.sys], joins: [...first.joins], links: [...first.links], used: [...first.used] }))
+      const resumed = grow(new Engine(inside, { p: few.p, n: null }, params, { state: saved }), 4000)
+      expect(fingerprint(resumed)).toEqual(fingerprint(whole))
+    })
   })
 })
 

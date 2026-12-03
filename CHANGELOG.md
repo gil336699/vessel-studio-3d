@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.21.0 2026-12-03
+
+The base of a growth, where the vessel comes in through the model's skin, made clean, by tuning growth and the tubes together, on Gil's kidney (the bean at 100 attractors) and a stress set of five presets at 100 and 400 attractors, three seeds each.
+
+- **The trunk comes in through the skin as a tube.** A root on the skin now starts the widest vein's radius (half Widest vein) deeper than the edge clearance, so the trunk is a tube before it forks, and the veins that leave it sideways run clear of the skin. On the kidney the trunk ran 1.55 mm in, less than its own 2.4 mm radius, before forking; now 4.5 mm. Where the model is too thin for that, the root goes as deep as before.
+- **Smooth tubes end flat at the entry point,** flush with the skin, even with Cap type Round. The round cap of the kidney's trunk bulged 2.4 mm (Forks: Rhino) and 1.5 mm (Grafted) out of the bean. Every other tip stays round.
+- **Space forks, a new growth rule.** A thick vein forked at nearly every step, so its forks merged into one lump: the kidney's trunk forked four times in its first 3 mm. Now a branch doesn't start nearer another fork, along the tree, than five times its vein's radius, nor at a fork already (no more forks of four veins grown at one point), nor heading off at under 45° to its vein. It starts at the nearest point along the vein with room; with none yet, it waits while the vein grows on; once nothing near it grows, it isn't made, as the veins there already fill that space. On the stress set (spacing off → on): forks of four veins 108 → 0; overlapping forks (closer than their widths add up to) 548 → 283; the worst 9.0 × → 3.0 × (better in all 30 designs); Forks: Rhino crossings of itself 11,169 → 7,510 and points outside the model 202 → 67; Grafted crossings 830 → 614. Growth reaches every attractor wherever it did before, but for one of the 30 designs, which now leaves one.
+- **No vein starts back alongside a root's segment from its entry point.** Keep veins apart now measures along the segment a point grows from, not only at its ends. With the deeper root, a branch could start 10° off that segment, and Forks: Rhino then threw a point 40 mm out of the fork.
+- On the kidney, regrown (Reset, then Grow): every attractor reached; the Forks: Rhino STL entirely inside the bean (207 points outside before, up to 0.95 mm); Grafted's only points outside are its flat inlet, 0.4 mm proud; no fork of four veins; every surface closed.
+- Saved projects keep their veins as they grew. Reset and Grow regrows them with the new rules.
+
 ## 1.20.4 2026-12-03
 
 - **Forks: Rhino adds side points to a fork as Rhino does.** A side between two veins takes its point only where that point lies more than ρ from both its corners; nearer, the new edge would be short, and Rhino leaves it out. Ours used two thresholds on how far out the seam lay, and got some sides wrong, so those tubes had rings of the wrong size. Where a corner had fused, Rhino's choice depends on the order the veins come in; that case follows Rhino too.

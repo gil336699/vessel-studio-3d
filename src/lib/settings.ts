@@ -142,11 +142,14 @@ export const widthSettings = (s: Settings): WidthSettings => s.widthRule === 'pi
 export const pipeSizes = (s: Settings): PipeSizes => ({ node: s.nodeSize, strut: s.strutSize, end: s.endSize })
 
 // The engine's settings. Keep veins apart refuses new points closer than 0.45 of a segment to another vein.
+// Space forks (veins/engine): a branch starts no nearer another fork, along the tree, than 2.5 times the two tubes are
+// wide, so forks don't merge into a lump where thick veins branch often, as at a trunk.
+export const SPACE_FORKS = 2.5
 export function growthParams(s: Settings): GrowthParams {
   return {
     segment: s.segment, kill: s.kill, attraction: s.attraction, topology: s.loops && !joining(s) ? 'closed' : 'open',
     inertia: s.inertia, wiggle: s.wiggle, pull: s.pull, pullMode: s.pullMode, minRise: (s.minRise * Math.PI) / 180,
-    crowd: s.apart ? 0.45 : 0, clearance: s.clearance, minLoop: 8, maxPoints: 400_000, seed: s.seed,
+    crowd: s.apart ? 0.45 : 0, spaceForks: SPACE_FORKS, clearance: s.clearance, minLoop: 8, maxPoints: 400_000, seed: s.seed,
     systems: s.systems, coupling: s.coupling, gap: s.gap, repel: s.repel, tipPull: s.tipPull, widths: widthSettings(s),
   }
 }

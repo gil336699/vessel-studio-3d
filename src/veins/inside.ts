@@ -122,10 +122,17 @@ export class InsideDomain implements Domain {
   }
 
   // A root for a click on the model's skin at `point`, whose outward face normal is `normal`: the vessel enters there
-  // and starts growing a little inside, deeper than the clearance. Null when the model is too thin there. Inward is
-  // found from the distance grid, not the normal alone, so a model whose triangles face inward works too.
-  rootFromSkin(point: Vec3, normal: Vec3, clearance: number, segment: number): { at: Vec3; entry: Vec3 } | null {
-    const depth = Math.max(0, clearance) + 0.5 * segment
+  // and starts growing a little inside, deeper than the clearance. trunk: the widest the trunk's tube can be (its
+  // radius): the root goes that much deeper than the clearance, so the trunk is a tube from the skin before it forks,
+  // and the veins that leave the root sideways run clear of the skin. Where the model is too thin for that, as deep as
+  // without it. Null when the model is too thin there. Inward is found from the distance grid, not the normal alone,
+  // so a model whose triangles face inward works too.
+  rootFromSkin(point: Vec3, normal: Vec3, clearance: number, segment: number, trunk = 0): { at: Vec3; entry: Vec3 } | null {
+    const shallow = Math.max(0, clearance) + 0.5 * segment, deep = Math.max(0, clearance) + Math.max(0, trunk)
+    return (deep > shallow && this.inFrom(point, normal, deep, segment)) || this.inFrom(point, normal, shallow, segment)
+  }
+
+  private inFrom(point: Vec3, normal: Vec3, depth: number, segment: number): { at: Vec3; entry: Vec3 } | null {
     const v = this.sdf.v
     const step = Math.max(0.25 * v, 0.05 * segment)
     // Which way along the normal goes in: the side where the distance is lower.

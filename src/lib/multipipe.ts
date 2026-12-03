@@ -32,7 +32,8 @@ export type MultiPipeRun = { from: number[]; to: number[]; length: number; point
 // points (MultiPipe's NodeSize list and SizePoints): each to the network's point nearest it, the rest spread from
 // them. cubeFit: MultiPipe's CubeFit: a node whose veins each leave through their own face of a cube, within it,
 // is built as that cube.
-export type MultiPipeOptions = { endOffset?: number; kink?: number; caps?: 'none' | 'round' | 'flat'; strutSize?: number; segment?: number; nodeSize?: number; sizePoints?: { points: number[]; sizes: number[] }; cubeFit?: number; trace?: MultiPipeRun[] }
+// flatEnds: tips [x, y, z, …] capped flat even with round caps (where the vessel comes in through the model's skin).
+export type MultiPipeOptions = { endOffset?: number; kink?: number; caps?: 'none' | 'round' | 'flat'; strutSize?: number; segment?: number; nodeSize?: number; sizePoints?: { points: number[]; sizes: number[] }; cubeFit?: number; flatEnds?: number[]; trace?: MultiPipeRun[] }
 export type MultiPipeStats = { nodes: number; tubes: number; triangles: number; faces: number; rings: Record<number, number> }
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -612,7 +613,8 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
       if (!isTip || !rg || caps === 'none') continue
       const s = out < 0 ? st[0] : st[st.length - 1], dir = add([0, 0, 0], s.t, out), rs = strutSize * s.r
       const ordered = out < 0 ? [...rg].reverse() : rg
-      if (caps === 'flat') { faces.push([...ordered]); ordered.forEach((i, k) => creases.push(i, ordered[(k + 1) % ordered.length])); continue }
+      const fe = options.flatEnds, flatHere = !!fe && Array.from({ length: fe.length / 3 }, (_, i) => i).some(i => Math.abs(fe[i * 3] - tip[0]) < 1e-6 && Math.abs(fe[i * 3 + 1] - tip[1]) < 1e-6 && Math.abs(fe[i * 3 + 2] - tip[2]) < 1e-6)
+      if (caps === 'flat' || flatHere) { faces.push([...ordered]); ordered.forEach((i, k) => creases.push(i, ordered[(k + 1) % ordered.length])); continue }
       // A round cap: a ring as wide as the tip's, 0.375 r past it, and a fan to a point (1.975 − 0.075 m) r past it.
       const capRing = ordered.map(i => P(add(pt(i), dir, 0.375 * rs)))
       band(ordered, capRing)
