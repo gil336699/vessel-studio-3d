@@ -43,6 +43,15 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const len = (a: V3) => Math.hypot(a[0], a[1], a[2])
 const unit = (a: V3): V3 => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l] }
 const angle = (a: V3, b: V3) => Math.acos(Math.max(-1, Math.min(1, dot(unit(a), unit(b)))))
+// The farthest a node's point may sit from the node, in ρ. Its seams, sides, hull corners and poles are placed at ρ over
+// the sine of an angle (half the angle between two veins, a corner's angle to its veins), which grows without end as
+// two veins leave the node side by side or a vein folds back on itself: two veins 4° apart put a seam 28 ρ out, a spike
+// through everything round it (a Voronoi lattice in Remesh Studio grew a 36 mm cone so). A seam sits 2.6 ρ out at a 45°
+// fork and 6 ρ at 19°; the Rhino nodes the tests decode reach past 5.5 ρ, none past 6. So the cap leaves every node
+// as Rhino builds it and stops only the spikes.
+export const NODE_REACH = 6
+// ρ over the sine s, kept within NODE_REACH ρ.
+const capped = (rho: number, s: number) => rho / Math.max(1 / NODE_REACH, s)
 // A ring of m points whose SubD limit is a circle of radius r: its B-spline passes (4 + 2 cos(2π/m)) / 6 of the way out.
 const ringRadius = (m: number, r: number) => (3 * r) / (2 + Math.cos((2 * Math.PI) / m))
 // A unit vector square to t.
@@ -61,7 +70,7 @@ function seamPoint(a: V3, b: V3, rho: number, n?: V3): V3 {
   const th = angle(a, b)
   let dir = add(a, b)
   if (len(dir) < 1e-6 * len(a)) dir = n ? cross(n, a) : perp(a)
-  return add([0, 0, 0], unit(dir), rho / Math.max(1e-6, Math.sin(th / 2)))
+  return add([0, 0, 0], unit(dir), capped(rho, Math.sin(th / 2)))
 }
 
 // A side's point: on the seam where the two veins' cylinders (radius ρ) meet, in the direction of the side's middle
@@ -71,7 +80,8 @@ function sidePoint(a: V3, b: V3, A: V3, B: V3, rho: number): V3 {
   let M: V3 = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2]
   M = add(M, w, -dot(M, w))
   const ax = Math.sqrt(Math.max(0, dot(M, M) - dot(M, a) ** 2))
-  return ax < 1e-6 * rho ? seamPoint(a, b, rho) : add([0, 0, 0], M, rho / ax)
+  // ρ / ax along M is ρ over the sine of M's angle to the vein, times |M|.
+  return ax < 1e-6 * rho ? seamPoint(a, b, rho) : add([0, 0, 0], unit(M), capped(rho, ax / len(M)))
 }
 
 // Orders each vein's points round it, anticlockwise round its way out.
@@ -128,7 +138,7 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
   const faces = hull(D)
   const base = faces.map(({ f, n }) => {
     const a = Math.min(...f.map(i => angle(n, D[i])))
-    return add([0, 0, 0], n, rho / Math.max(1e-6, Math.sin(a)))
+    return add([0, 0, 0], n, capped(rho, Math.sin(a)))
   })
   // Fusing, as Rhino does it: each hull edge once, in order of its two veins (i < j, by i then j), its two faces'
   // corners (as fused so far) fused at their midpoint when closer than ρ. A corner fused twice is the midpoint of a

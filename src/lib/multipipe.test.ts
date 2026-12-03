@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { multiPipe, multiPipeCage, type MultiPipeOptions } from './multipipe'
 import { polySubdivide } from './polysub'
-import { limitPositions, pipeNet, RHINO_PIPE, rhinoOptions, subdivide } from './subd'
+import { limitPositions, pipeNet, RHINO_PIPE, rhinoOptions, skinNet, subdivide } from './subd'
 import { quadPatches } from './step'
 import { splineCurves } from './splinecurves'
 
@@ -218,4 +218,17 @@ describe('MultiPipe nets', () => {
     expect(Array.from(a.quads)).toEqual(Array.from(b.quads))
     expect(a.positions.length).toBeLessThan(multiPipe(segs, { ...f.options }).net.positions.length)
   })
+
+  it('builds no spike where two veins leave a node side by side or a vein folds back (a Voronoi lattice in a box)', () => {
+    // Remesh Studio 1.4.0's Inside lattice of a 50 × 35 × 25 mm box, struts cut 1 mm inside, untidied. Before the cap on
+    // a node's reach, two struts 0.2 mm apart at their cut ends made a 36 mm cone, 13 mm out of the box.
+    const f = JSON.parse(readFileSync(new URL('../../test-fixtures/multipipe-voronoi-box.json', import.meta.url), 'utf8')) as { segs: number[]; box: number[] }
+    const segs = Float64Array.from(f.segs)
+    const P = skinNet(pipeNet(segs, undefined, { cap: 'round', forks: 'rhino', rhino: { ...RHINO_PIPE, sizes: 'veins', curves: 'grown' } }).net, 1).positions
+    let out = 0
+    for (let q = 0; q < P.length; q += 3) out = Math.max(out, -P[q], P[q] - f.box[0], -P[q + 1], P[q + 1] - f.box[1], -P[q + 2], P[q + 2] - f.box[2])
+    // Struts end 1 mm inside with round ends of up to 0.85 mm, a little more where a tip's cap leans: nothing far out.
+    expect(out).toBeLessThan(1)
+  })
 })
+
