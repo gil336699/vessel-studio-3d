@@ -19,6 +19,7 @@
 // branch that leaves its tube where that tube is still inside the tube it leaves in turn, so far in that its face would
 // sit PUSH of its radii or more along from its fork, grows out of that tube instead, its first ring clear of both.
 import type { MeshData } from './mesh'
+import { multiPipe } from './multipipe'
 
 // The radius of a long tube's limit surface over the radius of its square rings: between 0.648 (at a face's middle) and
 // 0.667 (at a ring's corner); this middle value keeps the width within 1.5 %.
@@ -173,8 +174,11 @@ export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?
 // poles above and below the fork's plane and a seam point between each two neighbouring branches. Other forks graft.
 // node: Node smoothing, 0 to 1, for shared-seam forks: each seam in a gap narrower than a straight line moves out past
 // where its two tubes meet, by up to half that far again in the narrowest gaps, filling the crotch.
+// rhino: the whole net built as Rhino's MultiPipe (the Grasshopper component) builds it (lib/multipipe), with Joint size
+// as its EndOffset, Segment (0 none), Kink angle and Cap type; Fit, Ring points, Round joints and Node smoothing don't
+// apply.
 export type CapType = 'round' | 'flat' | 'none'
-export type ForkStyle = 'graft' | 'seam' | 'node'
+export type ForkStyle = 'graft' | 'seam' | 'node' | 'rhino'
 // round: Round joints. A branch at least half its tube's width grows out of a whole face, which is as wide as the tube's
 // ring side but, by default, only as long as the branch is wide: a wide, short face, so the branch's tube starts flat
 // along its trunk. With Round joints the face is as long as it is wide, a square, and the tube starts round. It takes
@@ -188,6 +192,11 @@ export const NODE_BALANCE = Number(globalThis.process?.env?.NODE_BALANCE ?? 0.5)
 export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, joint))
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
+  if (options.forks === 'rhino') {
+    const kink = options.kink ?? 180
+    const { net, stats } = multiPipe(segs, { endOffset: options.joint ?? 0, segment: options.segment ?? 0, kink: kink >= 180 ? Math.PI : (kink * Math.PI) / 180, caps: options.cap ?? 'round' })
+    return { net, stats: { limbs: stats.tubes, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0, seams: 0 } }
+  }
   // A first look finds the short bridges that run on into a vein at a fork instead; then the net is built.
   const paired = new Map<number, [number, number]>()
   build(segs, undefined, options, paired, true)

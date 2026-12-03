@@ -15,8 +15,8 @@
 //
 // Tubes: a mouth's points in order round its vein. The first loop sits EndOffset × r past the mouth's reach; points
 // along a vein that bends less than Kink angle each carry a ring, mitred. A tube carries the smaller of its two ends'
-// counts; the larger end steps down with triangles. A tip is open, or capped round (a ring 0.25ρ out, a fan to a point
-// 1.12ρ out) or flat (one face). Faces of 3 and more sides, as Rhino's SubD; polySubdivide turns them into quads.
+// counts; the larger end steps down with triangles. A tip is open, or capped round (a ring 0.375 r out, a fan to a point
+// (1.975 − 0.075 m) r out, for a ring of m points) or flat (one face). Faces of 3 and more sides, as Rhino's SubD; polySubdivide turns them into quads.
 import { polySubdivide, type PolyNet } from './polysub'
 import type { QuadNet } from './subd'
 
@@ -459,12 +459,13 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     // Tips.
     for (const [isTip, rg, tip, out] of [[!mA, rings[0], X[v0], -1], [!mB, rings[rings.length - 1], X[v1], 1]] as const) {
       if (!isTip || !rg || caps === 'none') continue
-      const s = out < 0 ? st[0] : st[st.length - 1], dir = add([0, 0, 0], s.t, out), rho = strutSize * ringRadius(rg.length, s.r)
+      const s = out < 0 ? st[0] : st[st.length - 1], dir = add([0, 0, 0], s.t, out), rs = strutSize * s.r
       const ordered = out < 0 ? [...rg].reverse() : rg
       if (caps === 'flat') { faces.push([...ordered]); continue }
-      const capRing = ordered.map(i => P(add(pt(i), dir, 0.25 * rho)))
+      // A round cap: a ring as wide as the tip's, 0.375 r past it, and a fan to a point (1.975 − 0.075 m) r past it.
+      const capRing = ordered.map(i => P(add(pt(i), dir, 0.375 * rs)))
       band(ordered, capRing)
-      const apex = P(add(tip, dir, 1.1173 * rho))
+      const apex = P(add(tip, dir, (1.975 - 0.075 * ordered.length) * rs))
       for (let k = 0; k < capRing.length; k++) { faces.push([capRing[k], capRing[(k + 1) % capRing.length], apex]); triangles++ }
     }
   }

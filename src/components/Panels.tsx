@@ -302,6 +302,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
 }) {
   const smooth = tubes === 'subd', on = stage === 'surface'
   const forSmooth = !smooth && 'MultiPipe’s settings are for Smooth tubes. Solid tubes are made on a grid instead.'
+  const rhino = pipe.forks === 'rhino'
   const forSolid = smooth && 'For Solid tubes. Smooth tubes blend their forks, and are smooth and even, already.'
   const sizes = s.widthRule === 'pipe'
   const thinnest = sizes ? 2 * Math.min(s.nodeSize, s.strutSize, s.endSize) : s.tipWidth
@@ -358,21 +359,22 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
     <Section title="MultiPipe" tip="How the Smooth tubes are built round the curves, with Rhino’s MultiPipe settings. STEP NURBS and the OBJ SubD net use them too.">
       <RangeField label="Joint size" value={pipe.joint} min={0} max={1} step={0.05} digits={2} unavailable={forSmooth}
         tip="How soft the forks are, as MultiPipe’s EndOffset: how far out each branch’s first ring sits past where it leaves its tube. 0 is the tightest; 0.5, where it starts, a soft blend; 1 a long one." onChange={joint => setPipe({ joint })} />
-      <SwitchField label="Round joints" checked={pipe.round} unavailable={forSmooth}
+      <SwitchField label="Round joints" checked={pipe.round} unavailable={forSmooth || (rhino && 'Rhino forks are built as MultiPipe builds them.')}
         tip="A branch at least half its trunk's width grows out of a whole face of the trunk: off, that face is short along the trunk, so the branch's tube starts a little flat; on, it is square, so the tube is round from the joint. It takes more of the trunk, so crowded branches cross a little more." onChange={round => setPipe({ round })} />
-      <Segmented<'4' | '6'> label="Ring points" value={pipe.ring === 6 ? '6' : '4'} onChange={v => setPipe(v === '6' ? { ring: 6, forks: 'graft' } : { ring: 4 })} unavailable={forSmooth} options={[
+      <Segmented<'4' | '6'> label="Ring points" value={pipe.ring === 6 ? '6' : '4'} onChange={v => setPipe(v === '6' ? { ring: 6, forks: 'graft' } : { ring: 4 })} unavailable={forSmooth || (rhino && 'MultiPipe picks each tube’s ring points itself: 4 mostly, more out of busy forks.')} options={[
         { value: '4', label: '4', tip: 'Square rings of 4 points round each tube: the lightest net, and it holds up best where forks crowd. A plain tube is round within about 1.5 %.' },
         { value: '6', label: '6', tip: 'Hexagon rings of 6 points: tubes round within 0.2 %, and less flat where a branch leaves its trunk. The net has about 1.7× the faces, and every fork is grafted. Grown trees cross a little less; dense lattices and loops a little more.' },
       ]} />
       <Segmented<ForkStyle> label="Forks" value={pipe.forks} onChange={forks => setPipe({ forks })} unavailable={forSmooth} options={[
         { value: 'graft', label: 'Grafted', tip: 'The straightest pair of veins runs on through each fork, and the other vein grows out of its side. It holds up where forks crowd, as in grown networks.' },
         { value: 'seam', label: 'Shared', unavailable: pipe.ring === 6 && 'Shared forks need 4 ring points: with 6, every fork is grafted.', tip: 'A fork of three veins of like width, with room round it, is built as vessel models build a bifurcation: the three tubes end at the fork and share their last rings, so nothing pinches below it, and Node smoothing can round its crotch. Crowded forks and thin side branches stay grafted.' },
+        { value: 'rhino', label: 'Rhino', tip: 'The whole net built as Rhino’s MultiPipe (the Grasshopper component) builds it: its nodes, rings and caps, point for point, with Joint size as its EndOffset. Each tube is one width along a segment, the mean of its two ends. Grown networks cross themselves more than with Grafted.' },
       ]} />
       <RangeField label="Node smoothing" value={pipe.node} min={0} max={1} step={0.05} digits={2} unavailable={forSmooth || (pipe.ring === 6 && 'Shared forks need 4 ring points: with 6, every fork is grafted.') || (pipe.forks !== 'seam' && 'Set Forks to Shared first: it rounds shared forks.')}
         tip="How round a shared fork’s crotch is: 0 leaves it where its tubes meet; 1 fills it, like a fillet. Grafted forks aren’t changed." onChange={node => setPipe({ node: Math.round(node * 100) / 100 })} />
       <RangeField label="Segment" value={pipe.segment} min={0} max={20} step={0.1} digits={1} suffix="mm" unavailable={forSmooth}
         tip="MultiPipe’s Segment: how far apart the rings are along each tube, so how dense the SubD net is. Shorter follows the curves more closely, in a bigger file. 0 is Auto." onChange={segment => setPipe({ segment })} />
-      {smooth && pipe.segment === 0 && <p className="hint">Auto: about one tube’s width apart.</p>}
+      {smooth && pipe.segment === 0 && <p className="hint">{rhino ? 'None: as in MultiPipe, no rings between a tube’s loops.' : 'Auto: about one tube’s width apart.'}</p>}
       <RangeField label="Kink angle" value={pipe.kink} min={10} max={180} step={1} digits={0} suffix="°" unavailable={forSmooth}
         tip="MultiPipe’s Kink angle: a bend sharper than this turns at a sharp, mitred corner, rather than flowing round in a smooth curve. Bends past 135° always flow round. 180° is off." onChange={kink => setPipe({ kink: Math.round(kink) })} />
       {smooth && pipe.kink >= 180 && <p className="hint">Off: every bend flows round smoothly.</p>}
@@ -381,7 +383,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
         { value: 'flat', label: 'Flat', tip: 'Each open end cut flat, with a crisp rim.' },
         { value: 'none', label: 'None', tip: 'Open ends left open, to join to other parts in CAD. A slicer needs them closed: the STL and 3MF are open there.' },
       ]} />
-      <SwitchField label="Fit" checked={pipe.fit} unavailable={forSmooth}
+      <SwitchField label="Fit" checked={pipe.fit} unavailable={forSmooth || (rhino && 'Rhino forks keep MultiPipe’s rings where it puts them.')}
         tip="Fit the surface more tightly to the curves: the rings move so the smooth surface runs through each curve at every ring, rather than cutting inside its bends. The rings round a branch’s fork stay put." onChange={fit => setPipe({ fit })} />
     </Section>
     <Section title="Solid tubes" tip="How the Solid tubes are made on their grid.">
