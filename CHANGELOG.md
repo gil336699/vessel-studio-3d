@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.0 2026-12-02
+
+- **Forks: Rhino** (Surface tab, Smooth tubes). The whole net is built as Rhino's MultiPipe (the Grasshopper component) builds it: its nodes, rings, loops, bands and caps, point for point. Tested against Rhino 9's own MultiPipe on 1,440 results (10 networks × NodeSize, EndOffset, StrutSize, Segment and Caps): 1,152 match to 0.0001 mm in every point and face, and the smooth surface passes every control point where Rhino's does, to 0.000001 mm. Random forks of three veins match 100 of 100, tapered ones 44 of 44. Busier forks match less often (four veins: 45 of 104), and perfectly symmetric ones can break ties another way.
+- **MultiPipe's own inputs, by name**, with Forks: Rhino: **SizePoints** (Veins, each point its own width; One size, one **NodeSize** everywhere; or **Gradient**, thin to thick along X, Y or Z), **EndOffset**, **StrutSize**, **Segment**, **KinkAngle** (in radians), **CubeFit** (forks whose veins meet near square built as cubes, for lattices) and **Caps**. Each starts at Grasshopper's default.
+- **Flat caps keep a sharp rim** with Forks: Rhino, as Rhino's crease does, in the STL and in the STEP (one valid closed solid in OpenCascade).
+- **Ring points: 4 or 6** (Surface tab, Smooth tubes). 6-point rings make rounder tubes (a plain tube within 0.2 % of its width, against 1.5 % with 4) and rounder branches near their joints, in a net with about 1.7× the faces. Grown trees cross themselves a little less (bean −28 %, tree −18 %), dense lattices and loops a little more (+14 %). 4, the default, builds exactly the tubes 1.18.0 built.
+- Grown networks cross themselves more with Forks: Rhino than with Grafted (1.45 million crossing pairs against 0.28 million over 17 saved networks), as Rhino's own MultiPipe does. Your slicer joins them as it slices; Grafted stays the default.
+
 ## 1.18.0 2026-12-02
 
 - **Round joints** (Surface tab, Smooth tubes). A branch at least half its trunk's width grows out of a whole face of the trunk, which was short along the trunk, so the branch's tube started flat near the joint: up to 2.2 times as wide as it is deep about a tube's width out. With Round joints the face is square and the tube rounds sooner (a side branch: 2.16 → 1.71 a tube's width out, round from two). It takes more of the trunk, so crowded branches cross a little more (+2.5 % over 17 saved networks): it's off to start, and off builds the same tubes as before.

@@ -237,7 +237,8 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   const N = options.ring === 6 ? 6 : 4, STEP = (2 * Math.PI) / N, W = N / 2 - 1, RL = N === 6 ? RING_LIMIT6 : RING_LIMIT
   const IDX = Array.from({ length: N }, (_, k) => k)
   // The chord of a whole-face opening, in ring radii: √2 for one face of a square, √3 for two of a hexagon.
-  const CHORD = 2 * Math.sin((W * Math.PI) / N)
+  // With 4 points, 1.18.0's own 1.41, so Ring points 4 builds exactly as it did.
+  const CHORD = N === 4 ? 1.41 : 2 * Math.sin((W * Math.PI) / N)
   const capType: CapType = options.cap ?? 'round', fitRings = options.fit === true
   // Kink angle as the cosine of the turn between a point's two segments: a turn sharper than it is a kink. A hairpin
   // sharper than MAX_KINK can't be mitred, and flows round.
@@ -652,7 +653,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     // beyond it (or at the tip, if that's further), three quarters as wide as the twig, so the bump rises steeply from
     // the face rather than folding back into the tube; it ends about 0.2 mm past the vein’s tip.
     a.s = n.x; a.dir = unit(out)
-    L.bump = { c: addS(foot, a.dir, Math.max(len(out), (Math.cos(Math.PI / N) / RL) * rh + 0.8 * a.rs)), t: a.dir }
+    L.bump = { c: addS(foot, a.dir, Math.max(len(out), (N === 4 ? 1.0757 : Math.cos(Math.PI / N) / RL) * rh + 0.8 * a.rs)), t: a.dir }
     if (trace) (trace.why ??= []).push(`${id} bump of ${a.host}`)
   }
   const order = limbs.map((_, i) => i)
@@ -1021,7 +1022,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
           stats.branches++
           continue
         }
-        const hu = Math.min(0.3, (0.707 * Rs) / (CHORD * Rf)), hw = Math.min(0.3, 0.707 * Rs / along)
+        const hu = Math.min(0.3, N === 4 ? Rs / (2 * Rf) : (0.707 * Rs) / (CHORD * Rf)), hw = Math.min(0.3, 0.707 * Rs / along)
         const frac = ((wrap(psi - phi - m * STEP) + 2 * Math.PI) % (2 * Math.PI)) / (W * STEP)
         const uc = Math.min(0.85 - hu, Math.max(0.15 + hu, frac))
         const wc = Math.min(0.85 - hw, Math.max(0.15 + hw, k1 === 0 ? 0.5 : (z.s - st[k].x) / along))

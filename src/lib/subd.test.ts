@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { edgeProblems, pieces, signedVolume } from './mesh'
 import { limitPositions, pipeNet, RING_LIMIT, skinNet, subdivide, subdSkin, triangulate, type PipeOptions, type PipeTrace } from './subd'
 import { selfCrossings } from './crossings'
-import { JOINT } from './skin'
+import { JOINT, PIPE } from './skin'
 import { applyPreset, DEFAULTS, growthParams, scatterSpec, defaultRootRule, PRESETS, type PresetName, type Settings } from './settings'
 import { builtInModel, longestSide, rootRequests } from './design'
 import { createRunner, type FromRunner } from '../worker/runner'
@@ -627,5 +627,26 @@ describe('Round joints and Ring points', () => {
     const r = six(y, { forks: 'seam' })
     expect(r.stats.seams).toBe(0)
     expect(r.problems).toBe(0)
+  })
+})
+
+describe('Smooth tubes as 1.18.0 built them', () => {
+  // A small saved network (a joint in a grown design), its net from 1.18.0's code: points, quads, and checksums of the
+  // points (to 1e-6 mm) and of the quads. Ring points 4 (the default) must build exactly this.
+  const segs = Float64Array.from((JSON.parse(readFileSync('test-fixtures/join43-segs.json', 'utf8')) as { segs: number[] }).segs)
+  for (const [v, points, quads, sum, qs] of [[{}, 156, 168, -12310010089, 150263], [{ round: true }, 156, 168, -12310010089, 150263], [{ cap: 'flat', segment: 2 }, 152, 164, -12259344129, 143065]] as const) {
+    it(`builds 4-point rings exactly as 1.18.0: ${JSON.stringify(v)}`, () => {
+      const net = pipeNet(segs, undefined, { ...PIPE, ...v }).net
+      let s = 0; net.positions.forEach((x, i) => { s += Math.round(x * 1e6) * ((i % 7) + 1) })
+      let q = 0; net.quads.forEach((x, i) => { q += x * ((i % 5) + 1) })
+      expect([net.positions.length / 3, net.quads.length / 4, s, q]).toEqual([points, quads, sum, qs])
+    })
+  }
+  it('builds 4-point rings exactly as 1.18.0 where a twig is a bump', () => {
+    const b = Float64Array.from((JSON.parse(readFileSync('test-fixtures/bean619-segs.json', 'utf8')) as { segs: number[] }).segs)
+    const net = pipeNet(b, undefined, PIPE).net
+    let s = 0; net.positions.forEach((x, i) => { s += Math.round(x * 1e6) * ((i % 7) + 1) })
+    let q = 0; net.quads.forEach((x, i) => { q += x * ((i % 5) + 1) })
+    expect([net.positions.length / 3, net.quads.length / 4, s, q]).toEqual([136, 134, -2361307426, 101336])
   })
 })
