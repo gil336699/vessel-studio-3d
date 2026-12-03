@@ -20,6 +20,7 @@
 // sit PUSH of its radii or more along from its fork, grows out of that tube instead, its first ring clear of both.
 import type { MeshData } from './mesh'
 import { multiPipe } from './multipipe'
+import { creaseNeighbours } from './polysub'
 
 // The radius of a long tube's limit surface over the radius of its square rings: between 0.648 (at a face's middle) and
 // 0.667 (at a ring's corner); this middle value keeps the width within 1.5 %.
@@ -28,7 +29,9 @@ export const RING_LIMIT = 0.6574
 export const RING_LIMIT6 = 0.832
 
 // open: the net has open rims (Cap type None), which subdivide and limitPositions treat as boundaries.
-export type QuadNet = { positions: Float64Array; quads: Uint32Array; open?: boolean }
+// creases: sharp edges (pairs of point indices), as a flat cap's rim: each side ends on the crease as on an open rim,
+// and the net stays closed.
+export type QuadNet = { positions: Float64Array; quads: Uint32Array; open?: boolean; creases?: Uint32Array }
 export type PipeStats = {
   // Tubes, and the branches grown out of another tube's side.
   limbs: number; branches: number
@@ -1154,9 +1157,15 @@ export function subdivide(net: QuadNet): QuadNet {
   for (let f = 0; f < F; f++) for (let a = 0; a < 3; a++) {
     out[(FP + f) * 3 + a] = (P[Q[f * 4] * 3 + a] + P[Q[f * 4 + 1] * 3 + a] + P[Q[f * 4 + 2] * 3 + a] + P[Q[f * 4 + 3] * 3 + a]) / 4
   }
+  // Crease edges, by edge index: their points are their midpoints.
+  const sharp = new Uint8Array(E)
+  if (net.creases) for (let c = 0; c + 1 < net.creases.length; c += 2) {
+    const a = net.creases[c], b = net.creases[c + 1], e = edgeOf.get(a < b ? a * V + b : b * V + a)
+    if (e !== undefined) sharp[e] = 1
+  }
   for (let e = 0; e < E; e++) for (let a = 0; a < 3; a++) {
     const mid = P[e0[e] * 3 + a] + P[e1[e] * 3 + a]
-    out[(V + e) * 3 + a] = f1[e] < 0 ? mid / 2 : (mid + out[(FP + f0[e]) * 3 + a] + out[(FP + f1[e]) * 3 + a]) / 4
+    out[(V + e) * 3 + a] = f1[e] < 0 || sharp[e] ? mid / 2 : (mid + out[(FP + f0[e]) * 3 + a] + out[(FP + f1[e]) * 3 + a]) / 4
   }
   const nf = new Uint32Array(V), ne = new Uint32Array(V), sf = new Float64Array(V * 3), se = new Float64Array(V * 3)
   for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
@@ -1184,12 +1193,21 @@ export function subdivide(net: QuadNet): QuadNet {
     }
     for (let v = 0; v < V; v++) if (nb[v]) for (let a = 0; a < 3; a++) out[v * 3 + a] = nb[v] === 2 ? (sb[v * 3 + a] + 6 * P[v * 3 + a]) / 8 : P[v * 3 + a]
   }
+  // A point on a crease, as on a rim: on two crease edges, (N1 + 6P + N2) / 8; on more, it stays (a corner).
+  let creases: Uint32Array | undefined
+  if (net.creases?.length) {
+    const c = creaseNeighbours(V, P, net.creases)
+    for (let v = 0; v < V; v++) if (c.n[v] >= 2) for (let a = 0; a < 3; a++) out[v * 3 + a] = c.n[v] === 2 ? (c.sum[v * 3 + a] + 6 * P[v * 3 + a]) / 8 : P[v * 3 + a]
+    const next: number[] = []
+    for (let e = 0; e < E; e++) if (sharp[e]) next.push(e0[e], V + e, V + e, e1[e])
+    creases = Uint32Array.from(next)
+  }
   const quads = new Uint32Array(F * 16)
   for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
     const o = (f * 4 + k) * 4
     quads[o] = Q[f * 4 + k]; quads[o + 1] = V + fe[f * 4 + k]; quads[o + 2] = FP + f; quads[o + 3] = V + fe[f * 4 + ((k + 3) & 3)]
   }
-  return { positions: out, quads, ...(net.open ? { open: true } : {}) }
+  return { positions: out, quads, ...(net.open ? { open: true } : {}), ...(creases ? { creases } : {}) }
 }
 
 // Each corner of an all-quad net moved to where the smooth surface passes it: (n²P + 4·Σedge + Σdiagonal) / n(n+5).
@@ -1218,6 +1236,11 @@ export function limitPositions(net: QuadNet): Float64Array {
       for (const [v, w] of [[a, b], [b, a]]) { nb[v]++; for (let d = 0; d < 3; d++) sb[v * 3 + d] += P[w * 3 + d] }
     }
     for (let v = 0; v < V; v++) if (nb[v]) for (let d = 0; d < 3; d++) out[v * 3 + d] = nb[v] === 2 ? (sb[v * 3 + d] + 4 * P[v * 3 + d]) / 6 : P[v * 3 + d]
+  }
+  // On a crease, the same: its own B-spline; a corner of creases stays.
+  if (net.creases?.length) {
+    const c = creaseNeighbours(V, P, net.creases)
+    for (let v = 0; v < V; v++) if (c.n[v] >= 2) for (let d = 0; d < 3; d++) out[v * 3 + d] = c.n[v] === 2 ? (c.sum[v * 3 + d] + 4 * P[v * 3 + d]) / 6 : P[v * 3 + d]
   }
   return out
 }

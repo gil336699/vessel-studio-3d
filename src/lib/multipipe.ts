@@ -248,7 +248,7 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
   const V = X.length
   // Nodes: three or more veins, or a bend sharper than Kink angle.
   const isNode = (v: number) => nb[v].length >= 3 || (nb[v].length === 2 && Math.PI - angle(sub(X[nb[v][0]], X[v]), sub(X[nb[v][1]], X[v])) > kink)
-  const positions: number[] = [], faces: number[][] = []
+  const positions: number[] = [], faces: number[][] = [], creases: number[] = []
   const P = (p: V3) => { positions.push(p[0], p[1], p[2]); return positions.length / 3 - 1 }
   const pt = (i: number): V3 => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
   // Each node's points, and the mouth (point ids) it gives each of its veins, keyed by the neighbour.
@@ -461,7 +461,7 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
       if (!isTip || !rg || caps === 'none') continue
       const s = out < 0 ? st[0] : st[st.length - 1], dir = add([0, 0, 0], s.t, out), rs = strutSize * s.r
       const ordered = out < 0 ? [...rg].reverse() : rg
-      if (caps === 'flat') { faces.push([...ordered]); continue }
+      if (caps === 'flat') { faces.push([...ordered]); ordered.forEach((i, k) => creases.push(i, ordered[(k + 1) % ordered.length])); continue }
       // A round cap: a ring as wide as the tip's, 0.375 r past it, and a fan to a point (1.975 − 0.075 m) r past it.
       const capRing = ordered.map(i => P(add(pt(i), dir, 0.375 * rs)))
       band(ordered, capRing)
@@ -469,7 +469,8 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
       for (let k = 0; k < capRing.length; k++) { faces.push([capRing[k], capRing[(k + 1) % capRing.length], apex]); triangles++ }
     }
   }
-  const net: PolyNet = { positions: Float64Array.from(positions), faces, ...(caps === 'none' ? { open: true } : {}) }
+  // A flat cap's rim is a crease, as in Rhino: the cap stays flat and its rim sharp.
+  const net: PolyNet = { positions: Float64Array.from(positions), faces, ...(caps === 'none' ? { open: true } : {}), ...(creases.length ? { creases } : {}) }
   return { net, stats: { nodes, tubes: runs.length, triangles, faces: faces.length, rings: ringCounts } }
 }
 

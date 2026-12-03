@@ -4,9 +4,10 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { multiPipe, multiPipeCage, type MultiPipeOptions } from './multipipe'
 import { polySubdivide } from './polysub'
-import { pipeNet, subdivide } from './subd'
+import { limitPositions, pipeNet, subdivide } from './subd'
+import { quadPatches } from './step'
 
-type Fixture = { segs: number[]; options: MultiPipeOptions; verts: number[][]; faces: number[][] | null }
+type Fixture = { segs: number[]; options: MultiPipeOptions; verts: number[][]; faces: number[][] | null; limit?: number[][] | null }
 const fixture = (name: string): Fixture => JSON.parse(readFileSync(`test-fixtures/multipipe/${name}.json`, 'utf8'))
 const points = (P: Float64Array) => Array.from({ length: P.length / 3 }, (_, i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]])
 // Rhino's points onto ours (each within 1e-4 of one of ours, none shared), and Rhino's faces that we have too.
@@ -62,6 +63,52 @@ describe('MultiPipe as Rhino builds it', () => {
       points(net.positions).forEach(p => { if (p[0] > 1e-3 && p[0] < L - 1e-3 && Math.abs(Math.hypot(p[1], p[2]) - 0.75) < 2e-3) at.set(p[0].toFixed(3), (at.get(p[0].toFixed(3)) ?? 0) + 1) })
       const ours = [...at].filter(([, n]) => n >= 4).map(([x]) => +x).sort((x, y) => x - y)
       expect({ ...c, loops: ours.map(x => Math.round(x * 100) / 100) }).toEqual({ ...c, loops: c.loops.map(x => Math.round(x * 100) / 100) })
+    }
+  })
+})
+
+describe('MultiPipe’s smooth surface as Rhino’s', () => {
+  // Each control point's limit point (where the smooth surface passes it) against Rhino's SubD SurfacePoint: how many
+  // are more than 1e-5 mm apart.
+  const apart = (name: string) => {
+    const f = fixture(name)
+    const { net } = multiPipeCage(Float64Array.from(f.segs), f.options)
+    const lim = limitPositions(polySubdivide(net)), ours = points(net.positions)
+    return f.verts.filter((c, k) => {
+      const i = ours.findIndex(q => Math.hypot(c[0] - q[0], c[1] - q[1], c[2] - q[2]) < 1e-4), s = f.limit![k]
+      return Math.hypot(lim[i * 3] - s[0], lim[i * 3 + 1] - s[1], lim[i * 3 + 2] - s[2]) > 1e-5
+    }).length
+  }
+  for (const name of ['y-round', 'four-open', 'tilted-fork', 'five-rings', 'tapered-fork', 'gils-node-eo05', 'gils-node-eo1'])
+    it(`passes every control point where Rhino’s does: ${name}`, () => expect(apart(name)).toBe(0))
+  it('keeps a flat cap flat with a sharp rim, as Rhino’s crease does', () => expect(apart('forks-flat')).toBe(0))
+  it('passes the tree’s control points where Rhino’s does but by the one band', () => expect(apart('tree-segment')).toBeLessThanOrEqual(5))
+  it('writes a flat cap’s rim to STEP as a sharp edge both sides end on', () => {
+    const f = fixture('forks-flat')
+    const net = multiPipe(Float64Array.from(f.segs), f.options).net
+    expect(net.creases?.length).toBeGreaterThan(0)
+    const patches = quadPatches(net), Q = net.quads, V = net.positions.length / 3
+    const sharp = new Set<number>()
+    for (let c = 0; c < net.creases!.length; c += 2) { sharp.add(net.creases![c] * V + net.creases![c + 1]); sharp.add(net.creases![c + 1] * V + net.creases![c]) }
+    // Each crease edge's two faces: the boundary rows of their patches along it are the same four points.
+    const rows = new Map<number, number[][][]>()
+    const rowOf = (f: number, k: number) => {
+      const ij = [[[0, 0], [1, 0], [2, 0], [3, 0]], [[3, 0], [3, 1], [3, 2], [3, 3]], [[3, 3], [2, 3], [1, 3], [0, 3]], [[0, 3], [0, 2], [0, 1], [0, 0]]][k]
+      return ij.map(([i, j]) => Array.from(patches.subarray(f * 48 + (i * 4 + j) * 3, f * 48 + (i * 4 + j) * 3 + 3)))
+    }
+    for (let f = 0; f < Q.length / 4; f++) for (let k = 0; k < 4; k++) {
+      const a = Q[f * 4 + k], b = Q[f * 4 + ((k + 1) & 3)]
+      if (!sharp.has(a * V + b)) continue
+      const key = Math.min(a, b) * V + Math.max(a, b), row = rowOf(f, k)
+      ;(rows.get(key) ?? rows.set(key, []).get(key)!).push(a < b ? row : row.reverse())
+    }
+    expect(rows.size).toBeGreaterThan(0)
+    const P = net.positions, at = (i: number) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
+    for (const [key, [r1, r2]] of rows) {
+      for (let q = 0; q < 4; q++) expect(Math.hypot(r1[q][0] - r2[q][0], r1[q][1] - r2[q][1], r1[q][2] - r2[q][2])).toBeLessThan(1e-9)
+      // And that edge is the crease's own cubic: its inner points a third and two thirds along the crease edge.
+      const pa = at(Math.floor(key / V)), pb = at(key % V)
+      for (const [q, t] of [[1, 1 / 3], [2, 2 / 3]] as const) expect(Math.hypot(...[0, 1, 2].map(d => r1[q][d] - (pa[d] + (pb[d] - pa[d]) * t)))).toBeLessThan(1e-9)
     }
   })
 })

@@ -21,7 +21,8 @@
 import { limitPositions, type QuadNet } from './subd'
 
 // open: the net has open rims (Cap type None), as pipeNet marks it.
-export type StepPart = { name: string; positions: ArrayLike<number>; quads: ArrayLike<number>; open?: boolean }
+// creases: sharp edges (a flat cap's rim with Forks: Rhino), as the net has them.
+export type StepPart = { name: string; positions: ArrayLike<number>; quads: ArrayLike<number>; open?: boolean; creases?: ArrayLike<number> }
 // solids: closed pieces; surfaces: pieces with an open edge, written as surfaces (open rims, with Cap type None).
 export type StepStats = { faces: number; solids: number; surfaces: number }
 
@@ -39,10 +40,35 @@ export function quadPatches(net: QuadNet): Float64Array {
     const a = Q[f * 4 + k], b = Q[f * 4 + ((k + 1) & 3)]
     if (!twin.has(b * V + a)) onRim[a] = onRim[b] = 1
   }
+  // Crease edges (a flat cap's rim): each side treats them as an open rim, so its patches end on the crease's own
+  // B-spline, and the two sides meet there with a sharp edge; the solid stays closed.
+  const sharp = new Set<number>()
+  if (net.creases) for (let c = 0; c + 1 < net.creases.length; c += 2) { const a = net.creases[c], b = net.creases[c + 1]; sharp.add(a * V + b); sharp.add(b * V + a) }
+  const onCrease = new Uint8Array(V)
+  if (net.creases) for (let c = 0; c < net.creases.length; c++) onCrease[net.creases[c]]++
+  // A crease point's quads on face f's side of the crease, found by turning round it until a crease stops the turn.
+  const sideQuads = (f: number, k: number) => {
+    const v = Q[f * 4 + k]
+    let n = 1
+    for (const dir of [1, 3]) {
+      let g = f, gk = k
+      for (let guard = 0; guard < valence[v]; guard++) {
+        const w = Q[g * 4 + ((gk + dir) & 3)]
+        if (sharp.has(v * V + w)) break
+        const t = dir === 1 ? twin.get(w * V + v) : twin.get(v * V + w)
+        if (t === undefined) break
+        g = t >> 2; gk = dir === 1 ? ((t & 3) + 1) & 3 : (t & 3)
+        if (Q[g * 4 + gk] !== v) gk = [0, 1, 2, 3].find(x => Q[g * 4 + x] === v)!
+        if (g === f) return valence[v]
+        n++
+      }
+    }
+    return n
+  }
   const inner = new Float64Array(F * 12)
   for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
     const v = Q[f * 4 + k], a = Q[f * 4 + ((k + 1) & 3)], b = Q[f * 4 + ((k + 3) & 3)], c = Q[f * 4 + ((k + 2) & 3)]
-    const n = onRim[v] ? 2 * valence[v] : valence[v]
+    const n = onRim[v] ? 2 * valence[v] : onCrease[v] >= 2 ? 2 * sideQuads(f, k) : valence[v]
     for (let d = 0; d < 3; d++) inner[(f * 4 + k) * 3 + d] = (n * P[v * 3 + d] + 2 * (P[a * 3 + d] + P[b * 3 + d]) + P[c * 3 + d]) / (n + 5)
   }
   const lim = limitPositions(net), out = new Float64Array(F * 48)
@@ -58,7 +84,7 @@ export function quadPatches(net: QuadNet): Float64Array {
     const gk = g === undefined ? -1 : to === ((k + 1) & 3) ? (g & ~3) + (((g & 3) + 1) & 3) : g
     for (let d = 0; d < 3; d++) {
       const own = inner[(f * 4 + k) * 3 + d]
-      out[f * 48 + (i * 4 + j) * 3 + d] = gk >= 0 ? (own + inner[gk * 3 + d]) / 2 : net.open ? (2 * P[a * 3 + d] + P[b * 3 + d]) / 3 : own
+      out[f * 48 + (i * 4 + j) * 3 + d] = sharp.has(a * V + b) ? (2 * P[a * 3 + d] + P[b * 3 + d]) / 3 : gk >= 0 ? (own + inner[gk * 3 + d]) / 2 : net.open ? (2 * P[a * 3 + d] + P[b * 3 + d]) / 3 : own
     }
   }
   for (let f = 0; f < F; f++) {
@@ -120,7 +146,7 @@ export function stepFile(parts: StepPart[], product: string, stamp = new Date().
   const solids: number[] = [], surfaces: number[] = []
   const stats: StepStats = { faces: 0, solids: 0, surfaces: 0 }
   for (const part of parts) {
-    const net: QuadNet = { positions: Float64Array.from(part.positions), quads: Uint32Array.from(part.quads), ...(part.open ? { open: true } : {}) }
+    const net: QuadNet = { positions: Float64Array.from(part.positions), quads: Uint32Array.from(part.quads), ...(part.open ? { open: true } : {}), ...(part.creases?.length ? { creases: Uint32Array.from(part.creases) } : {}) }
     const V = net.positions.length / 3, F = net.quads.length / 4
     if (F === 0) continue
     const Q = net.quads, B = quadPatches(net)
