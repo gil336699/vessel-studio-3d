@@ -407,18 +407,16 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     return out
   }
   const ring = (c: V3, t: V3, e: V3, m: number, rho: number, mt?: V3) => ringPts(c, t, e, m, rho, mt).map(P)
-  // The way halfway, by angle round the axis (c, t), between the closest two points of two rings (or a ring and a
-  // mouth), one from each: the sum of their radial vectors. Of pairs equally close in angle (within 1e-4), the pair
-  // closest in space.
+  // The way halfway round the axis (c, t) between a ring and a mouth: the sum of the radial vectors of their two
+  // closest points, one from each, as seen along the axis (in the plane square to it). Not the closest in angle: a
+  // fork's poles sit nearer the axis than its seams, so a pole a degree farther round can be the nearer point. Of
+  // pairs as near (within 1e-9), the closer in angle, then in space.
   const between = (c: V3, t: V3, A: V3[], B: V3[]): V3 => {
     const e = perp(t), e2 = cross(t, e), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
-    const polar = (p: V3) => { const d = sub(p, c), x = dot(d, e), y = dot(d, e2); return { a: Math.atan2(y, x), r: Math.hypot(x, y), p } }
-    const pa = A.map(polar), pb = B.map(polar), pairs: { d: number; gap: number; v: V3 }[] = []
-    for (const x of pa) for (const y of pb) {
-      const b = x.a + wrap(y.a - x.a)
-      pairs.push({ d: Math.abs(wrap(y.a - x.a)), gap: len(sub(x.p, y.p)), v: [x.r * Math.cos(x.a) + y.r * Math.cos(b), x.r * Math.sin(x.a) + y.r * Math.sin(b), 0] })
-    }
-    const dMin = Math.min(...pairs.map(q => q.d)), best = pairs.filter(q => q.d <= dMin + 1e-4).sort((x, y) => x.gap - y.gap)[0]
+    const polar = (p: V3) => { const d = sub(p, c), x = dot(d, e), y = dot(d, e2); return { x, y, a: Math.atan2(y, x), p } }
+    const pa = A.map(polar), pb = B.map(polar), pairs: { flat: number; d: number; gap: number; v: V3 }[] = []
+    for (const x of pa) for (const y of pb) pairs.push({ flat: Math.hypot(x.x - y.x, x.y - y.y), d: Math.abs(wrap(y.a - x.a)), gap: len(sub(x.p, y.p)), v: [x.x + y.x, x.y + y.y, 0] })
+    const fMin = Math.min(...pairs.map(q => q.flat)), best = pairs.filter(q => q.flat <= fMin + 1e-9).sort((x, y) => x.d - y.d || x.gap - y.gap)[0]
     return unit(add(add([0, 0, 0], e, best.v[0]), e2, best.v[1]))
   }
   const ringCounts: Record<number, number> = {}
@@ -514,7 +512,8 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     const frames = carried.slice(mA ? 1 : 0, (mA ? 1 : 0) + st.length)
     // The rings' turn, the same all along (in those frames), from the mouths measured round their own veins:
     //  - between two nodes, along the sum of the radial vectors of the two points, one a mouth, closest in angle round
-    //    the tube (a tie to the pair closest in space);
+    //    the tube (a tie to the pair closest in space). Here closest in angle, not as seen along the tube as a loop's
+    //    pair below: that way the tree's 4-vein forks differ from Rhino's;
     //  - from a node to a tip, the mean of the mouth's points' angles, each less its place round the ring.
     const step = (2 * Math.PI) / m, wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
     const polar = (i: number, q: number) => {
@@ -539,7 +538,8 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     }
     // Each ring's first point:
     //  - at a point of the curve that bends, along the bend;
-    //  - a node's loop next to such a point: halfway between the mouth and that point's ring (as between two mouths);
+    //  - a node's loop next to such a point: halfway between the mouth and that point's ring, from the mouth's point and
+    //    the ring's nearest each other as seen along the tube (between());
     //  - otherwise the first ring takes the turn the mouths set, and the rest the ring before's, carried on without twist.
     const firsts: V3[] = []
     const rho = (s: Station) => strutSize * ringRadius(m, s.r)

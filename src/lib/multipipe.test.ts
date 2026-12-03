@@ -42,6 +42,10 @@ describe('MultiPipe as Rhino builds it', () => {
   it('moves a loop to its segment’s middle as Rhino does, when it would take more than 2/3 of it', () => exact('gils-node-eo1'))
   it('builds grown veins as Rhino does: rings at bending points turned along the bend', () => exact('grown-bends'))
   it('turns a fork’s loop next to a bending point as Rhino does: halfway between the mouth and that point’s ring', () => exact('grown-loop'))
+  it('pairs that loop’s mouth and ring as Rhino does: the points nearest seen along the tube, a pole before a seam nearer in angle', () => {
+    exact('grown-farloop')
+    exact('grown-farloop2')
+  })
   it('builds 4-point rings along a vein with points, out of a 5-point mouth, as Rhino does, but for that band’s 2 faces', () => {
     const c = compare('grown-five')
     expect([c.ours, c.matched, c.unique]).toEqual([c.rhino, c.rhino, c.rhino])

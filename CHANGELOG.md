@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.2 2026-12-03
+
+- **Forks: Rhino turns a fork's first ring as Rhino does when it's next to a bend.** That ring turns halfway between the fork's mouth and the bend's ring, taking one point of each: Rhino takes the two nearest each other as seen along the tube, and ours took the two closest in angle. The two differ when a fork's pole, which sits nearer the vein's axis than its seams, is a degree farther round. On five presets at 100 attractors, 1.20.1 turned 81 of these 429 rings otherwise, nearly all at a vein's far end just before a fork; 77 now turn as Rhino's (they moved by up to 1.35°, 0.04 mm at most). Against Rhino, given the same splined curves: 96.5–99.9 % of points → 98.9–100 %; over every grown network Rhino built in this work (49), none lost a point. The rest are at forks of four veins, and the 4 rings still turned otherwise, by under 2°.
+
 ## 1.20.1 2026-12-03
 
 Fixes from three QA passes on 1.20.0 (a user test with Gil's own models, a developer test with two independent code reviews, and a UI/UX test at seven sizes in light and dark), and a side-by-side with Rhino on five presets.
