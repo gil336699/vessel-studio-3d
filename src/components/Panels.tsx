@@ -273,6 +273,14 @@ function shapeNote(shape: CurveStats, s: Settings): string {
 
 // How thin a tip may be for common printers, mm.
 const FDM_MIN = 0.8, RESIN_MIN = 0.3
+// The thinnest tube's width: the tip width, MultiPipe's Node and strut sizes, or with Forks: Rhino on Smooth tubes its
+// NodeSize (One size), the gradient's smaller end, or the tip width, times StrutSize.
+function thinnestTube(s: Settings, pipe: Required<PipeOptions>, smooth: boolean): number {
+  const base = s.widthRule === 'pipe' ? 2 * Math.min(s.nodeSize, s.strutSize, s.endSize) : s.tipWidth
+  if (!smooth || pipe.forks !== 'rhino') return base
+  const rp = pipe.rhino, size = rp.sizes === 'one' ? 2 * rp.nodeSize : rp.sizes === 'gradient' ? 2 * Math.min(rp.from, rp.to) : base
+  return size * rp.strutSize
+}
 
 export function LookPanel({ s, change }: { s: Settings; change: Change }) {
   const colours: [keyof Settings, string][] = [['colorA', 'System A'], ['colorB', 'System B'], ['colorC', 'System C']]
@@ -306,7 +314,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
   const setRhino = (patch: Partial<RhinoPipe>) => setPipe({ rhino: { ...pipe.rhino, ...patch } })
   const forSolid = smooth && 'For Solid tubes. Smooth tubes blend their forks, and are smooth and even, already.'
   const sizes = s.widthRule === 'pipe'
-  const thinnest = sizes ? 2 * Math.min(s.nodeSize, s.strutSize, s.endSize) : s.tipWidth
+  const thinnest = thinnestTube(s, pipe, smooth)
   return <>
     <Section title="Surface" tip="Stage 2: the tubes built round the curve network, as they will print. Turn the surface on once the curves are as you want them; it follows every change to them.">
       <SwitchField label="Show the surface" checked={on} unavailable={nothing} tip="Build the tubes round the curves and show them, as the STL will be. They build again when anything changes, at Draft detail first while you adjust, then at your Detail (5)." onChange={v => setStage(v ? 'surface' : 'curves')} />
@@ -349,7 +357,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
         <RangeField label="Tip width" value={s.tipWidth} min={LIMITS.tipWidth[0]} max={Math.min(LIMITS.tipWidth[1], 10)} step={0.05} digits={2} suffix="mm" tip="The width of the finest veins, at their tips." onChange={tipWidth => change({ tipWidth }, 'tipWidth')} />
         <RangeField label="Widest" value={s.maxWidth} min={LIMITS.maxWidth[0]} max={Math.min(LIMITS.maxWidth[1], 30)} step={0.05} digits={2} suffix="mm" unavailable={s.widthRule === 'even' && 'Even widths use the tip width everywhere.'} tip="The widest a vein can be, near the roots." onChange={maxWidth => change({ maxWidth }, 'maxWidth')} />
         <RangeField label="Murray exponent" value={s.exponent} min={LIMITS.exponent[0]} max={LIMITS.exponent[1]} step={0.05} digits={2} unavailable={s.widthRule === 'even' && 'Even widths don’t use it.'} tip="Lower thickens veins faster toward the roots; 3 is blood vessels’ value." onChange={exponent => change({ exponent }, 'exponent')} />
-        <RangeField label="Length taper" value={s.lengthTaper} min={LIMITS.lengthTaper[0]} max={LIMITS.lengthTaper[1]} step={0.01} digits={2} unavailable={s.widthRule === 'even' && 'Even widths don’t taper.'} tip="How much a vein narrows along its length, not only at forks: each segment of vein counts as this many ends. 0 keeps a vein one width from fork to fork; higher narrows it a little at every point, smoothly, as Grasshopper’s MultiPipe trees look. Murray’s law still holds at every fork." onChange={lengthTaper => change({ lengthTaper }, 'lengthTaper')} />
+        <RangeField label="Length taper" value={s.lengthTaper} min={LIMITS.lengthTaper[0]} max={LIMITS.lengthTaper[1]} step={0.01} digits={2} unavailable={s.widthRule === 'even' && 'Even widths don’t taper.'} tip="How much a vein narrows along its length, not only at forks: each segment of vein beyond a point counts as this many ends. 0 keeps a vein one width from fork to fork; higher narrows it a little at every point, smoothly, as Grasshopper’s MultiPipe trees look. Murray’s law still holds at every fork. With interwoven systems the Gap still narrows tubes where they pass close." onChange={lengthTaper => change({ lengthTaper }, 'lengthTaper')} />
       </>}
       {thinnest < RESIN_MIN
         ? <p className="hint warning">Tubes under {RESIN_MIN} mm wide are too thin to print on most printers.</p>
@@ -375,7 +383,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
           { value: 'grown', label: 'As grown', tip: 'The veins as they grew, a point every segment. MultiPipe puts a ring at each point and turns it with the bend there, so the tubes come out lumpy.' },
         ]} />
         {rp.curves === 'spline' && <RangeField label="Ring spacing" value={rp.spacing} min={1} max={6} step={0.1} digits={1} suffix="× radius" unavailable={forSmooth}
-          tip="How far apart the spline’s points are, in tube radii, so each tube’s rings are spaced to its own width; closer where a vein turns more than 15°. 2.4 makes square faces." onChange={spacing => setRhino({ spacing })} />}
+          tip="How far apart the spline’s points are, in radii of the tube MultiPipe builds there (NodeSize or the vein’s width, times StrutSize), so each tube’s rings are spaced to its own width; closer where a vein turns more than 15°, never closer than 3/4 of a grown segment. 2.4 makes square faces." onChange={spacing => setRhino({ spacing })} />}
         {rp.sizes === 'one' && <RangeField label="NodeSize" value={rp.nodeSize} min={0.05} max={10} step={0.05} digits={2} suffix="mm" unavailable={forSmooth}
           tip="MultiPipe’s NodeSize: the tubes’ radius at every node and point. 0.5 is its default." onChange={nodeSize => setRhino({ nodeSize })} />}
         {rp.sizes === 'gradient' && <>
@@ -444,7 +452,7 @@ export function ExportPanel({ s, onStl, on3mf, onMeshObj, onObj, onNet, onStep, 
   exporting: string | false; nothing: string | false; estimate: string; joined: boolean; setJoined: (on: boolean) => void; open: boolean
 }) {
   const busy = exporting
-  const thinnest = s.widthRule === 'pipe' ? 2 * Math.min(s.nodeSize, s.strutSize, s.endSize) : s.tipWidth
+  const thinnest = thinnestTube(s, pipe, tubes === 'subd')
   return <>
     <Section title="To print" tip="The surface (Surface tab) as closed tubes, ready for a slicer.">
       {s.mode === 'surface' && <Segmented label="Print" value={joined && !open ? 'joined' : 'alone'} onChange={v => setJoined(v === 'joined')} options={[
@@ -465,7 +473,7 @@ export function ExportPanel({ s, onStl, on3mf, onMeshObj, onObj, onNet, onStep, 
     <Section title="For other apps" tip="NURBS solids for CAD, the SubD net, centre lines and pictures, for Fusion, Rhino, Blender, Houdini and illustration.">
       <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes as NURBS solids in a STEP file, in millimetres, for CAD: Fusion, Rhino, SolidWorks, Onshape and FreeCAD. Each quad of the SubD net becomes one smooth patch, and the patches meet exactly. Where two tubes pass through each other, join them in your CAD app." onClick={onStep}><Icon name="export" />STEP NURBS</Button>
       <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes’ SubD net as an OBJ, all quads: in Rhino run ToSubD, in Blender add a Subdivision Surface modifier, in Fusion convert the quad mesh to T-Splines." onClick={onNet}><Icon name="export" />OBJ SubD net</Button>
-      <Button className="wide" unavailable={nothing} tip="An OBJ of the veins’ centre lines, each group named for its system and width, for Blender, Rhino and Houdini." onClick={onObj}><Icon name="export" />OBJ centre lines</Button>
+      <Button className="wide" unavailable={nothing} tip="An OBJ of the veins’ centre lines, each group named for its system and width, for Blender, Rhino and Houdini. With Forks: Rhino and Curves: Spline, the splined curves MultiPipe is given: Rhino’s MultiPipe builds the same tubes from them." onClick={onObj}><Icon name="export" />OBJ centre lines</Button>
       <div className="button-row three">
         {[1, 2, 4].map(scale => <Button key={scale} tip={`A PNG picture of the view at ${scale}× the screen’s size.`} onClick={() => onPng(scale)}>PNG {scale}×</Button>)}
       </div>

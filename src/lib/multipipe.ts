@@ -310,8 +310,9 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     const { points: SP, sizes } = options.sizePoints, given = new Map<number, number>()
     for (let q = 0; q * 3 + 2 < SP.length; q++) {
       const p: V3 = [SP[q * 3], SP[q * 3 + 1], SP[q * 3 + 2]]
-      let best = 0, bd = Infinity
-      for (let v = 0; v < V; v++) { const d = len(sub(X[v], p)); if (d < bd) { bd = d; best = v } }
+      // A SizePoint on a point of the network is that point (as with a SizePoint at every point); others, the nearest.
+      let best = ids.get(p.map(v => v.toFixed(6)).join()) ?? 0, bd = ids.has(p.map(v => v.toFixed(6)).join()) ? 0 : Infinity
+      if (bd > 0) for (let v = 0; v < V; v++) { const d = len(sub(X[v], p)); if (d < bd) { bd = d; best = v } }
       if (!given.has(best)) given.set(best, sizes[Math.min(q, sizes.length - 1)])
     }
     const fixed = [...given]

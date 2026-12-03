@@ -212,6 +212,22 @@ export function rhinoOptions(segs: Float64Array, rhino: RhinoPipe, cap: CapType)
   }
   return { ...base, sizePoints: { points, sizes } }
 }
+// The curves Forks: Rhino gives MultiPipe: as grown, or splined with points spaced to the tube MultiPipe will build there
+// (its NodeSize, the gradient's size or the vein's own, times StrutSize).
+export function rhinoCurves(segs: Float64Array, rhino: RhinoPipe): Float64Array {
+  if (rhino.curves !== 'spline') return segs
+  const strut = rhino.strutSize
+  let size = (_p: number[], r: number) => r * strut
+  if (rhino.sizes === 'one') size = () => rhino.nodeSize * strut
+  else if (rhino.sizes === 'gradient') {
+    const ax = { x: 0, y: 1, z: 2 }[rhino.axis]
+    let lo = Infinity, hi = -Infinity
+    for (let s = 0; s + 7 < segs.length; s += 8) for (const o of [0, 3]) { lo = Math.min(lo, segs[s + o + ax]); hi = Math.max(hi, segs[s + o + ax]) }
+    const span = Math.max(1e-9, hi - lo)
+    size = p => (rhino.from + ((rhino.to - rhino.from) * (p[ax] - lo)) / span) * strut
+  }
+  return splineCurves(segs, { spacing: rhino.spacing, turn: SPLINE_FIT.turn, kink: rhino.kink }, size)
+}
 // A shared-seam fork's veins: the thinnest at least this share of the widest.
 export const SEAM_BALANCE = 0.6
 // A node patch's veins all leave at least this far apart (radians), the thinnest at least NODE_BALANCE of the widest.
@@ -221,8 +237,7 @@ export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, join
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
   if (options.forks === 'rhino') {
-    const rp = options.rhino ?? RHINO_PIPE
-    const curves = rp.curves === 'spline' ? splineCurves(segs, { spacing: rp.spacing, turn: SPLINE_FIT.turn, kink: rp.kink }) : segs
+    const rp = options.rhino ?? RHINO_PIPE, curves = rhinoCurves(segs, rp)
     const { net, stats } = multiPipe(curves, rhinoOptions(curves, rp, options.cap ?? 'round'))
     return { net, stats: { limbs: stats.tubes, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0, seams: 0 } }
   }

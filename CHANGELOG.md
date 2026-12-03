@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.20.1 2026-12-03
+
+Fixes from three QA passes on 1.20.0 (a user test with Gil's own models, a developer test with two independent code reviews, and a UI/UX test at seven sizes in light and dark), and a side-by-side with Rhino on five presets.
+
+- **Curves: Spline spaces the rings to the tube MultiPipe builds.** Ring spacing followed the veins' own widths, so with SizePoints One size or Gradient, or StrutSize other than 1, the rings came out far closer or farther apart than asked (One size, NodeSize 2: 0.57 tube radii apart, not 2.4). Now it follows NodeSize, the gradient's size or the vein's width, times StrutSize.
+- **No tiny pieces, no folds at forks.** The spline could leave pieces as short as 0.002 mm at a fork, kink or tip, where MultiPipe's band then ran back inside the fork. Now no piece is shorter than a fifth of the spacing, and nothing sits within two tube radii of a fork, where MultiPipe builds its node. On the saved networks, segments under 0.1 mm: 14–236 → 0.
+- **Kinks stay kinks, and the spline makes none of its own.** A kink (a bend sharper than KinkAngle) now keeps its grown neighbours, so it turns as sharply as it grew and MultiPipe still builds its node there: kinks lost per network 9–57 → 0. No piece turns as much as KinkAngle: at KinkAngle 0.2, extra nodes 18–114 → 2–41 a network (3–17 at the default 0.6).
+- **Thin veins don't multiply their points.** Points are never closer than 3/4 of a grown segment: a network with every tube 0.05 mm went from ×6.4 its points to ×1.4.
+- **A loop that leaves a fork and comes back to it** keeps its own way out of the fork, rather than being smoothed through it as a closed ring.
+- **Gradient sizes build fast on big networks.** A SizePoint on a point of the network is found at once: 12,000 segments 6.4 s → 0.36 s.
+- **Length taper counts segments, not millimetres,** as its tip says, so changing Segment length after growing leaves the widths alone.
+- **The Export tab's size estimate counts Forks: Rhino's net.** It was 5 to 13 times too low (the bean at 100 attractors: about 390,000 triangles, against 413,952 made), so the note about the 6 million triangle cap now shows when it should.
+- **OBJ centre lines are the curves MultiPipe gets** with Forks: Rhino and Curves: Spline, so Rhino's MultiPipe builds the same tubes from them; the status says so.
+- **The thinnest-tube hint** reads Forks: Rhino's NodeSize, gradient and StrutSize, not only the tip width.
+- Rhino's MultiPipe given the new splined curves: on five presets at 100 attractors, the same point and face counts on four, and 96.5–99.9 % of points to 0.0001 mm. The rest are at forks of four veins, and at loops just before a fork at a vein's far end, which turn up to 1.1° otherwise (0.03 mm at most).
+
 ## 1.20.0 2026-12-03
 
 - **Forks: Rhino builds grown veins as Rhino does.** 1.19.0 turned the rings differently from Rhino along bent veins, so forks on grown networks came out twisted and folded. On the bean grown with 100 attractors it built 14 % of Rhino's control points, and at 600 attractors 42 %; now 99.5 % and 98.4 %, and 98–100 % on 12 small networks (bean, organ vessels, coral and tree at 100, 200 and 400 attractors). A ring at a point where a vein bends now points one corner along the bend, a fork's first ring next to such a point turns halfway between the fork and that ring, and a vein with points along it has 4-point rings. Forks of four veins still differ in places.

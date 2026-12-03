@@ -138,7 +138,7 @@ export const interweaving = (s: Pick<Settings, 'systems' | 'coupling'>) => s.sys
 // they grow), the widest of the three.
 export const widthSettings = (s: Settings): WidthSettings => s.widthRule === 'pipe'
   ? { rule: 'even', tip: 2 * Math.max(s.nodeSize, s.strutSize, s.endSize), max: s.maxWidth, exponent: s.exponent }
-  : { rule: s.widthRule, tip: s.tipWidth, max: s.maxWidth, exponent: s.exponent, perTip: s.lengthTaper > 0 ? s.segment / s.lengthTaper : 0 }
+  : { rule: s.widthRule, tip: s.tipWidth, max: s.maxWidth, exponent: s.exponent, perSegment: s.lengthTaper }
 export const pipeSizes = (s: Settings): PipeSizes => ({ node: s.nodeSize, strut: s.strutSize, end: s.endSize })
 
 // The engine's settings. Keep veins apart refuses new points closer than 0.45 of a segment to another vein.

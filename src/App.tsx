@@ -15,7 +15,7 @@ import { floorOf } from './lib/print'
 import { curvesFingerprint, previewBuilds, type PreviewBuild } from './lib/preview'
 import { SPEED, learn, planOf, progressOf, skinTriangles, timeLeft, tubeArea, type Plan } from './lib/eta'
 import { FILLET, PIPE, fitHeight } from './lib/skin'
-import type { PipeOptions } from './lib/subd'
+import { rhinoCurves, type PipeOptions } from './lib/subd'
 import { rootsFor, withRoots } from './lib/tree'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
@@ -409,9 +409,20 @@ export function App() {
     if (nothing) return
     await model.halt()
     const now = model.mirror.view()
-    const text = centreLines(printView(now, { separate: true }), SYSTEM_NAMES)
+    // With Forks: Rhino and Curves: Spline, the curves MultiPipe gets, splined system by system, so Rhino's MultiPipe
+    // builds the same tubes from them.
+    const print = printView(now, { separate: true }), splined = tubes === 'subd' && pipe.forks === 'rhino' && pipe.rhino.curves === 'spline'
+    let lines: Parameters<typeof centreLines>[0] = print
+    if (splined) {
+      const parts = skinParts(print).map((part, t) => ({ t, segs: rhinoCurves(part.segs, pipe.rhino) }))
+      const n = parts.reduce((k, p) => k + p.segs.length / 8, 0), segs = new Float64Array(n * 8), system = new Uint8Array(n)
+      let k = 0
+      for (const p of parts) { segs.set(p.segs, k * 8); system.fill(interweaving(s) ? p.t : 0, k, k + p.segs.length / 8); k += p.segs.length / 8 }
+      lines = { segs, system, count: n, grown: n }
+    }
+    const text = centreLines(lines, SYSTEM_NAMES)
     const result = await saveFile(`${baseName}-centre-lines.obj`, text, 'model/obj', 'OBJ centre lines')
-    if (result === 'saved' || result === 'downloaded') setStatus({ text: `OBJ ${result}: ${count((text.match(/^v /gm) ?? []).length)} points and ${count((text.match(/^l /gm) ?? []).length)} lines, grouped by system and width.` })
+    if (result === 'saved' || result === 'downloaded') setStatus({ text: `OBJ ${result}: ${count((text.match(/^v /gm) ?? []).length)} points and ${count((text.match(/^l /gm) ?? []).length)} lines, grouped by system and width${splined ? ', splined as Forks: Rhino gives them to MultiPipe' : ''}.` })
   }
   const exportNet = async () => {
     if (nothing || busy.current) return
@@ -464,6 +475,24 @@ export function App() {
     if (tab !== 'export' || running || !view.count) return 'Grow some veins to see the file size.'
     // Smooth tubes: about four quads of net (six with 6 ring points) for each vein segment (with Segment set, a ring every Segment along the veins,
     // and the rings round each fork), each subdivided into four, two triangles a quad.
+    if (tubes === 'subd' && pipe.forks === 'rhino') {
+      // Forks: Rhino: about 4.9 faces of net a ring (its own ring and its share of the nodes, loops and caps), each made
+      // four quads by the first subdivision; a ring at every point, or with Spline about every Ring spacing tube radii.
+      const rp = pipe.rhino, strut = rp.strutSize
+      let rings = view.count
+      if (rp.curves === 'spline') {
+        rings = 0
+        for (let o = 0; o < view.segs.length; o += 8) {
+          const L = Math.hypot(view.segs[o + 3] - view.segs[o], view.segs[o + 4] - view.segs[o + 1], view.segs[o + 5] - view.segs[o + 2])
+          const r = (rp.sizes === 'one' ? rp.nodeSize : rp.sizes === 'gradient' ? (rp.from + rp.to) / 2 : (view.segs[o + 6] + view.segs[o + 7]) / 2) * strut
+          rings += L / Math.max(rp.spacing * r, 0.75 * L, 1e-9)
+        }
+      }
+      const quads = 4 * 4.9 * rings, wanted = SUBD_LEVELS[detail], levels = subdLevels(quads, wanted)
+      const tris = quads * 4 ** levels * 2
+      const capped = levels < wanted ? ` ${LEVEL_NAMES[wanted]} would pass ${count(SUBD_MAX_TRIANGLES)} triangles, so it’s made at ${LEVEL_NAMES[levels]} detail.` : ''
+      return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.${capped}`
+    }
     if (tubes === 'subd') {
       let length = 0
       for (let o = 0; o < view.segs.length; o += 8) length += Math.hypot(view.segs[o + 3] - view.segs[o], view.segs[o + 4] - view.segs[o + 1], view.segs[o + 5] - view.segs[o + 2])
@@ -485,7 +514,7 @@ export function App() {
     // Even remesh rebuilds them at 3/4 of the grid spacing: about 3 times as many, as measured on Tree mode.
     const tris = Math.min(samples * 0.15, (2.2 * area) / (v * v)) * (even ? 3 : 1)
     return `About ${count(about(tris))} triangles, ${bytes(tris * 50)} as STL.`
-  }, [tab, running, view, detail, tubes, fillet, even, pipe.segment, pipe.ring])
+  }, [tab, running, view, detail, tubes, fillet, even, pipe.segment, pipe.ring, pipe.forks, pipe.rhino])
 
   // The surface in the view (stage 2): built in the export worker whenever the veins or a surface setting change and
   // growth has paused; only the newest build is shown. A slow surface builds at Draft detail first, quickly, while you

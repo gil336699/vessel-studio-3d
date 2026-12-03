@@ -133,7 +133,7 @@ export const Inspector = memo(function Inspector({ s, stats, net, view, mesh, mo
     ['Roots', count(roots), 'Where veins start, added with the Roots tool.'],
     ['Attractors left', `${count(stats.live)} of ${count(attractors)}`, 'Attractors no vein has reached yet.'],
     ['Total length', long(n.length), 'Length of every vein added together.'],
-    ['Widest vein', widest ? mm(widest, 2) : '—', 'The widest vein, near the roots; Widest caps it, and a lower Murray exponent thickens veins faster.'],
+    ['Widest vein', widest ? mm(widest, 2) : '—', 'The widest vein, near the roots; Widest caps it, and a lower Murray exponent or more Length taper thickens veins faster.'],
     ['Steps', count(stats.step), 'Growth steps since the roots.'],
     ['Speed', stats.rate ? `${count(stats.rate)} steps/s` : '—', 'Steps per second while growing.'],
   ]

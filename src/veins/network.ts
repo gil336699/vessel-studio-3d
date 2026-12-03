@@ -3,8 +3,8 @@
 // Feeds and widths are copied from Vessel Studio 1.4.0 (src/veins/network.ts).
 
 export type WidthRule = 'murray' | 'even'
-// perTip: Length taper, as the length of vein (mm) that carries as much as one end; 0 or unset: the ends alone.
-export type WidthSettings = { rule: WidthRule; tip: number; max: number; exponent: number; perTip?: number }
+// perSegment: Length taper, how many ends each segment of vein beyond a point counts as; 0 or unset: the ends alone.
+export type WidthSettings = { rule: WidthRule; tip: number; max: number; exponent: number; perSegment?: number }
 
 // How many vein ends each point feeds (the pipe model). A point is only added after its parent, so walking the indices
 // downward visits every child before its parent. Points `keep` leaves out (0) feed nothing.
@@ -68,23 +68,22 @@ export function pruneStubs(parent: ArrayLike<number>, n: number, joins: ArrayLik
 // Width (mm) of the vein arriving at each point. Murray's law: at each fork the parent's width^n is the sum of its
 // children's, starting from the tip width at every end, so a vein feeding m ends is tip × m^(1/n) wide, up to the
 // widest width. Even gives every vein the tip width.
-// With Length taper (w.perTip, and the points' places `at`), a point's flow is the ends it feeds plus the length of vein
-// beyond it over perTip, as in vessel trees whose flow follows the length downstream (Huo and Kassab 2009) and as
-// Grasshopper's smooth MultiPipe trees look: a vein narrows a little at every point, not only at forks. A fork's flows
-// still add up (the length of each child's first segment included), so Murray's law holds there; the tips keep the tip
-// width.
-export function veinWidths(parent: ArrayLike<number>, n: number, w: WidthSettings, keep?: Uint8Array | null,
-  at?: { x: ArrayLike<number>; y: ArrayLike<number>; z: ArrayLike<number> }): Float64Array {
+// With Length taper (w.perSegment), a point's flow is the ends it feeds plus perSegment for each segment of vein beyond
+// it, as in vessel trees whose flow follows the length downstream (Huo and Kassab 2009) and as Grasshopper's smooth
+// MultiPipe trees look: a vein narrows a little at every point, not only at forks. A fork's flows still add up (each
+// child's first segment included), so Murray's law holds there; the tips keep the tip width. Segments, not millimetres,
+// so changing Segment length after growing leaves the widths alone.
+export function veinWidths(parent: ArrayLike<number>, n: number, w: WidthSettings, keep?: Uint8Array | null): Float64Array {
   const out = new Float64Array(n)
   if (w.rule === 'even') return out.fill(w.tip)
   const q = feeds(parent, n, keep)
-  if (w.perTip && w.perTip > 0 && at) {
+  if (w.perSegment && w.perSegment > 0) {
     const beyond = new Float64Array(n)
     for (let v = n - 1; v >= 0; v--) {
       if (keep && !keep[v]) continue
-      q[v] += beyond[v] / w.perTip
+      q[v] += w.perSegment * beyond[v]
       const p = parent[v]
-      if (p >= 0) beyond[p] += beyond[v] + Math.hypot(at.x[v] - at.x[p], at.y[v] - at.y[p], at.z[v] - at.z[p])
+      if (p >= 0) beyond[p] += beyond[v] + 1
     }
   }
   const inv = 1 / Math.max(1, w.exponent)
@@ -139,15 +138,6 @@ export function pipeWidths(x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayL
   const out = new Float64Array(n)
   for (let v = 0; v < n; v++) out[v] = 2 * Math.max(1e-3, radius[v])
   return out
-}
-
-// The widest vein drawn: only points with a parent count, as each vein is as wide as the point it grows to.
-export function widestVein(parent: ArrayLike<number>, n: number, w: WidthSettings): number {
-  if (n < 2) return 0
-  const widths = veinWidths(parent, n, w)
-  let widest = 0
-  for (let v = 0; v < n; v++) if (parent[v] >= 0 && widths[v] > widest) widest = widths[v]
-  return widest
 }
 
 // Every vein segment as a round cone for the tube skin: [ax, ay, az, bx, by, bz, ra, rb], eight numbers each. A segment

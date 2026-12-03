@@ -474,7 +474,7 @@ showed and shrank it.
 | 3MF | The same tubes with their colours: one part, or one for each interwoven system. With the model, the model is a second part of the same object. | mm |
 | STEP NURBS | The smooth tubes as NURBS (AP214): one bicubic B-spline face for each quad of the SubD net, one closed solid for each closed piece. With Cap type None, a piece with an open end is a surface, open where the STL is. In Tree mode, the trunk and each root are solids of their own that overlap at the foot; join them in your CAD app. It follows Fit to height and MultiPipe's settings. It holds the veins only, with no flat base yet. | mm |
 | OBJ SubD net | The smooth tubes' Catmull–Clark control net: every face a quad, every edge shared by two faces, one object for each system. Z is up. | mm |
-| OBJ centre lines | The curves as the view draws them (smoothed, resampled and bevelled when those are on): every point once, welded where segments meet, and each segment as a line in a group named for its system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
+| OBJ centre lines | The curves as the view draws them (smoothed, resampled and bevelled when those are on), or with Forks: Rhino and Curves: Spline the splined curves MultiPipe is given, so Rhino's MultiPipe builds the same tubes from them: every point once, welded where segments meet, and each segment as a line in a group named for its system and width, such as `A_w1.20mm` (w is the diameter) and `joins_w0.80mm`. Z is up. | mm |
 | PNG | The view as shown, at 1×, 2× or 4× the screen's size, with or without the background. | px |
 | Project | The settings, the model (a built-in one by name, your STL in full), the roots, the attractors and every vein point at full precision, with the random generator's state, as `.vessel3d.json` (schema `vessel-studio-3d`, version 3, with Min rise and Tree mode; a Tree mode crown is made again from its measurements). Older files open as they grew. Growth carries on exactly where it stopped. | mm |
 
@@ -501,7 +501,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Width rule | Murray's law, from the tip width at every end; Even; or Node and strut. |
 | Tip width, Widest | 0.05–10 mm and 0.05–30 mm: the finest veins, and a cap on the widest. |
 | Murray exponent | 1.5–4. 3 is blood vessels' value; lower thickens veins faster toward the roots. |
-| Length taper | 0–1, 0 to start. With Murray's law, each segment of vein beyond a point counts as this many tips: a vein narrows a little at every point, not only at forks, and Murray's law still holds at every fork. 0 gives the stepped widths of 1.19.0. |
+| Length taper | 0–1, 0 to start. With Murray's law, each segment of vein beyond a point counts as this many tips: a vein narrows a little at every point, not only at forks, and Murray's law still holds at every fork (each child's first segment counted). 0 gives the stepped widths of 1.19.0. With interwoven systems the Gap still narrows tubes where they pass close, which can undo the taper there; Tree mode's roots don't taper. |
 | Node size, Strut size, End size | With Node and strut: MultiPipe's radii, 0.025–15 mm, where three veins or more meet, along the veins between, and at open ends (tips and roots). A strut eases from a node's or an end's size to its own within twice the bigger of the two. 0.75, 0.6 and 0.5 mm at the 100 mm reference. |
 | Joint size | Smooth tubes, 0–1, 0.5 to start. How soft the forks are, as MultiPipe's EndOffset. |
 | Forks | Smooth tubes: Grafted or Shared. Grafted, the start: the straightest pair of veins runs on through each fork, and the other vein grows out of its side. Shared: a fork of three veins of like width, with room round it, has its three tubes end at it and share their last rings; other forks graft. |
@@ -604,7 +604,7 @@ These rules make it fast and repeatable:
 | CubeFit | A node whose veins each leave through their own face of a cube, near enough square, is built as that cube. | 0 |
 | Caps | None, Round, or Flat (a sharp rim). | Round |
 | Curves | Spline: each vein as a smooth curve through every point it grew through, with points spaced for MultiPipe; forks, tips and kinks stay put. As grown: a point every segment, as 1.19.0. | Spline |
-| Ring spacing | With Spline: the points this many tube radii apart, closer where a vein turns more than 15°. 2.4 makes square faces. | 2.4 |
+| Ring spacing | With Spline: the points this many tube radii apart, the tube MultiPipe builds there (NodeSize, the gradient's size or the vein's own, times StrutSize); closer where a vein turns more than 15° (or 4/5 of KinkAngle), never closer than 3/4 of a grown segment. 2.4 makes square faces. | 2.4 |
 
 **Against Rhino 9's MultiPipe** (to 0.0001 mm, every point and face):
 
@@ -623,7 +623,7 @@ The 288 sweep results that differ are a symmetric eight-vein fork, where Rhino b
 
 ![Five ways to prepare the same grown veins for Rhino's MultiPipe, each built by Rhino 9: raw veins make lumpy tubes; a resampled polyline is cleaner; a cubic spline through the grown points, spaced to the tube's width, is smooth and keeps Murray's widths (picked, in green); one curve a vein is smoothest but its twigs flare.](docs/rhino-curves.jpg)
 
-MultiPipe puts a ring at every point of a curve and turns it with the bend there, so grown veins, with a point every segment, made lumpy tubes. **Curves: Spline** runs each vein through a cubic spline that passes through every point it grew through, then spaces points along it by the tube's own width (**Ring spacing**), so the tubes come out smooth. Given the same splined curves, Rhino's MultiPipe builds the same net as ours.
+MultiPipe puts a ring at every point of a curve and turns it with the bend there, so grown veins, with a point every segment, made lumpy tubes. **Curves: Spline** runs each vein through a cubic spline that passes through every point it grew through, then spaces points along it by the tube's own width (**Ring spacing**), so the tubes come out smooth. Forks, tips and kinks stay where they grew; a kink keeps its grown neighbours, so it stays a MultiPipe node, and nothing sits within two tube radii of a fork, where MultiPipe builds its node (1.20.1). Given the same splined curves, Rhino's MultiPipe builds the same net as ours, and OBJ centre lines exports them.
 
 **On grown networks** (Veins sizes, against Rhino 9 given a SizePoint at every point): 1.19.0 turned the rings differently from Rhino along bent veins. A ring at a point where a vein bends points one corner along the bend; a fork's first ring next to such a point turns halfway between the fork's mouth and that ring; and a vein with points along it has 4-point rings, whatever its fork's mouth.
 
@@ -633,9 +633,9 @@ MultiPipe puts a ring at every point of a curve and turns it with the bend there
 | Bean, 600 attractors | 42 % → 98.4 % |
 | Bean, organ vessels, coral and tree at 100, 200 and 400 attractors (12) | 98–100 % |
 
-The rest are at forks of four veins, and at some bands from a 5-point mouth to a 4-point ring. On the bean at 100 attractors, Spline builds 560,192 triangles where As grown builds 633,728.
+The rest are at forks of four veins, and at some bands from a 5-point mouth to a 4-point ring. With 1.20.1's spline (room round forks, kinks kept), Rhino given the same curves matches 96.5–99.9 % of points on five presets at 100 attractors; the rest are at forks of four veins and at loops just before a fork at a vein's far end, which turn up to 1.1° otherwise (0.03 mm at most). On the bean at 100 attractors in the app, Spline built 560,192 triangles where As grown built 633,728 (1.20.0).
 
-**Length taper** (Surface tab, Sizes) makes Murray's widths smooth, as Grasshopper's MultiPipe trees look. Each point's flow counts the tips beyond it plus the vein beyond it, so a vein narrows a little at every point (0.2: about 3 % a point), and the flows still add up at every fork. With Grafted forks, Length taper of 0.1 or more splits the Tree preset with Loops into 2–3 pieces, so it starts at 0; Forks: Rhino stays one piece.
+**Length taper** (Surface tab, Sizes) makes Murray's widths smooth, as Grasshopper's MultiPipe trees look. Each point's flow counts the tips beyond it plus the vein beyond it, so a vein narrows a little at every point (0.2: about 8 % next to a tip, 3 % ten points in, under 1 % fifty in), and the flows still add up at every fork. It counts segments, not millimetres, so changing Segment length after growing leaves the widths alone (1.20.1). With Grafted forks, Length taper can split the Tree preset with Loops into 2 or 3 pieces (at 0.1 or 0.2 here), so it starts at 0; Forks: Rhino stays one piece.
 
 ## Known limits
 
@@ -847,7 +847,8 @@ Each preset as above, its Smooth tubes made at Normal detail by the app's code i
   - **Flat caps** cross themselves more on dense designs, where tips end close to other tubes (see the table above).
   - **Cap type None** leaves the STL, OBJ and 3MF open at the ends, as the export says, and the STEP holds those pieces as surfaces, open where the STL is (since 1.16.2). Choose Round or Flat to print.
   - **Fit** leaves the rings round each fork where they are; fitted too, they tipped the branches' faces into the branches, and the tubes crossed.
-  - The Surface tab's settings, like Detail and Tubes, aren't saved in project files yet.
+  - The Surface tab's settings, like Detail, Tubes and the MultiPipe section (Forks: Rhino and its inputs), aren't saved in project files yet; Sizes (Width rule, Tip width, Widest, Murray exponent, Length taper) are.
+  - With Forks: Rhino and Curves: Spline, a few points on a busy network still turn past KinkAngle (3 to 17 on the saved networks at the default KinkAngle, 2 to 41 at 0.2), so MultiPipe builds a small node there; and a closed ring of veins with no fork on it gets no tube, as in Rhino.
 - **Shaping the curves** (1.12.0):
   - **Bevel** rounds a corner only within half of each segment beside it, so on veins grown 1 mm a step it rounds a sharp bend only a little. For rounder bends, Resample with a longer Point spacing first.
   - **Shaping changes how much the surface crosses itself.** On six presets at 600 attractors: Resample at 2 segments +11 %, all three together +20 %, Smooth centre lines +40 % and Smooth with a fillet +49 %. On a small network (100 attractors), Smooth with a fillet crossed nowhere, against 55 pairs as grown. Every shaped design stays closed.
