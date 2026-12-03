@@ -10,11 +10,11 @@
 //  - Four or more whose tips lie within 0.001 of their least-squares plane: built flat, as Rhino's plane fit allows,
 //    each seam at the height of the vein before it round the plane's normal.
 //  - Four or more otherwise: one corner a face of the convex hull of the veins' directions (a spherical Voronoi), ρ
-//    from its veins; neighbouring corners closer than ρ fused into one at their mean, nearest first. Fused into two
-//    poles shared by every vein (a lune): those poles where fusing put them. Then a side between two veins takes its
-//    seam point (where the two tubes' cylinders meet) where that seam lies well past the side, and any mouth still
-//    short of 4 points takes its farthest-out seams. A seam or side point is aimed at the middle of its edge's two
-//    corners as they were before fusing.
+//    from its veins; each hull edge in order of its veins, its two corners fused at their midpoint when closer than ρ. Fused into two
+//    poles shared by every vein (a lune): those poles where fusing put them. Then a side between two veins takes a
+//    point where the two tubes' cylinders meet, aimed at the middle of its edge's two corners as they were before
+//    fusing, when that point lies more than ρ from both those corners (Rhino leaves out short edges; a fused corner
+//    has an order-dependent exception, see clears()); any mouth still short of 4 points takes its widest gaps.
 // A seam point lies on the two veins' bisector, ρ / sin(half the angle between them) out: where their cylinders meet.
 //
 // Tubes: a mouth's points in order round its vein. The first loop sits EndOffset × r past the mouth's reach; points
@@ -129,21 +129,23 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
     const a = Math.min(...f.map(i => angle(n, D[i])))
     return add([0, 0, 0], n, rho / Math.max(1e-6, Math.sin(a)))
   })
-  // Fusing: neighbouring corners (sharing two veins) closer than ρ, nearest first, into one at their mean.
-  const cl = base.map((p, q) => ({ s: new Set(faces[q].f), p, sum: [...p] as V3, m: 1, faces: [q] }))
-  while (fuse) {
-    let best: [number, number, number] | null = null
-    for (let a = 0; a < cl.length; a++) for (let b = a + 1; b < cl.length; b++) {
-      let common = 0
-      for (const x of cl[a].s) if (cl[b].s.has(x)) common++
-      if (common < 2) continue
-      const d = len(sub(cl[a].p, cl[b].p))
-      if (d < rho && (!best || d < best[0])) best = [d, a, b]
+  // Fusing, as Rhino does it: each hull edge once, in order of its two veins (i < j, by i then j), its two faces'
+  // corners (as fused so far) fused at their midpoint when closer than ρ. A corner fused twice is the midpoint of a
+  // midpoint, not the mean of all three.
+  const cl = base.map((p, q) => ({ s: new Set(faces[q].f), p, faces: [q] }))
+  if (fuse) {
+    const byEdge = new Map<string, number[]>()
+    faces.forEach(({ f }, q) => { for (let t = 0; t < 3; t++) { const i = f[t], j = f[(t + 1) % 3], key = i < j ? `${i},${j}` : `${j},${i}`; (byEdge.get(key) ?? byEdge.set(key, []).get(key)!).push(q) } })
+    const keys = [...byEdge.keys()].sort((x, y) => { const [a, b] = x.split(',').map(Number), [c, d] = y.split(',').map(Number); return a - c || b - d })
+    for (const key of keys) {
+      const fs = byEdge.get(key)!
+      if (fs.length !== 2) continue
+      const a = cl.findIndex(c => c.faces.includes(fs[0])), b = cl.findIndex(c => c.faces.includes(fs[1]))
+      if (a === b || len(sub(cl[a].p, cl[b].p)) >= rho) continue
+      const lo = Math.min(a, b), hi = Math.max(a, b)
+      cl[lo] = { s: new Set([...cl[a].s, ...cl[b].s]), p: [(cl[a].p[0] + cl[b].p[0]) / 2, (cl[a].p[1] + cl[b].p[1]) / 2, (cl[a].p[2] + cl[b].p[2]) / 2], faces: [...cl[a].faces, ...cl[b].faces] }
+      cl.splice(hi, 1)
     }
-    if (!best) break
-    const [, a, b] = best, s = new Set([...cl[a].s, ...cl[b].s]), sum = add(cl[a].sum, cl[b].sum), m = cl[a].m + cl[b].m
-    cl[a] = { s, sum, m, p: [sum[0] / m, sum[1] / m, sum[2] / m], faces: [...cl[a].faces, ...cl[b].faces] }
-    cl.splice(b, 1)
   }
   // The hull's two faces on either side of the edge between veins i and j: their corners as they were before fusing.
   const unfused = (i: number, j: number) => faces.map(({ f }, q) => (f.includes(i) && f.includes(j) ? base[q] : null)).filter((p): p is V3 => p !== null)
@@ -162,14 +164,14 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
   const edgeFaces = new Map<string, number[]>()
   faces.forEach(({ f }, q) => { for (let a = 0; a < 3; a++) { const i = f[a], j = f[(a + 1) % 3], key = i < j ? `${i},${j}` : `${j},${i}`; (edgeFaces.get(key) ?? edgeFaces.set(key, []).get(key)!).push(q) } })
   // A side's corners: A, B where fusing put them; A0, B0 as they were before (its point is placed from those).
-  type Side = { i: number; j: number; A: V3; B: V3; A0: V3; B0: V3; gap: Map<number, number> }
+  type Side = { i: number; j: number; A: V3; B: V3; A0: V3; B0: V3; fA: number; fB: number; gap: Map<number, number> }
   const sides = new Map<string, Side>()
   for (const [key, fs] of edgeFaces) {
     if (fs.length !== 2) return fuse ? hullNode(D, rho, false) : hullNode(D.map((d, q) => unit(add(d, perp(d), 1e-6 * (q + 1)))), rho, false)
     const ca = clusterOf.get(fs[0])!, cb = clusterOf.get(fs[1])!
     if (ca === cb) continue
     const [i, j] = key.split(',').map(Number)
-    sides.set(key, { i, j, A: pts[ca], B: pts[cb], A0: base[fs[0]], B0: base[fs[1]], gap: new Map() })
+    sides.set(key, { i, j, A: pts[ca], B: pts[cb], A0: base[fs[0]], B0: base[fs[1]], fA: fs[0], fB: fs[1], gap: new Map() })
   }
   // Each vein's mouth, in the hull's own order round it: anticlockwise round its way out, the next face is the one
   // across the edge coming into the vein in this face's own (anticlockwise) order. Corners fused into one taken once.
@@ -197,24 +199,29 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
       side.gap.set(i, g)
     }
   }
-  const reach = (s: Side) => {
-    const seam = rho / Math.max(1e-6, Math.sin(angle(D[s.i], D[s.j]) / 2))
-    const mid = len([(s.A[0] + s.B[0]) / 2, (s.A[1] + s.B[1]) / 2, (s.A[2] + s.B[2]) / 2])
-    return { out: seam / Math.max(mid, 1e-9), far: seam / Math.max(len(s.A), len(s.B)) }
+  // A side takes its point when the point lies more than ρ from both its corners as they were before fusing: any
+  // nearer and its edge to that corner would be short, and Rhino leaves it out. A corner that fused still lets the
+  // point stand if the point clears the fused corner too and that corner's hull face, its veins in their given order,
+  // starts at the vein off this side and runs clockwise seen from outside (Rhino's result there depends on the order;
+  // hull() keeps a face's smallest vein first, and turns it anticlockwise by swapping the other two).
+  const clears = (s: Side) => {
+    const p = sidePoint(D[s.i], D[s.j], s.A0, s.B0, rho)
+    return ([[s.fA, s.A0, s.A], [s.fB, s.B0, s.B]] as const).every(([f, X0, X]) => {
+      if (len(sub(p, X0)) > rho) return true
+      const F = faces[f].f, t = F.find(v => v !== s.i && v !== s.j)
+      return cl[clusterOf.get(f)!].faces.length > 1 && len(sub(p, X)) > rho && F[0] === t && F[1] > F[2]
+    })
   }
   const split = new Set<string>()
-  for (const [key, s] of sides) { const r = reach(s); if (r.out > 2.06 || r.far > 1.3) split.add(key) }
+  for (const [key, s] of sides) if (clears(s)) split.add(key)
   const count = D.map((_, i) => ring[i].length + [...split].filter(key => sides.get(key)!.i === i || sides.get(key)!.j === i).length)
-  // A mouth still short of 4, vein by vein in order: every side whose gap round it is wider than 93°, then (if it's
-  // still short) its farthest-out seams.
-  const take = (key: string) => { const s = sides.get(key)!; split.add(key); count[s.i]++; count[s.j]++ }
+  // A mouth still short of 4, vein by vein in order: the side with the widest gap round it, one at a time.
   for (let i = 0; i < k; i++) {
-    if (count[i] >= 4) continue
-    for (const [key, s] of sides) if (!split.has(key) && (s.i === i || s.j === i) && (s.gap.get(i) ?? 0) > (93 * Math.PI) / 180) take(key)
     while (count[i] < 4) {
-      const opts = [...sides].filter(([key, s]) => !split.has(key) && (s.i === i || s.j === i)).sort((x, y) => reach(y[1]).out - reach(x[1]).out)
+      const opts = [...sides].filter(([key, s]) => !split.has(key) && (s.i === i || s.j === i)).sort((x, y) => (y[1].gap.get(i) ?? 0) - (x[1].gap.get(i) ?? 0))
       if (!opts.length) break
-      take(opts[0][0])
+      const [key, s] = opts[0]
+      split.add(key); count[s.i]++; count[s.j]++
     }
   }
   const sideAt = new Map<string, number>()

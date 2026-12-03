@@ -36,6 +36,19 @@ describe('MultiPipe as Rhino builds it', () => {
   it('builds four veins at a point as Rhino does: a hull node, each tip tube turned to its mouth', () => exact('four-open'))
   it('builds four veins whose corners fuse into two poles as Rhino does: poles where fusing put them, seams toward the corners before fusing', () => exact('lune-node'))
   it('places a side point from its edge’s two corners as they were before fusing, as Rhino does', () => exact('fused-sides'))
+  it('splits a side as Rhino does: only where its point lies more than ρ from both its corners', () => {
+    exact('split-short')
+    exact('split-many')
+  })
+  it('fuses hull corners as Rhino does: edge by edge in order of their veins, at midpoints', () => {
+    exact('fuse-chain')
+    exact('fuse-chain7')
+    exact('fuse-order')
+  })
+  it('keeps a side point next to a fused corner as Rhino does, only when that corner’s face runs clockwise in the veins’ order', () => {
+    exact('split-fused-order')
+    exact('split-fused-out')
+  })
   it('builds four veins within 0.001 of a plane as flat, as Rhino’s plane fit does: each seam at the height of the vein before it', () => {
     exact('near-flat')
     exact('near-flat-cone')

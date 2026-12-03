@@ -612,14 +612,14 @@ These rules make it fast and repeatable:
 | --- | --- |
 | Sweep: 10 networks × NodeSize 0.5, 1 × EndOffset 0–2 × StrutSize 0.5–1.5 × Segment 0, 2 × Caps | 1,152 of 1,440 |
 | Random forks of 3 veins / of 3 tapered veins | 100 of 100 / 44 of 44 |
-| Random forks of 4 veins | 88 of 104 (45 in 1.20.2) |
-| Random forks of 5 to 8 veins | 75 of 396 (2 in 1.20.2) |
+| Random forks of 4 veins | 103 of 104 (88 in 1.20.3) |
+| Random forks of 5 to 8 veins | 295 of 396 (75 in 1.20.3) |
 | Forks of 4 veins tipped just out of flat, at three NodeSizes and strut lengths | 67 of 69 (the rest 0.00014 mm off) |
 | CubeFit: tees at every angle and CubeFit, corners, bends, 3D tees | 125 of 125 |
 | Loops: three node shapes, seven EndOffsets, struts stepped | 7,192 of 7,224 (the rest exact ties) |
 | An attractor lattice, decoded from a Grasshopper picture: 8 × 8 lines, sizes by distance to a point, flat caps, 7 settings | 7 of 7 |
 
-Forks of four or more veins (1.20.3): a fork whose hull corners fuse into two poles shared by every vein keeps those poles where fusing put them; every seam and side point is aimed at its edge's two corners as they were before fusing; and veins whose tips lie within 0.001 of their best-fit plane are built as a flat fork, as Rhino's plane fit allows, each seam at the height of the vein before it. The forks that still differ are where Rhino puts side points on other edges, so the tubes there get rings of other sizes; Rhino decides that the same whatever order the veins come in.
+Forks of four or more veins (1.20.3): a fork whose hull corners fuse into two poles shared by every vein keeps those poles where fusing put them; every seam and side point is aimed at its edge's two corners as they were before fusing; and veins whose tips lie within 0.001 of their best-fit plane are built as a flat fork, as Rhino's plane fit allows, each seam at the height of the vein before it. From 1.20.4 a side takes its point only where that point lies more than ρ from both its corners, as Rhino leaves out short edges, and corners fuse edge by edge in order of their two veins, each at the midpoint of the two it joins. Rhino's own result depends on the order the veins come in where corners fused; the forks that still differ are mostly forks of 5 to 8 veins where Rhino fuses in another order.
 
 The 288 sweep results that differ are a symmetric eight-vein fork, where Rhino breaks a tie another way, and a tree, where one of its 16 bands puts its two triangles one point over. The smooth surface passes each control point where Rhino's does, to 0.000001 mm. Every one of the 17 saved networks closes, and its STEP is one valid closed solid in OpenCascade. Grown networks cross themselves more than with Grafted (1,450,342 crossing pairs over 17 networks, against 282,445), as Rhino's own MultiPipe does.
 
@@ -637,7 +637,7 @@ MultiPipe puts a ring at every point of a curve and turns it with the bend there
 | Bean, 600 attractors | 42 % → 98.4 % |
 | Bean, organ vessels, coral and tree at 100, 200 and 400 attractors (12) | 98–100 % |
 
-The rest are at forks of four veins, and at some bands from a 5-point mouth to a 4-point ring. With 1.20.1's spline (room round forks, kinks kept), Rhino given the same curves matches 99.5–100 % of points on five presets at 100 attractors (1.20.3; 98.9–100 % in 1.20.2, 96.5–99.9 % in 1.20.1), every point of the organ vessels, coral and tree; the rest are at forks where Rhino puts side points on other edges, and 4 of 429 first rings next to a bend turned otherwise, by under 2°. Over all 49 grown networks Rhino built for these tests, 1.20.3 builds 99.92 % of its points (1.20.2: 99.15 %). On the bean at 100 attractors in the app, Spline built 560,192 triangles where As grown built 633,728 (1.20.0).
+The rest are at forks of four veins, and at some bands from a 5-point mouth to a 4-point ring. With 1.20.1's spline (room round forks, kinks kept), Rhino given the same curves matches every point of the bean, organ vessels, coral and tree at 100 attractors, and 99.5 % of the surface vessels (1.20.4; 99.5–100 % in 1.20.3, 98.9–100 % in 1.20.2, 96.5–99.9 % in 1.20.1); 4 of 429 first rings next to a bend still turn otherwise, by under 2°. Over all 49 grown networks Rhino built for these tests, 1.20.4 builds 99.96 % of its points, every point of 34 of them (1.20.3: 99.92 %, 1.20.2: 99.15 %). On the bean at 100 attractors in the app, Spline built 560,192 triangles where As grown built 633,728 (1.20.0).
 
 **Length taper** (Surface tab, Sizes) makes Murray's widths smooth, as Grasshopper's MultiPipe trees look. Each point's flow counts the tips beyond it plus the vein beyond it, so a vein narrows a little at every point (0.2: about 8 % next to a tip, 3 % ten points in, under 1 % fifty in), and the flows still add up at every fork. It counts segments, not millimetres, so changing Segment length after growing leaves the widths alone (1.20.1). With Grafted forks, Length taper can split the Tree preset with Loops into 2 or 3 pieces (at 0.1 or 0.2 here), so it starts at 0; Forks: Rhino stays one piece.
 

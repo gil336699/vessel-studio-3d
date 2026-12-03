@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.4 2026-12-03
+
+- **Forks: Rhino adds side points to a fork as Rhino does.** A side between two veins takes its point only where that point lies more than ρ from both its corners; nearer, the new edge would be short, and Rhino leaves it out. Ours used two thresholds on how far out the seam lay, and got some sides wrong, so those tubes had rings of the wrong size. Where a corner had fused, Rhino's choice depends on the order the veins come in; that case follows Rhino too.
+- **Corners fuse as Rhino fuses them:** each hull edge once, in order of its two veins, its two corners joined at their midpoint when closer than ρ. Ours fused the nearest pair first, at the mean of all, which put corners joined in a chain of three or more elsewhere.
+- Against Rhino's own forks: random forks of 4 veins exact 88 → 103 of 104, of 5 to 8 veins 75 → 295 of 396. Rhino's MultiPipe given the same curves: every point of the bean, organ vessels, coral and tree at 100 attractors; over all 49 grown networks 99.92 % → 99.96 % of its points, every point of 34, none lost a point.
+
 ## 1.20.3 2026-12-03
 
 - **Forks: Rhino builds forks of four or more veins as Rhino does.** Three rules, worked out by running Rhino's MultiPipe:
