@@ -24,7 +24,11 @@ type V3 = [number, number, number]
 export type MultiPipeRun = { from: number[]; to: number[]; length: number; points: number; reachA: number; reachB: number; loops: number[] }
 // strutSize: the rings along the tubes (loops, points, tips) at this many times their radius; nodes keep theirs.
 // segment: no gap between two loops or points longer than this (0: any), filled with evenly spaced rings.
-export type MultiPipeOptions = { endOffset?: number; kink?: number; caps?: 'none' | 'round' | 'flat'; strutSize?: number; segment?: number; trace?: MultiPipeRun[] }
+// nodeSize: every point this size (MultiPipe's one NodeSize), rather than the veins' own widths. sizePoints: sizes at
+// points (MultiPipe's NodeSize list and SizePoints): each to the network's point nearest it, the rest spread from
+// them. cubeFit: MultiPipe's CubeFit: a node whose veins each leave through their own face of a cube, within it,
+// is built as that cube.
+export type MultiPipeOptions = { endOffset?: number; kink?: number; caps?: 'none' | 'round' | 'flat'; strutSize?: number; segment?: number; nodeSize?: number; sizePoints?: { points: number[]; sizes: number[] }; cubeFit?: number; trace?: MultiPipeRun[] }
 export type MultiPipeStats = { nodes: number; tubes: number; triangles: number; faces: number; rings: Record<number, number> }
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -43,7 +47,8 @@ const azimuth = (t: V3, v: V3) => { const e1 = perp(t), e2 = cross(t, e1); retur
 
 // A node's points (relative to the node) and, for each vein leaving it, its mouth: point indices in order
 // anticlockwise round the vein's way out.
-type Node = { pts: V3[]; mouths: number[][]; kind?: string }
+// faces: the node's own faces (a cube's sides no vein leaves through), as point indices.
+type Node = { pts: V3[]; mouths: number[][]; kind?: string; faces?: number[][] }
 
 // n: for two veins running straight on through each other, the seam goes square to them, turned a quarter round n
 // from a (the gap's own side).
@@ -209,6 +214,59 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
   return { pts, mouths, kind: fuse ? 'hull' : 'hull-unfused' }
 }
 
+// CubeFit: a node whose veins each leave through their own face of a cube. The cube's frame starts from the veins most
+// nearly opposite (or the first) and the vein most square to them, and is then turned to fit them best: each of its
+// axes pulled toward its veins' mean direction, weighted by how well they lie on it to start with (Horn's quaternion
+// fit). The cube is built if every vein lies within atan(0.4 × CubeFit) of its face's axis: its corners 0.707ρ out along
+// the axes, each vein's mouth the four corners of its face, the faces no vein leaves through closed.
+function cubeNode(D: V3[], rho: number, cf: number): Node | null {
+  const k = D.length
+  if (k > 6 || k < 2) return null
+  let x0: V3 = D[0], pairMin = -0.5
+  for (let a = 0; a < k; a++) for (let b = a + 1; b < k; b++) if (dot(D[a], D[b]) < pairMin) { pairMin = dot(D[a], D[b]); x0 = unit(sub(D[a], D[b])) }
+  let y0: V3 | null = null, best = 0.2
+  for (const d of D) { const q = add(d, x0, -dot(d, x0)); if (len(q) > best) { best = len(q); y0 = unit(q) } }
+  if (!y0) return null
+  const z0 = unit(cross(x0, y0)); y0 = cross(z0, x0)
+  const E0 = [x0, y0, z0]
+  // Each vein's face: the axis (and side) it lies nearest.
+  const face = D.map(d => { let ax = 0, bd = -1; E0.forEach((e, q) => { if (Math.abs(dot(d, e)) > bd) { bd = Math.abs(dot(d, e)); ax = q } }); return { ax, sign: Math.sign(dot(d, E0[ax])) || 1 } })
+  if (new Set(face.map(f => `${f.ax}${f.sign}`)).size !== k) return null
+  // The fit: maximise Σ w (R e)·a over rotations R, a each axis's veins' mean direction, w how well they lie on it.
+  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+  for (let q = 0; q < 3; q++) {
+    const mine = face.map((f, i) => (f.ax === q ? i : -1)).filter(i => i >= 0)
+    if (!mine.length) continue
+    const a = mine.reduce((t, i) => add(t, D[i], face[i].sign), [0, 0, 0] as V3), w = mine.reduce((t, i) => t + face[i].sign * dot(D[i], E0[q]), 0) / mine.length
+    const au = unit(a)
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) M[i][j] += w * E0[q][i] * au[j]
+  }
+  const [Sxx, Sxy, Sxz] = M[0], [Syx, Syy, Syz] = M[1], [Szx, Szy, Szz] = M[2]
+  const N = [[Sxx + Syy + Szz, Syz - Szy, Szx - Sxz, Sxy - Syx], [Syz - Szy, Sxx - Syy - Szz, Sxy + Syx, Szx + Sxz], [Szx - Sxz, Sxy + Syx, -Sxx + Syy - Szz, Syz + Szy], [Sxy - Syx, Szx + Sxz, Syz + Szy, -Sxx - Syy + Szz]]
+  let qv = [1, 0, 0, 0]
+  for (let it = 0; it < 200; it++) {
+    const nq = N.map((row, i) => row.reduce((t, c, j) => t + c * qv[j], 0) + 4 * qv[i])
+    const l = Math.hypot(...nq); qv = nq.map(c => c / l)
+  }
+  const [w0, x, y, z] = qv
+  const rot = (v: V3): V3 => {
+    const t: V3 = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])]
+    return [v[0] + w0 * t[0] + (y * t[2] - z * t[1]), v[1] + w0 * t[1] + (z * t[0] - x * t[2]), v[2] + w0 * t[2] + (x * t[1] - y * t[0])]
+  }
+  const E = E0.map(rot)
+  const worst = Math.max(...D.map((d, i) => angle(d, add([0, 0, 0], E[face[i].ax], face[i].sign))))
+  if (Math.tan(worst) > 0.4 * cf) return null
+  // Rhino's cube is 0.707 ρ from its middle to each face (0.707, not √½: its own rounded constant).
+  const h = 0.707 * rho, pts: V3[] = []
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) pts.push(add(add(add([0, 0, 0], E[0], sx * h), E[1], sy * h), E[2], sz * h))
+  const corners = (ax: number, sign: number) => pts.map((p, i) => i).filter(i => Math.sign(dot(pts[i], E[ax])) === sign)
+  const round = (ids: number[], n: V3) => ids.slice().sort((a, b) => azimuth(n, pts[a]) - azimuth(n, pts[b]))
+  const mouths = D.map((d, i) => round(corners(face[i].ax, face[i].sign), d))
+  const faces: number[][] = []
+  for (let ax = 0; ax < 3; ax++) for (const sign of [-1, 1]) if (!face.some(f => f.ax === ax && f.sign === sign)) faces.push(round(corners(ax, sign), add([0, 0, 0], E[ax], sign)))
+  return { pts, mouths, faces, kind: 'cube' }
+}
+
 // Veins whose tips all lie in one plane (any two or three do): a pole node, its poles on the plane's normal r(k+1)/k
 // out, over √(1 − h²) for a plane h from the node.
 export function nodeOf(D: V3[], r: number): Node {
@@ -231,7 +289,7 @@ export function nodeOf(D: V3[], r: number): Node {
 
 export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}): { net: PolyNet; stats: MultiPipeStats } {
   const endOffset = options.endOffset ?? 1, kink = options.kink ?? 0.6, caps = options.caps ?? 'round'
-  const strutSize = options.strutSize ?? 1, segment = options.segment ?? 0
+  const strutSize = options.strutSize ?? 1, segment = options.segment ?? 0, cubeFit = options.cubeFit ?? 0
   // The graph, welded where segment ends meet exactly; each point's radius the largest of its segments' there.
   const ids = new Map<string, number>(), X: V3[] = [], R: number[] = [], nb: number[][] = []
   const at = (p: V3, r: number) => {
@@ -246,6 +304,21 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     if (a !== b && !nb[a].includes(b)) { nb[a].push(b); nb[b].push(a) }
   }
   const V = X.length
+  // Sizes: one NodeSize everywhere; or SizePoints, each giving its size to the network's point nearest it, every other
+  // point starting at its nearest given size and then, 20 times over, taking the mean of its neighbours'.
+  if (options.sizePoints && options.sizePoints.points.length >= 3 && options.sizePoints.sizes.length) {
+    const { points: SP, sizes } = options.sizePoints, given = new Map<number, number>()
+    for (let q = 0; q * 3 + 2 < SP.length; q++) {
+      const p: V3 = [SP[q * 3], SP[q * 3 + 1], SP[q * 3 + 2]]
+      let best = 0, bd = Infinity
+      for (let v = 0; v < V; v++) { const d = len(sub(X[v], p)); if (d < bd) { bd = d; best = v } }
+      if (!given.has(best)) given.set(best, sizes[Math.min(q, sizes.length - 1)])
+    }
+    const fixed = [...given]
+    let s = X.map((x, v) => given.get(v) ?? fixed.reduce((b, [u, r]) => (len(sub(X[u], x)) < b[0] ? [len(sub(X[u], x)), r] : b), [Infinity, 0])[1])
+    for (let it = 0; it < 20; it++) s = s.map((r, v) => (given.has(v) || !nb[v].length ? r : nb[v].reduce((t, w) => t + s[w], 0) / nb[v].length))
+    for (let v = 0; v < V; v++) R[v] = s[v]
+  } else if (options.nodeSize !== undefined) for (let v = 0; v < V; v++) R[v] = options.nodeSize
   // Nodes: three or more veins, or a bend sharper than Kink angle.
   const isNode = (v: number) => nb[v].length >= 3 || (nb[v].length === 2 && Math.PI - angle(sub(X[nb[v][0]], X[v]), sub(X[nb[v][1]], X[v])) > kink)
   const positions: number[] = [], faces: number[][] = [], creases: number[] = []
@@ -258,9 +331,10 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     if (!isNode(v)) continue
     nodes++
     const D = nb[v].map(w => unit(sub(X[w], X[v])))
-    const node = nodeOf(D, R[v])
+    const node = (cubeFit > 0 && cubeNode(D, 1.5 * R[v], cubeFit)) || nodeOf(D, R[v])
     const id = node.pts.map(p => P(add(X[v], p)))
     nb[v].forEach((w, i) => mouthOf.set(`${v}>${w}`, node.mouths[i].map(q => id[q])))
+    for (const f of node.faces ?? []) faces.push(f.map(q => id[q]))
   }
   // Runs: from a node or a tip along points of two veins (not nodes) to a node or a tip.
   const done = new Set<string>()

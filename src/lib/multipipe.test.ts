@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { multiPipe, multiPipeCage, type MultiPipeOptions } from './multipipe'
 import { polySubdivide } from './polysub'
-import { limitPositions, pipeNet, subdivide } from './subd'
+import { limitPositions, pipeNet, RHINO_PIPE, rhinoOptions, subdivide } from './subd'
 import { quadPatches } from './step'
 
 type Fixture = { segs: number[]; options: MultiPipeOptions; verts: number[][]; faces: number[][] | null; limit?: number[][] | null }
@@ -51,6 +51,10 @@ describe('MultiPipe as Rhino builds it', () => {
     expect(ours.length).toBe(f.verts.length)
     for (const p of f.verts) expect(Math.min(...ours.map(q => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])))).toBeLessThan(1e-4)
   })
+  it('builds a CubeFit node as Rhino does: a cube turned to fit a straight pair and a 60° branch', () => exact('cube-tee60'))
+  it('builds no cube where a vein is too far off square for CubeFit', () => exact('cube-too-far'))
+  it('builds CubeFit corners, square bends and 3D tees as Rhino does, closing the faces no vein uses', () => { exact('cube-corner'); exact('cube-bend'); exact('cube-tee3d') })
+  it('spreads SizePoints’ sizes as Rhino does: 20 rounds of neighbours’ means from the nearest given size', () => { exact('sizes-ends'); exact('sizes-mid') })
   it('places a node’s loop as Rhino does: none, in the middle, where it wants, or one for two', () => {
     const { cases } = JSON.parse(readFileSync('test-fixtures/multipipe/loops.json', 'utf8')) as { cases: { fam: string; side: number; eo: number; L: number; loops: number[] }[] }
     for (const c of cases) {
@@ -79,7 +83,7 @@ describe('MultiPipe’s smooth surface as Rhino’s', () => {
       return Math.hypot(lim[i * 3] - s[0], lim[i * 3 + 1] - s[1], lim[i * 3 + 2] - s[2]) > 1e-5
     }).length
   }
-  for (const name of ['y-round', 'four-open', 'tilted-fork', 'five-rings', 'tapered-fork', 'gils-node-eo05', 'gils-node-eo1'])
+  for (const name of ['y-round', 'four-open', 'tilted-fork', 'five-rings', 'tapered-fork', 'gils-node-eo05', 'gils-node-eo1', 'cube-tee60', 'cube-corner', 'sizes-ends'])
     it(`passes every control point where Rhino’s does: ${name}`, () => expect(apart(name)).toBe(0))
   it('keeps a flat cap flat with a sharp rim, as Rhino’s crease does', () => expect(apart('forks-flat')).toBe(0))
   it('passes the tree’s control points where Rhino’s does but by the one band', () => expect(apart('tree-segment')).toBeLessThanOrEqual(5))
@@ -110,6 +114,16 @@ describe('MultiPipe’s smooth surface as Rhino’s', () => {
       const pa = at(Math.floor(key / V)), pb = at(key % V)
       for (const [q, t] of [[1, 1 / 3], [2, 2 / 3]] as const) expect(Math.hypot(...[0, 1, 2].map(d => r1[q][d] - (pa[d] + (pb[d] - pa[d]) * t)))).toBeLessThan(1e-9)
     }
+  })
+})
+
+describe('Forks: Rhino’s sizes', () => {
+  it('puts a gradient’s two SizePoints at the network’s ends along its axis, in the middle across', () => {
+    const segs = Float64Array.from([0, -2, 1, 10, 4, 3, 0.5, 0.5])
+    const o = rhinoOptions(segs, { ...RHINO_PIPE, sizes: 'gradient', axis: 'x', from: 0.3, to: 0.9 }, 'round')
+    expect(o.sizePoints).toEqual({ points: [0, 1, 2, 10, 1, 2], sizes: [0.3, 0.9] })
+    expect(rhinoOptions(segs, { ...RHINO_PIPE, sizes: 'one', nodeSize: 0.7 }, 'none')).toMatchObject({ nodeSize: 0.7, caps: 'none' })
+    expect(rhinoOptions(segs, RHINO_PIPE, 'flat').nodeSize).toBeUndefined()
   })
 })
 
@@ -151,8 +165,9 @@ describe('MultiPipe nets', () => {
   })
   it('is what Smooth tubes build with Forks: Rhino', () => {
     const f = fixture('forks-flat')
-    const a = pipeNet(Float64Array.from(f.segs), undefined, { forks: 'rhino', joint: 0.5, cap: 'flat', kink: 180 }).net
-    const b = multiPipe(Float64Array.from(f.segs), { endOffset: 0.5, caps: 'flat', kink: Math.PI }).net
+    const rhino = { sizes: 'veins' as const, nodeSize: 0.5, axis: 'x' as const, from: 0.5, to: 1, endOffset: 0.5, strutSize: 1.2, segment: 1, kink: 0.6, cubeFit: 1 }
+    const a = pipeNet(Float64Array.from(f.segs), undefined, { forks: 'rhino', cap: 'flat', rhino }).net
+    const b = multiPipe(Float64Array.from(f.segs), { endOffset: 0.5, caps: 'flat', strutSize: 1.2, segment: 1, kink: 0.6, cubeFit: 1 }).net
     expect(Array.from(a.positions)).toEqual(Array.from(b.positions))
     expect(Array.from(a.quads)).toEqual(Array.from(b.quads))
   })

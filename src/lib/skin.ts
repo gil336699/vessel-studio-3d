@@ -5,7 +5,7 @@
 // Fillets round the Solid tubes' joints (lib/tubes); Smooth tubes blend their forks already.
 import { edgeProblems, pressFlat } from './mesh'
 import { SUBD_MAX_TRIANGLES, subdLevels } from './settings'
-import { pipeNet, skinNet, type PipeOptions, type QuadNet } from './subd'
+import { pipeNet, RHINO_PIPE, skinNet, type PipeOptions, type QuadNet } from './subd'
 import { BLEND_MAX_SAMPLES, MAX_SAMPLES, tubeSkin, tubeVoxel } from './tubes'
 
 // Fillets as wide as this share of the thinner tube's radius, as the contest's jewelry tree had.
@@ -14,7 +14,7 @@ export const FILLET = 0.6
 export const JOINT = 0.5
 // Smooth tubes' MultiPipe settings to start with: Joint size 0.5, rings spaced by Auto, no kinks (every bend flows
 // round), round caps, and the surface not fitted to the veins: the tubes as before these settings.
-export const PIPE: Required<PipeOptions> = { joint: JOINT, segment: 0, kink: 180, cap: 'round', fit: false, forks: 'graft', node: 0, round: false, ring: 4 }
+export const PIPE: Required<PipeOptions> = { joint: JOINT, segment: 0, kink: 180, cap: 'round', fit: false, forks: 'graft', node: 0, round: false, ring: 4, rhino: RHINO_PIPE }
 
 export type TubeStyle = 'subd' | 'voxel'
 export type SkinInput = { name: string; color: string; segs: Float64Array }

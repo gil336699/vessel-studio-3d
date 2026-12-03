@@ -19,7 +19,7 @@
 // branch that leaves its tube where that tube is still inside the tube it leaves in turn, so far in that its face would
 // sit PUSH of its radii or more along from its fork, grows out of that tube instead, its first ring clear of both.
 import type { MeshData } from './mesh'
-import { multiPipe } from './multipipe'
+import { multiPipe, type MultiPipeOptions } from './multipipe'
 import { creaseNeighbours } from './polysub'
 
 // The radius of a long tube's limit surface over the radius of its square rings: between 0.648 (at a face's middle) and
@@ -186,7 +186,25 @@ export type ForkStyle = 'graft' | 'seam' | 'node' | 'rhino'
 // ring side but, by default, only as long as the branch is wide: a wide, short face, so the branch's tube starts flat
 // along its trunk. With Round joints the face is as long as it is wide, a square, and the tube starts round. It takes
 // more of the trunk, so crowded branches cross a little more (+2.5 % over 17 saved networks).
-export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean; ring?: 4 | 6 }
+// rhino: Forks: Rhino's own settings, MultiPipe's (Grasshopper) inputs. sizes: where NodeSize comes from: veins, each
+// point its own width (SizePoints at every point); one, NodeSize everywhere; gradient, two SizePoints at the network's
+// ends along axis, sized from and to (spread between as MultiPipe spreads them). kink in radians, as MultiPipe's.
+export type RhinoPipe = { sizes: 'veins' | 'one' | 'gradient'; nodeSize: number; axis: 'x' | 'y' | 'z'; from: number; to: number; endOffset: number; strutSize: number; segment: number; kink: number; cubeFit: number }
+export const RHINO_PIPE: RhinoPipe = { sizes: 'veins', nodeSize: 0.5, axis: 'x', from: 0.5, to: 1, endOffset: 1, strutSize: 1, segment: 0, kink: 0.6, cubeFit: 0 }
+export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean; ring?: 4 | 6; rhino?: RhinoPipe }
+// MultiPipe's inputs for a network from Forks: Rhino's settings: the gradient's two SizePoints at the network's ends
+// along its axis, in the middle across.
+export function rhinoOptions(segs: Float64Array, rhino: RhinoPipe, cap: CapType): MultiPipeOptions {
+  const base: MultiPipeOptions = { endOffset: rhino.endOffset, strutSize: rhino.strutSize, segment: rhino.segment, kink: rhino.kink, cubeFit: rhino.cubeFit, caps: cap }
+  if (rhino.sizes === 'one') return { ...base, nodeSize: rhino.nodeSize }
+  if (rhino.sizes !== 'gradient') return base
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
+  for (let s = 0; s + 7 < segs.length; s += 8) for (const o of [0, 3]) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], segs[s + o + a]); hi[a] = Math.max(hi[a], segs[s + o + a]) }
+  const ax = { x: 0, y: 1, z: 2 }[rhino.axis], mid = lo.map((l, a) => (l + hi[a]) / 2)
+  const a = [...mid], b = [...mid]
+  a[ax] = lo[ax]; b[ax] = hi[ax]
+  return { ...base, sizePoints: { points: [...a, ...b], sizes: [rhino.from, rhino.to] } }
+}
 // A shared-seam fork's veins: the thinnest at least this share of the widest.
 export const SEAM_BALANCE = 0.6
 // A node patch's veins all leave at least this far apart (radians), the thinnest at least NODE_BALANCE of the widest.
@@ -196,8 +214,7 @@ export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, join
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
   if (options.forks === 'rhino') {
-    const kink = options.kink ?? 180
-    const { net, stats } = multiPipe(segs, { endOffset: options.joint ?? 0, segment: options.segment ?? 0, kink: kink >= 180 ? Math.PI : (kink * Math.PI) / 180, caps: options.cap ?? 'round' })
+    const { net, stats } = multiPipe(segs, rhinoOptions(segs, options.rhino ?? RHINO_PIPE, options.cap ?? 'round'))
     return { net, stats: { limbs: stats.tubes, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0, seams: 0 } }
   }
   // A first look finds the short bridges that run on into a vein at a fork instead; then the net is built.
