@@ -349,6 +349,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
         <RangeField label="Tip width" value={s.tipWidth} min={LIMITS.tipWidth[0]} max={Math.min(LIMITS.tipWidth[1], 10)} step={0.05} digits={2} suffix="mm" tip="The width of the finest veins, at their tips." onChange={tipWidth => change({ tipWidth }, 'tipWidth')} />
         <RangeField label="Widest" value={s.maxWidth} min={LIMITS.maxWidth[0]} max={Math.min(LIMITS.maxWidth[1], 30)} step={0.05} digits={2} suffix="mm" unavailable={s.widthRule === 'even' && 'Even widths use the tip width everywhere.'} tip="The widest a vein can be, near the roots." onChange={maxWidth => change({ maxWidth }, 'maxWidth')} />
         <RangeField label="Murray exponent" value={s.exponent} min={LIMITS.exponent[0]} max={LIMITS.exponent[1]} step={0.05} digits={2} unavailable={s.widthRule === 'even' && 'Even widths don’t use it.'} tip="Lower thickens veins faster toward the roots; 3 is blood vessels’ value." onChange={exponent => change({ exponent }, 'exponent')} />
+        <RangeField label="Length taper" value={s.lengthTaper} min={LIMITS.lengthTaper[0]} max={LIMITS.lengthTaper[1]} step={0.01} digits={2} unavailable={s.widthRule === 'even' && 'Even widths don’t taper.'} tip="How much a vein narrows along its length, not only at forks: each segment of vein counts as this many ends. 0 keeps a vein one width from fork to fork; higher narrows it a little at every point, smoothly, as Grasshopper’s MultiPipe trees look. Murray’s law still holds at every fork." onChange={lengthTaper => change({ lengthTaper }, 'lengthTaper')} />
       </>}
       {thinnest < RESIN_MIN
         ? <p className="hint warning">Tubes under {RESIN_MIN} mm wide are too thin to print on most printers.</p>
@@ -369,6 +370,12 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
           { value: 'one', label: 'One size', tip: 'One NodeSize everywhere, and no SizePoints.' },
           { value: 'gradient', label: 'Gradient', tip: 'NodeSize grows evenly from one end of the network to the other along an axis: a SizePoint at every point, each its own size.' },
         ]} />
+        <Segmented<RhinoPipe['curves']> label="Curves" value={rp.curves} onChange={curves => setRhino({ curves })} unavailable={forSmooth} options={[
+          { value: 'spline', label: 'Spline', tip: 'Each vein as a smooth curve through every point it grew through, with points along it spaced for MultiPipe: smooth tubes. Forks, tips and kinks stay where they are.' },
+          { value: 'grown', label: 'As grown', tip: 'The veins as they grew, a point every segment. MultiPipe puts a ring at each point and turns it with the bend there, so the tubes come out lumpy.' },
+        ]} />
+        {rp.curves === 'spline' && <RangeField label="Ring spacing" value={rp.spacing} min={1} max={6} step={0.1} digits={1} suffix="× radius" unavailable={forSmooth}
+          tip="How far apart the spline’s points are, in tube radii, so each tube’s rings are spaced to its own width; closer where a vein turns more than 15°. 2.4 makes square faces." onChange={spacing => setRhino({ spacing })} />}
         {rp.sizes === 'one' && <RangeField label="NodeSize" value={rp.nodeSize} min={0.05} max={10} step={0.05} digits={2} suffix="mm" unavailable={forSmooth}
           tip="MultiPipe’s NodeSize: the tubes’ radius at every node and point. 0.5 is its default." onChange={nodeSize => setRhino({ nodeSize })} />}
         {rp.sizes === 'gradient' && <>

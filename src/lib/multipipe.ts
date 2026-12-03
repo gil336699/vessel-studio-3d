@@ -395,15 +395,30 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
   const centroid = (ring: number[]): V3 => { const c: V3 = [0, 0, 0]; for (const i of ring) for (let q = 0; q < 3; q++) c[q] += pt(i)[q] / ring.length; return c }
   // A ring of m points round c, square to t, ρ out, its first point along e (square to t); mitred across the plane
   // whose normal is mt (a bend's halfway plane), when given.
-  const ring = (c: V3, t: V3, e: V3, m: number, rho: number, mt?: V3) => {
-    const e2 = cross(t, e), out: number[] = []
+  const ringPts = (c: V3, t: V3, e: V3, m: number, rho: number, mt?: V3) => {
+    const e2 = cross(t, e), out: V3[] = []
     for (let k = 0; k < m; k++) {
       const th = (2 * Math.PI * k) / m
       let p = add(add(c, e, rho * Math.cos(th)), e2, rho * Math.sin(th))
       if (mt) { const off = sub(p, c), s = dot(off, mt) / Math.max(1e-6, dot(t, mt)); p = add(p, t, -s) }
-      out.push(P(p))
+      out.push(p)
     }
     return out
+  }
+  const ring = (c: V3, t: V3, e: V3, m: number, rho: number, mt?: V3) => ringPts(c, t, e, m, rho, mt).map(P)
+  // The way halfway, by angle round the axis (c, t), between the closest two points of two rings (or a ring and a
+  // mouth), one from each: the sum of their radial vectors. Of pairs equally close in angle (within 1e-4), the pair
+  // closest in space.
+  const between = (c: V3, t: V3, A: V3[], B: V3[]): V3 => {
+    const e = perp(t), e2 = cross(t, e), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+    const polar = (p: V3) => { const d = sub(p, c), x = dot(d, e), y = dot(d, e2); return { a: Math.atan2(y, x), r: Math.hypot(x, y), p } }
+    const pa = A.map(polar), pb = B.map(polar), pairs: { d: number; gap: number; v: V3 }[] = []
+    for (const x of pa) for (const y of pb) {
+      const b = x.a + wrap(y.a - x.a)
+      pairs.push({ d: Math.abs(wrap(y.a - x.a)), gap: len(sub(x.p, y.p)), v: [x.r * Math.cos(x.a) + y.r * Math.cos(b), x.r * Math.sin(x.a) + y.r * Math.sin(b), 0] })
+    }
+    const dMin = Math.min(...pairs.map(q => q.d)), best = pairs.filter(q => q.d <= dMin + 1e-4).sort((x, y) => x.gap - y.gap)[0]
+    return unit(add(add([0, 0, 0], e, best.v[0]), e2, best.v[1]))
   }
   const ringCounts: Record<number, number> = {}
   for (const run of runs) {
@@ -411,7 +426,8 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     const startNode = isNode(v0), endNode = isNode(v1) && run.length > 1
     const mA = startNode ? mouthOf.get(`${v0}>${run[1]}`)! : null
     const mB = endNode ? mouthOf.get(`${v1}>${run[run.length - 2]}`)! : null
-    const m = mA && mB ? Math.min(mA.length, mB.length) : mA ? mA.length : mB ? mB.length : 4
+    // A tube's rings: as many points as its mouths have (the fewer), on a single segment; 4 along a run with points.
+    const m = run.length > 2 ? 4 : mA && mB ? Math.min(mA.length, mB.length) : mA ? mA.length : mB ? mB.length : 4
     ringCounts[m] = (ringCounts[m] ?? 0) + 1
     // Arc length along the run, and where the loops go.
     const S = [0]
@@ -451,15 +467,17 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     }
     options.trace?.push({ from: [...X[v0]], to: [...X[v1]], length: L, points: run.length, reachA: mA ? rA : -1, reachB: mB ? rB : -1, loops: [sA, sB].filter((x): x is number => x !== null) })
     // Stations: the first loop or tip, the points of the run, the last loop or tip.
-    type Station = { c: V3; t: V3; r: number; mitre?: V3; tip?: boolean }
+    type Station = { c: V3; t: V3; r: number; mitre?: V3; tip?: boolean; bend?: V3; loop?: 'A' | 'B'; fill?: boolean }
     const st: Station[] = []
-    if (sA !== null) { const q = pointAt(sA); st.push({ c: q.c, t: q.t, r: q.r }) }
+    if (sA !== null) { const q = pointAt(sA); st.push({ c: q.c, t: q.t, r: q.r, loop: 'A' }) }
     if (!mA) st.push({ c: X[v0], t: dA, r: (R[v0] + R[run[1]]) / 2 })
     for (let q = 1; q + 1 < run.length; q++) {
       const tin = unit(sub(X[run[q]], X[run[q - 1]])), tout = unit(sub(X[run[q + 1]], X[run[q]]))
-      st.push({ c: X[run[q]], t: tin, r: R[run[q]], mitre: unit(add(tin, tout)) })
+      // A point's ring points one corner along the way the curve bends there, as Rhino's does.
+      const k = add(tout, tin, -dot(tout, tin))
+      st.push({ c: X[run[q]], t: tin, r: R[run[q]], mitre: unit(add(tin, tout)), ...(len(k) > 1e-9 ? { bend: unit(k) } : {}) })
     }
-    if (sB !== null) { const q = pointAt(sB); st.push({ c: q.c, t: q.t, r: q.r }) }
+    if (sB !== null) { const q = pointAt(sB); st.push({ c: q.c, t: q.t, r: q.r, loop: 'B' }) }
     if (!mB) st.push({ c: X[v1], t: unit(sub(X[v1], X[run[run.length - 2]])), r: (R[v1] + R[run[run.length - 2]]) / 2, tip: true })
     if (!mA && st.length) st[0].tip = true
     // Segment: a gap between two stations (neither a tip) longer than it gets evenly spaced rings.
@@ -468,7 +486,7 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
         const a = st[q], b = st[q + 1], d = len(sub(b.c, a.c))
         if (a.tip || b.tip || d <= segment + 1e-9) continue
         const n = Math.ceil(d / segment - 1e-9), fill: Station[] = []
-        for (let k = 1; k < n; k++) { const f = k / n; fill.push({ c: add(a.c, sub(b.c, a.c), f), t: unit(sub(b.c, a.c)), r: a.r + (b.r - a.r) * f }) }
+        for (let k = 1; k < n; k++) { const f = k / n; fill.push({ c: add(a.c, sub(b.c, a.c), f), t: unit(sub(b.c, a.c)), r: a.r + (b.r - a.r) * f, fill: true }) }
         st.splice(q + 1, 0, ...fill); q += fill.length
       }
     }
@@ -518,10 +536,27 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
       const off = angles.map((a, k) => a - step * k)
       phase = off.reduce((acc, o) => acc + off[0] + wrap(o - off[0]), 0) / off.length
     }
-    const rings = st.map((s, q) => {
-      const e2 = cross(s.t, frames[q]), eq = add(add([0, 0, 0], frames[q], Math.cos(phase)), e2, Math.sin(phase))
-      return ring(s.c, s.t, unit(eq), m, strutSize * ringRadius(m, s.r), s.mitre)
+    // Each ring's first point:
+    //  - at a point of the curve that bends, along the bend;
+    //  - a node's loop next to such a point: halfway between the mouth and that point's ring (as between two mouths);
+    //  - otherwise the first ring takes the turn the mouths set, and the rest the ring before's, carried on without twist.
+    const firsts: V3[] = []
+    const rho = (s: Station) => strutSize * ringRadius(m, s.r)
+    const bentRing = (k: number) => { const s = st[k]; return s?.bend ? ringPts(s.c, s.t, s.bend, m, rho(s), s.mitre) : null }
+    const beside = (q: number, d: number) => { let k = q + d; while (st[k]?.fill) k += d; return bentRing(k) }
+    st.forEach((s, q) => {
+      if (s.bend) { firsts.push(s.bend); return }
+      const next = s.loop === 'A' ? beside(q, 1) : s.loop === 'B' ? beside(q, -1) : null
+      if (next) { const mouth = (s.loop === 'A' ? mA : mB)!.map(pt); firsts.push(s.loop === 'A' ? between(s.c, s.t, mouth, next) : between(s.c, s.t, next, mouth)); return }
+      if (!q) { const e2 = cross(s.t, frames[0]); firsts.push(unit(add(add([0, 0, 0], frames[0], Math.cos(phase)), e2, Math.sin(phase)))); return }
+      const a = st[q - 1], v1x = sub(s.c, a.c), c1 = dot(v1x, v1x)
+      let r = firsts[q - 1], tl = a.t
+      if (c1 > 1e-18) { r = reflect(r, v1x, c1); tl = reflect(tl, v1x, c1) }
+      const v2 = sub(s.t, tl), c2 = dot(v2, v2)
+      if (c2 > 1e-18) r = reflect(r, v2, c2)
+      firsts.push(unit(add(r, s.t, -dot(r, s.t))))
     })
+    const rings = st.map((s, q) => ring(s.c, s.t, firsts[q], m, rho(s), s.mitre))
     // Bands: start mouth to the first ring, ring to ring, last ring to the end mouth; mouths joined directly when there's
     // no ring between them.
     const seq: number[][] = []

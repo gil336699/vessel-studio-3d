@@ -21,6 +21,7 @@
 import type { MeshData } from './mesh'
 import { multiPipe, type MultiPipeOptions } from './multipipe'
 import { creaseNeighbours } from './polysub'
+import { SPLINE_FIT, splineCurves } from './splinecurves'
 
 // The radius of a long tube's limit surface over the radius of its square rings: between 0.648 (at a face's middle) and
 // 0.667 (at a ring's corner); this middle value keeps the width within 1.5 %.
@@ -190,8 +191,9 @@ export type ForkStyle = 'graft' | 'seam' | 'node' | 'rhino'
 // point its own width (SizePoints at every point); one, NodeSize everywhere; gradient, two SizePoints at the network's
 // a SizePoint at every point, sized evenly from `from` at the network's start along axis to `to` at its end (two
 // SizePoints alone would split the network in two, as MultiPipe spreads them). kink in radians, as MultiPipe's.
-export type RhinoPipe = { sizes: 'veins' | 'one' | 'gradient'; nodeSize: number; axis: 'x' | 'y' | 'z'; from: number; to: number; endOffset: number; strutSize: number; segment: number; kink: number; cubeFit: number }
-export const RHINO_PIPE: RhinoPipe = { sizes: 'veins', nodeSize: 0.5, axis: 'x', from: 0.5, to: 1, endOffset: 1, strutSize: 1, segment: 0, kink: 0.6, cubeFit: 0 }
+// curves: the veins as grown, or a spline through them with points `spacing` tube radii apart (lib/splinecurves).
+export type RhinoPipe = { sizes: 'veins' | 'one' | 'gradient'; nodeSize: number; axis: 'x' | 'y' | 'z'; from: number; to: number; endOffset: number; strutSize: number; segment: number; kink: number; cubeFit: number; curves: 'grown' | 'spline'; spacing: number }
+export const RHINO_PIPE: RhinoPipe = { sizes: 'veins', nodeSize: 0.5, axis: 'x', from: 0.5, to: 1, endOffset: 1, strutSize: 1, segment: 0, kink: 0.6, cubeFit: 0, curves: 'spline', spacing: SPLINE_FIT.spacing }
 export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean; ring?: 4 | 6; rhino?: RhinoPipe }
 // MultiPipe's inputs for a network from Forks: Rhino's settings: the gradient's SizePoints at every point.
 export function rhinoOptions(segs: Float64Array, rhino: RhinoPipe, cap: CapType): MultiPipeOptions {
@@ -219,7 +221,9 @@ export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, join
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
   if (options.forks === 'rhino') {
-    const { net, stats } = multiPipe(segs, rhinoOptions(segs, options.rhino ?? RHINO_PIPE, options.cap ?? 'round'))
+    const rp = options.rhino ?? RHINO_PIPE
+    const curves = rp.curves === 'spline' ? splineCurves(segs, { spacing: rp.spacing, turn: SPLINE_FIT.turn, kink: rp.kink }) : segs
+    const { net, stats } = multiPipe(curves, rhinoOptions(curves, rp, options.cap ?? 'round'))
     return { net, stats: { limbs: stats.tubes, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0, seams: 0 } }
   }
   // A first look finds the short bridges that run on into a vein at a fork instead; then the net is built.

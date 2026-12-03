@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.20.0 2026-12-03
+
+- **Forks: Rhino builds grown veins as Rhino does.** 1.19.0 turned the rings differently from Rhino along bent veins, so forks on grown networks came out twisted and folded. On the bean grown with 100 attractors it built 14 % of Rhino's control points, and at 600 attractors 42 %; now 99.5 % and 98.4 %, and 98–100 % on 12 small networks (bean, organ vessels, coral and tree at 100, 200 and 400 attractors). A ring at a point where a vein bends now points one corner along the bend, a fork's first ring next to such a point turns halfway between the fork and that ring, and a vein with points along it has 4-point rings. Forks of four veins still differ in places.
+- **Curves: Spline** (Surface tab, Forks: Rhino, on to start). MultiPipe puts a ring at every point of a curve, so grown veins, with a point every segment, made lumpy tubes. Each vein now runs through a smooth curve that passes through every point it grew through, with points spaced for MultiPipe, so the tubes are smooth; forks, tips and kinks stay where they are. Rhino's MultiPipe, given the same curves, builds the same net. On the bean at 100 attractors, 560,192 triangles rather than 633,728. **As grown** builds what 1.19.0 built.
+- **Ring spacing** (with Spline): how far apart the rings are, in tube radii, closer where a vein turns more than 15°. 2.4, to start, makes square faces.
+- **Length taper** (Surface tab, Sizes, with Murray's law): veins narrow a little at every point, not only at forks, as Grasshopper's smooth MultiPipe trees look, and Murray's law still holds at every fork. Each point's flow counts the vein beyond it as well as the tips (0.2: about 3 % narrower a point). It starts at 0, the widths of 1.19.0: with Grafted forks, 0.1 or more splits the Tree preset with Loops into 2–3 pieces. Forks: Rhino stays one piece.
+
 ## 1.19.0 2026-12-02
 
 - **Forks: Rhino** (Surface tab, Smooth tubes). The whole net is built as Rhino's MultiPipe (the Grasshopper component) builds it: its nodes, rings, loops, bands and caps, point for point. Tested against Rhino 9's own MultiPipe on 1,440 results (10 networks × NodeSize, EndOffset, StrutSize, Segment and Caps): 1,152 match to 0.0001 mm in every point and face, and the smooth surface passes every control point where Rhino's does, to 0.000001 mm. Random forks of three veins match 100 of 100, tapered ones 44 of 44. Busier forks match less often (four veins: 45 of 104), and perfectly symmetric ones can break ties another way.

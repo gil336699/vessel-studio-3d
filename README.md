@@ -9,7 +9,7 @@ Vessel Studio 3D is a browser app that grows blood vessels, roots, coral and tre
 - **Min rise** makes every vein climb at least a set angle, as a plant holds its branches at an angle to gravity, so the veins print with no supports. Measurements shows how a design prints: its flattest rise, its balance, its footprint and its height.
 - **Smooth centre lines, Smooth taper and Fillets** give a grown tree clean joints, like Rhino's MultiPipe: veins without zig-zag, an even taper, and collars where branches leave their trunks.
 - Use one of seven built-in models, or open your own STL, or shape a tree in **Tree mode**: a Fir, Goblet or Round crown from a few measurements, with roots across the bed, set up to print with no supports.
-- **Forks: Rhino** builds the tubes exactly as Rhino's MultiPipe (the Grasshopper component) does, with its own inputs: SizePoints, NodeSize, EndOffset, StrutSize, Segment, KinkAngle, CubeFit and Caps.
+- **Forks: Rhino** builds the tubes exactly as Rhino's MultiPipe (the Grasshopper component) does, with its own inputs: SizePoints, NodeSize, EndOffset, StrutSize, Segment, KinkAngle, CubeFit and Caps. It first runs each vein through a smooth spline, with rings spaced to the tube's width, so grown veins make smooth tubes (1.20.0).
 - **Curves first, then the surface.** The veins are a network of curves, drawn as lines with a dot at each node, where three or more meet, and a ring at each open end. Refine them (smooth, resample and bevel them, compare them with the curves as they grew, and check and clean them up in one click), then turn on the **Surface**: smooth SubD tubes built round the curves as Rhino's MultiPipe builds them, with its settings (Node, Strut and End size, Joint size, Segment, Kink angle, Cap type, Fit and the subdivision level). It builds again as you change them, or the curves.
 - Export the veins to print as smooth SubD tubes, like Rhino's MultiPipe, or as one solid that never crosses itself (STL, OBJ, or 3MF with a coloured part for each system). Export the smooth tubes as NURBS solids for CAD apps (STEP), their SubD net, all quads, to keep editing them in Rhino, Blender or Fusion (OBJ), the centre lines with their widths (OBJ), or a picture (PNG).
 
@@ -501,6 +501,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Width rule | Murray's law, from the tip width at every end; Even; or Node and strut. |
 | Tip width, Widest | 0.05–10 mm and 0.05–30 mm: the finest veins, and a cap on the widest. |
 | Murray exponent | 1.5–4. 3 is blood vessels' value; lower thickens veins faster toward the roots. |
+| Length taper | 0–1, 0 to start. With Murray's law, each segment of vein beyond a point counts as this many tips: a vein narrows a little at every point, not only at forks, and Murray's law still holds at every fork. 0 gives the stepped widths of 1.19.0. |
 | Node size, Strut size, End size | With Node and strut: MultiPipe's radii, 0.025–15 mm, where three veins or more meet, along the veins between, and at open ends (tips and roots). A strut eases from a node's or an end's size to its own within twice the bigger of the two. 0.75, 0.6 and 0.5 mm at the 100 mm reference. |
 | Joint size | Smooth tubes, 0–1, 0.5 to start. How soft the forks are, as MultiPipe's EndOffset. |
 | Forks | Smooth tubes: Grafted or Shared. Grafted, the start: the straightest pair of veins runs on through each fork, and the other vein grows out of its side. Shared: a fork of three veins of like width, with room round it, has its three tubes end at it and share their last rings; other forks graft. |
@@ -602,6 +603,8 @@ These rules make it fast and repeatable:
 | KinkAngle | In radians: a curve bending sharper than this at a point gets a node there. | 0.6 |
 | CubeFit | A node whose veins each leave through their own face of a cube, near enough square, is built as that cube. | 0 |
 | Caps | None, Round, or Flat (a sharp rim). | Round |
+| Curves | Spline: each vein as a smooth curve through every point it grew through, with points spaced for MultiPipe; forks, tips and kinks stay put. As grown: a point every segment, as 1.19.0. | Spline |
+| Ring spacing | With Spline: the points this many tube radii apart, closer where a vein turns more than 15°. 2.4 makes square faces. | 2.4 |
 
 **Against Rhino 9's MultiPipe** (to 0.0001 mm, every point and face):
 
@@ -612,8 +615,27 @@ These rules make it fast and repeatable:
 | Random forks of 4 veins | 45 of 104 |
 | CubeFit: tees at every angle and CubeFit, corners, bends, 3D tees | 125 of 125 |
 | Loops: three node shapes, seven EndOffsets, struts stepped | 7,192 of 7,224 (the rest exact ties) |
+| An attractor lattice, decoded from a Grasshopper picture: 8 × 8 lines, sizes by distance to a point, flat caps, 7 settings | 7 of 7 |
 
 The 288 sweep results that differ are a symmetric eight-vein fork, where Rhino breaks a tie another way, and a tree, where one of its 16 bands puts its two triangles one point over. The smooth surface passes each control point where Rhino's does, to 0.000001 mm. Every one of the 17 saved networks closes, and its STEP is one valid closed solid in OpenCascade. Grown networks cross themselves more than with Grafted (1,450,342 crossing pairs over 17 networks, against 282,445), as Rhino's own MultiPipe does.
+
+### Curves for MultiPipe and Length taper (1.20.0)
+
+![Five ways to prepare the same grown veins for Rhino's MultiPipe, each built by Rhino 9: raw veins make lumpy tubes; a resampled polyline is cleaner; a cubic spline through the grown points, spaced to the tube's width, is smooth and keeps Murray's widths (picked, in green); one curve a vein is smoothest but its twigs flare.](docs/rhino-curves.jpg)
+
+MultiPipe puts a ring at every point of a curve and turns it with the bend there, so grown veins, with a point every segment, made lumpy tubes. **Curves: Spline** runs each vein through a cubic spline that passes through every point it grew through, then spaces points along it by the tube's own width (**Ring spacing**), so the tubes come out smooth. Given the same splined curves, Rhino's MultiPipe builds the same net as ours.
+
+**On grown networks** (Veins sizes, against Rhino 9 given a SizePoint at every point): 1.19.0 turned the rings differently from Rhino along bent veins. A ring at a point where a vein bends points one corner along the bend; a fork's first ring next to such a point turns halfway between the fork's mouth and that ring; and a vein with points along it has 4-point rings, whatever its fork's mouth.
+
+| Network | Rhino's control points we build, 1.19.0 → 1.20.0 |
+| --- | --- |
+| Bean, 100 attractors | 14 % → 99.5 % |
+| Bean, 600 attractors | 42 % → 98.4 % |
+| Bean, organ vessels, coral and tree at 100, 200 and 400 attractors (12) | 98–100 % |
+
+The rest are at forks of four veins, and at some bands from a 5-point mouth to a 4-point ring. On the bean at 100 attractors, Spline builds 560,192 triangles where As grown builds 633,728.
+
+**Length taper** (Surface tab, Sizes) makes Murray's widths smooth, as Grasshopper's MultiPipe trees look. Each point's flow counts the tips beyond it plus the vein beyond it, so a vein narrows a little at every point (0.2: about 3 % a point), and the flows still add up at every fork. With Grafted forks, Length taper of 0.1 or more splits the Tree preset with Loops into 2–3 pieces, so it starts at 0; Forks: Rhino stays one piece.
 
 ## Known limits
 

@@ -56,7 +56,7 @@ export function veinView(net: VeinNet, s: Settings, opts: { separate?: boolean; 
   // Trimming needs joins to keep: before the trees meet, every end is a dead end, and trimming would leave nothing.
   let keep = joining(s) && s.trim && net.links.length > 0 ? trimDeadEnds(net.parent, n, net.links) : null
   if (opts.settled !== false && !joining(s) && (s.loops ? s.tidy : s.tidyOpen)) keep = pruneStubs(net.parent, n, net.joins, s.stubSegments, net.fixed, keep)
-  let widths = s.widthRule === 'pipe' ? pipeWidths(net.x, net.y, net.z, net.parent, n, net.joins, net.links, pipeSizes(s), keep) : veinWidths(net.parent, n, widthSettings(s), keep)
+  let widths = s.widthRule === 'pipe' ? pipeWidths(net.x, net.y, net.z, net.parent, n, net.joins, net.links, pipeSizes(s), keep) : veinWidths(net.parent, n, widthSettings(s), keep, net)
   let narrowed = 0, closest = Infinity
   if (interweaving(s) && opts.separate !== false) {
     const sep = separateWidths(net.x, net.y, net.z, net.parent, net.sys, n, widths, s.gap)
