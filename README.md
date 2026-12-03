@@ -640,10 +640,10 @@ These rules make it fast and repeatable:
 
 | Test | Exact |
 | --- | --- |
-| Sweep: 10 networks × NodeSize 0.5, 1 × EndOffset 0–2 × StrutSize 0.5–1.5 × Segment 0, 2 × Caps | 1,152 of 1,440 |
+| Sweep: 10 networks × NodeSize 0.5, 1 × EndOffset 0–2 × StrutSize 0.5–1.5 × Segment 0, 2 × Caps | 1,296 of 1,440 |
 | Random forks of 3 veins / of 3 tapered veins | 100 of 100 / 44 of 44 |
-| Random forks of 4 veins | 101 of 104 (88 in 1.20.3) |
-| Random forks of 5 to 8 veins | 314 of 396 (270 in 1.21.1) |
+| Random forks of 4 veins | 103 of 104 (101 in 1.21.2) |
+| Random forks of 5 to 8 veins | 336 of 396 (314 in 1.21.2, 270 in 1.21.1) |
 | Forks of 4 veins tipped just out of flat, at three NodeSizes and strut lengths | 67 of 69 (the rest 0.00014 mm off) |
 | CubeFit: tees at every angle and CubeFit, corners, bends, 3D tees | 125 of 125 |
 | Loops: three node shapes, seven EndOffsets, struts stepped | 7,192 of 7,224 (the rest exact ties) |
@@ -651,9 +651,9 @@ These rules make it fast and repeatable:
 
 Forks of four or more veins (1.20.3): a fork whose hull corners fuse into two poles shared by every vein keeps those poles where fusing put them; every seam and side point is aimed at its edge's two corners as they were before fusing; and veins whose tips lie within 0.001 of their best-fit plane are built as a flat fork, as Rhino's plane fit allows, each seam at the height of the vein before it. From 1.20.4 a side takes its point only where that point lies more than ρ from both its corners, as Rhino leaves out short edges, and corners fuse edge by edge in order of their two veins, each at the midpoint of the two it joins. Rhino's own result depends on the order the veins come in where corners fused; the forks that still differ are mostly forks of 5 to 8 veins where Rhino fuses in another order.
 
-The 288 sweep results that differ are two shallow branches, whose seam Rhino puts 7.6 ρ out, past the 6 ρ that 1.21.1 keeps a node's points within against spikes, and a tree, where one of its 16 bands puts its two triangles one point over. The six-vein fork, once taken for a tie Rhino breaks another way, follows Rhino's fusing walk (1.21.2): vein by vein in their given order, round each clockwise from its first-listed neighbour. The smooth surface passes each control point where Rhino's does, to 0.000001 mm. Every one of the 17 saved networks closes, and its STEP is one valid closed solid in OpenCascade. Grown networks cross themselves more than with Grafted (1,450,342 crossing pairs over 17 networks, against 282,445), as Rhino's own MultiPipe does.
+The 144 sweep results that differ are a tree, where one of its 16 bands puts its two triangles one point over. The six-vein fork, once taken for a tie Rhino breaks another way, follows Rhino's fusing walk (1.21.2): vein by vein in their given order, round each clockwise from its first-listed neighbour. The smooth surface passes each control point where Rhino's does, to 0.000001 mm. Every one of the 17 saved networks closes, and its STEP is one valid closed solid in OpenCascade. Grown networks cross themselves more than with Grafted (1,450,342 crossing pairs over 17 networks, against 282,445), as Rhino's own MultiPipe does.
 
-**A node's reach (1.21.1).** A node puts its seams, sides and hull corners at ρ over the sine of an angle between its veins, so two veins leaving almost side by side, or a vein folding back, threw a point far out: 28 ρ at 4°. Every such point now stays within 6 ρ of its node. Rhino's own nodes, as these tests decode them, reach past 5.5 ρ and none past 6, so all the results above are unchanged; caps of 4, 5 and 5.5 each broke some. Of the 8 presets grown to the end, Lattice's farthest point came in from at least 99 radii to 1.9, Join's from 6.3 to 4.3, and the other six are unchanged.
+**A node's reach (1.21.1).** A node puts its seams, sides and hull corners at ρ over the sine of an angle between its veins, so two veins leaving almost side by side, or a vein folding back, threw a point far out: 28 ρ at 4°. Every such point now stays within 8 ρ of its node (1.21.3; 1.21.1 kept them within 6 ρ). Rhino's own nodes reach 7.6 ρ (two nearly parallel branches in the test sweep) and 7.1 ρ (450 random hull forks of 4 to 8 veins), so 8 ρ leaves every node these tests decode as Rhino builds it; 6 ρ made those two branches differ on all 144 of their settings, and 24 random forks. The Voronoi box lattice from Remesh Studio reaches 1.5 mm out of its box (0.9 mm at 6 ρ, 13.4 mm with no cap). Measured with 6 ρ in 1.21.1: of the 8 presets grown to the end, Lattice's farthest point came in from at least 99 radii to 1.9, Join's from 6.3 to 4.3, and the other six were unchanged.
 
 ### Curves for MultiPipe and Length taper (1.20.0)
 

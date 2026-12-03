@@ -48,9 +48,10 @@ const angle = (a: V3, b: V3) => Math.acos(Math.max(-1, Math.min(1, dot(unit(a), 
 // the sine of an angle (half the angle between two veins, a corner's angle to its veins), which grows without end as
 // two veins leave the node side by side or a vein folds back on itself: two veins 4° apart put a seam 28 ρ out, a spike
 // through everything round it (a Voronoi lattice in Remesh Studio grew a 36 mm cone so). A seam sits 2.6 ρ out at a 45°
-// fork and 6 ρ at 19°; the Rhino nodes the tests decode reach past 5.5 ρ, none past 6. So the cap leaves every node
-// as Rhino builds it and stops only the spikes.
-export const NODE_REACH = 6
+// fork and 8 ρ at 14°. Rhino's own nodes reach 7.6 ρ (two nearly parallel branches in the test sweep) and 7.1 ρ (450
+// random hull forks); 8 ρ leaves every one as Rhino builds it (1.21.3: 6 ρ, from 1.21.1, made those differ) and still
+// stops the spikes: the Voronoi box lattice reaches 1.5 mm out of its box, against 13.4 mm with no cap.
+export const NODE_REACH = 8
 // ρ over the sine s, kept within NODE_REACH ρ.
 const capped = (rho: number, s: number) => rho / Math.max(1 / NODE_REACH, s)
 // A ring of m points whose SubD limit is a circle of radius r: its B-spline passes (4 + 2 cos(2π/m)) / 6 of the way out.

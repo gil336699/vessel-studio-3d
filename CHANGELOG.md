@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.3 2026-12-03
+
+- **Forks: Rhino lets a node's points reach 8 ρ, as far as Rhino's own go.** 1.21.1 kept every point within 6 ρ of its node, to stop spikes where two veins leave side by side; Rhino itself puts a seam 7.6 ρ out between two nearly parallel branches, and up to 7.1 ρ in random forks, so 6 ρ made those differ. Now they match: the test sweep's two nearly parallel branches on all 144 settings (sweep 1,152 → 1,296 of 1,440), random forks of 4 to 8 veins 415 → 439 of 500.
+- Spikes are still stopped: the Voronoi box lattice from Remesh Studio reaches 1.5 mm out of its box (0.9 mm with 6 ρ, 13.4 mm with no limit).
+
 ## 1.21.2 2026-12-03
 
 - **Forks: Rhino fuses a fork's close corners in Rhino's own order.** Rhino goes through the veins in the order they're listed, and round each one clockwise from its first-listed neighbour, joining each pair of corners closer than ρ at their midpoint; 1.20.4 went by vein pairs, which put corners joined in a chain elsewhere at many forks of five or more veins. Worked out from Rhino building 30 forks in 24 vein orders each: which edge of a chain it fuses first followed this walk in 560 of 560 cases.
