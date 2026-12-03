@@ -43,7 +43,7 @@ const azimuth = (t: V3, v: V3) => { const e1 = perp(t), e2 = cross(t, e1); retur
 
 // A node's points (relative to the node) and, for each vein leaving it, its mouth: point indices in order
 // anticlockwise round the vein's way out.
-type Node = { pts: V3[]; mouths: number[][] }
+type Node = { pts: V3[]; mouths: number[][]; kind?: string }
 
 // n: for two veins running straight on through each other, the seam goes square to them, turned a quarter round n
 // from a (the gap's own side).
@@ -104,22 +104,24 @@ function hull(D: V3[]) {
     const nn = cross(sub(D[b], D[a]), sub(D[c], D[a]))
     if (len(nn) < 1e-12) continue
     const n = unit(nn), s = D.map(d => dot(n, sub(d, D[a])))
+    // Each face's veins anticlockwise round its outward normal.
     if (s.every(x => x <= 1e-9)) faces.push({ f: [a, b, c], n })
-    else if (s.every(x => x >= -1e-9)) faces.push({ f: [a, b, c], n: [-n[0], -n[1], -n[2]] })
+    else if (s.every(x => x >= -1e-9)) faces.push({ f: [a, c, b], n: [-n[0], -n[1], -n[2]] })
   }
   return faces
 }
 
-function hullNode(D: V3[], rho: number): Node {
+function hullNode(D: V3[], rho: number, fuse = true): Node {
   const k = D.length
   // Corners: each hull face's normal, ρ from its veins.
-  const base = hull(D).map(({ f, n }) => {
+  const faces = hull(D)
+  const base = faces.map(({ f, n }) => {
     const a = Math.min(...f.map(i => angle(n, D[i])))
-    return { s: new Set(f), p: add([0, 0, 0], n, rho / Math.max(1e-6, Math.sin(a))), m: 1 }
+    return add([0, 0, 0], n, rho / Math.max(1e-6, Math.sin(a)))
   })
   // Fusing: neighbouring corners (sharing two veins) closer than ρ, nearest first, into one at their mean.
-  const cl = base.map(c => ({ s: new Set(c.s), p: c.p, sum: [...c.p] as V3, m: 1 }))
-  for (;;) {
+  const cl = base.map((p, q) => ({ s: new Set(faces[q].f), p, sum: [...p] as V3, m: 1, faces: [q] }))
+  while (fuse) {
     let best: [number, number, number] | null = null
     for (let a = 0; a < cl.length; a++) for (let b = a + 1; b < cl.length; b++) {
       let common = 0
@@ -130,59 +132,81 @@ function hullNode(D: V3[], rho: number): Node {
     }
     if (!best) break
     const [, a, b] = best, s = new Set([...cl[a].s, ...cl[b].s]), sum = add(cl[a].sum, cl[b].sum), m = cl[a].m + cl[b].m
-    cl[a] = { s, sum, m, p: [sum[0] / m, sum[1] / m, sum[2] / m] }
+    cl[a] = { s, sum, m, p: [sum[0] / m, sum[1] / m, sum[2] / m], faces: [...cl[a].faces, ...cl[b].faces] }
     cl.splice(b, 1)
   }
   // Fused into two poles shared by every vein: a pole node.
   if (cl.length === 2 && cl.every(c => c.s.size === k)) {
     const n = unit(sub(cl[0].p, cl[1].p))
-    return poleNode(D, n, (len(cl[0].p) + len(cl[1].p)) / 2, rho)
+    return { ...poleNode(D, n, (len(cl[0].p) + len(cl[1].p)) / 2, rho), kind: 'lune' }
   }
   const pts: V3[] = cl.map(c => c.p)
-  const member: number[][] = D.map((_, i) => cl.map((c, q) => (c.s.has(i) ? q : -1)).filter(q => q >= 0))
-  // Sides: consecutive corners round each vein; the vein across is the one lying in that gap.
-  const sides = new Map<string, { i: number; j: number; A: V3; B: V3; gap: Map<number, number> }>()
-  D.forEach((t, i) => {
-    const mine = member[i].slice().sort((p, q) => azimuth(t, pts[p]) - azimuth(t, pts[q]))
-    for (let q = 0; q < mine.length; q++) {
-      const pa = mine[q], pb = mine[(q + 1) % mine.length]
-      const a = azimuth(t, pts[pa]), g = ((azimuth(t, pts[pb]) - a + 4 * Math.PI) % (2 * Math.PI)) || 2 * Math.PI
-      const cand = [...cl[pa].s].filter(j => j !== i && cl[pb].s.has(j))
-      if (!cand.length) continue
-      const rel = (j: number) => (azimuth(t, D[j]) - a + 4 * Math.PI) % (2 * Math.PI)
-      const inside = cand.filter(j => rel(j) < g)
-      const j = (inside.length ? inside : cand).sort((x, y) => Math.abs(rel(x) - g / 2) - Math.abs(rel(y) - g / 2))[0]
-      const key = i < j ? `${i},${j}` : `${j},${i}`
-      if (!sides.has(key)) sides.set(key, { i: Math.min(i, j), j: Math.max(i, j), A: pts[pa], B: pts[pb], gap: new Map() })
-      sides.get(key)!.gap.set(i, g)
+  const clusterOf = new Map<number, number>()
+  cl.forEach((c, q) => c.faces.forEach(f => clusterOf.set(f, q)))
+  // The hull's edges: two veins and the two faces on either side. A side is an edge whose two faces' corners didn't
+  // fuse: it lies between those two corners, and only its two veins have it.
+  const edgeFaces = new Map<string, number[]>()
+  faces.forEach(({ f }, q) => { for (let a = 0; a < 3; a++) { const i = f[a], j = f[(a + 1) % 3], key = i < j ? `${i},${j}` : `${j},${i}`; (edgeFaces.get(key) ?? edgeFaces.set(key, []).get(key)!).push(q) } })
+  type Side = { i: number; j: number; A: V3; B: V3; gap: Map<number, number> }
+  const sides = new Map<string, Side>()
+  for (const [key, fs] of edgeFaces) {
+    if (fs.length !== 2) return fuse ? hullNode(D, rho, false) : hullNode(D.map((d, q) => unit(add(d, perp(d), 1e-6 * (q + 1)))), rho, false)
+    const ca = clusterOf.get(fs[0])!, cb = clusterOf.get(fs[1])!
+    if (ca === cb) continue
+    const [i, j] = key.split(',').map(Number)
+    sides.set(key, { i, j, A: pts[ca], B: pts[cb], gap: new Map() })
+  }
+  // Each vein's mouth, in the hull's own order round it: anticlockwise round its way out, the next face is the one
+  // across the edge coming into the vein in this face's own (anticlockwise) order. Corners fused into one taken once.
+  const ring: number[][] = [], ringEdges: string[][] = []
+  const faceWith = (i: number, j: number, not: number) => faces.findIndex(({ f }, q) => q !== not && f.includes(i) && f.includes(j))
+  for (let i = 0; i < k; i++) {
+    const first = faces.findIndex(({ f }) => f.includes(i))
+    const order: number[] = [], via: string[] = []
+    let q = first
+    do {
+      const f = faces[q].f, at = f.indexOf(i), y = f[(at + 2) % 3]
+      order.push(q); via.push(i < y ? `${i},${y}` : `${y},${i}`)
+      q = faceWith(i, y, q)
+      if (q < 0 || order.length > faces.length) return fuse ? hullNode(D, rho, false) : poleNode(D, perp(D[0]), rho, rho)
+    } while (q !== first)
+    const cs: number[] = [], es: string[] = []
+    order.forEach((q, t) => { const c = clusterOf.get(q)!; if (cs[cs.length - 1] !== c) { cs.push(c); es.push(via[t]) } else es[es.length - 1] = via[t] })
+    if (cs.length > 1 && cs[0] === cs[cs.length - 1]) { cs.pop(); es.pop() }
+    if (new Set(cs).size !== cs.length) return fuse ? hullNode(D, rho, false) : poleNode(D, perp(D[0]), rho, rho)
+    ring.push(cs); ringEdges.push(es)
+    // Each side's gap round this vein.
+    for (let t = 0; t < cs.length; t++) {
+      const side = sides.get(es[t]); if (!side) continue
+      const a = azimuth(D[i], pts[cs[t]]), g = ((azimuth(D[i], pts[cs[(t + 1) % cs.length]]) - a + 4 * Math.PI) % (2 * Math.PI)) || 2 * Math.PI
+      side.gap.set(i, g)
     }
-  })
-  const reach = (s: { i: number; j: number; A: V3; B: V3 }) => {
+  }
+  const reach = (s: Side) => {
     const seam = rho / Math.max(1e-6, Math.sin(angle(D[s.i], D[s.j]) / 2))
     const mid = len([(s.A[0] + s.B[0]) / 2, (s.A[1] + s.B[1]) / 2, (s.A[2] + s.B[2]) / 2])
     return { out: seam / Math.max(mid, 1e-9), far: seam / Math.max(len(s.A), len(s.B)) }
   }
   const split = new Set<string>()
   for (const [key, s] of sides) { const r = reach(s); if (r.out > 2.06 || r.far > 1.3) split.add(key) }
-  const count = D.map((_, i) => member[i].length + [...split].filter(key => sides.get(key)!.i === i || sides.get(key)!.j === i).length)
+  const count = D.map((_, i) => ring[i].length + [...split].filter(key => sides.get(key)!.i === i || sides.get(key)!.j === i).length)
   // A mouth still short of 4, vein by vein in order: every side whose gap round it is wider than 93°, then (if it's
   // still short) its farthest-out seams.
   const take = (key: string) => { const s = sides.get(key)!; split.add(key); count[s.i]++; count[s.j]++ }
   for (let i = 0; i < k; i++) {
     if (count[i] >= 4) continue
-    for (const [key, s] of sides) if (!split.has(key) && (s.gap.get(i) ?? 0) > (93 * Math.PI) / 180) take(key)
+    for (const [key, s] of sides) if (!split.has(key) && (s.i === i || s.j === i) && (s.gap.get(i) ?? 0) > (93 * Math.PI) / 180) take(key)
     while (count[i] < 4) {
       const opts = [...sides].filter(([key, s]) => !split.has(key) && (s.i === i || s.j === i)).sort((x, y) => reach(y[1]).out - reach(x[1]).out)
       if (!opts.length) break
       take(opts[0][0])
     }
   }
-  for (const key of split) {
-    const s = sides.get(key)!
-    pts.push(sidePoint(D[s.i], D[s.j], s.A, s.B, rho))
-    member[s.i].push(pts.length - 1); member[s.j].push(pts.length - 1)
-  }
-  return { pts, mouths: orderMouths(D, pts, member) }
+  const sideAt = new Map<string, number>()
+  for (const key of split) { const s = sides.get(key)!; pts.push(sidePoint(D[s.i], D[s.j], s.A, s.B, rho)); sideAt.set(key, pts.length - 1) }
+  // Mouths: the corners round each vein with the side points between them.
+  const mouths = ring.map((cs, i) => cs.flatMap((c, t) => (sideAt.has(ringEdges[i][t]) ? [c, sideAt.get(ringEdges[i][t])!] : [c])))
+  return { pts, mouths, kind: fuse ? 'hull' : 'hull-unfused' }
 }
 
 // Veins whose tips all lie in one plane (any two or three do): a pole node, its poles on the plane's normal r(k+1)/k
@@ -199,6 +223,7 @@ export function nodeOf(D: V3[], r: number): Node {
     if (!n) n = perp(D[0])
     const h0 = dot(n, D[0])
     if (k > 3 && !D.every(d => Math.abs(dot(n!, d) - h0) < 1e-6)) return hullNode(D, rho)
+    if (k > 3) return { ...poleNode(D, n, (r * (k + 1)) / k / Math.sqrt(1 - Math.min(0.999, Math.abs(h0)) ** 2), rho), kind: 'flat' }
   }
   const h = Math.min(0.999, Math.abs(dot(n, D[0])))
   return poleNode(D, n, (r * (k + 1)) / k / Math.sqrt(1 - h * h), rho)
