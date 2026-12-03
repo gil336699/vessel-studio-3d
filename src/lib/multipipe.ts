@@ -22,7 +22,9 @@ import type { QuadNet } from './subd'
 
 type V3 = [number, number, number]
 export type MultiPipeRun = { from: number[]; to: number[]; length: number; points: number; reachA: number; reachB: number; loops: number[] }
-export type MultiPipeOptions = { endOffset?: number; kink?: number; caps?: 'none' | 'round' | 'flat'; trace?: MultiPipeRun[] }
+// strutSize: the rings along the tubes (loops, points, tips) at this many times their radius; nodes keep theirs.
+// segment: no gap between two loops or points longer than this (0: any), filled with evenly spaced rings.
+export type MultiPipeOptions = { endOffset?: number; kink?: number; caps?: 'none' | 'round' | 'flat'; strutSize?: number; segment?: number; trace?: MultiPipeRun[] }
 export type MultiPipeStats = { nodes: number; tubes: number; triangles: number; faces: number; rings: Record<number, number> }
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -67,15 +69,18 @@ function orderMouths(D: V3[], pts: V3[], member: number[][]): number[][] {
   return D.map((t, i) => member[i].slice().sort((p, q) => azimuth(t, pts[p]) - azimuth(t, pts[q])))
 }
 
-// A pole node's seam between a and the next vein b anticlockwise round n: both flattened onto the node's plane (square
-// to n), the elbow in the gap between them there (ρ / sin(half the gap) out along the gap's bisector, on whichever
-// side the gap is, past 180° too), lifted by the veins' own tilt h off that plane (as far out again, times h).
+// A pole node's seam between a and the next vein b anticlockwise round n. Flattened onto the node's plane (square to
+// n), the gap between the two veins is bisected (on whichever side it lies, past 180° too); that bisector is tipped
+// back up onto the veins' cone (as far off the plane as they are, h), and the seam sits on it where the two veins'
+// cylinders (radius ρ) meet.
 function flatSeam(a: V3, b: V3, n: V3, rho: number): V3 {
-  const ha = dot(a, n), hb = dot(b, n), af = unit(add(a, n, -ha)), bf = unit(add(b, n, -hb))
+  const ha = dot(a, n), hb = dot(b, n), h = Math.max(-0.999, Math.min(0.999, (ha + hb) / 2))
+  const af = unit(add(a, n, -ha)), bf = unit(add(b, n, -hb))
   let g = Math.atan2(dot(cross(af, bf), n), dot(af, bf))
   if (g <= 0) g += 2 * Math.PI
-  const E = rho / Math.max(1e-6, Math.sin(g / 2)), dir = add(add([0, 0, 0], af, Math.cos(g / 2)), cross(n, af), Math.sin(g / 2))
-  return add(add([0, 0, 0], dir, E), n, (E * (ha + hb)) / 2)
+  const flat = add(add([0, 0, 0], af, Math.cos(g / 2)), cross(n, af), Math.sin(g / 2))
+  const d = unit(add(add([0, 0, 0], flat, Math.sqrt(1 - h * h)), n, h))
+  return add([0, 0, 0], d, rho / Math.max(1e-6, Math.sqrt(Math.max(0, 1 - dot(d, a) ** 2))))
 }
 
 // Two poles on ±n and a seam between each two veins next to each other round n: the node of 2 and 3 veins, and of
@@ -201,6 +206,7 @@ export function nodeOf(D: V3[], r: number): Node {
 
 export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}): { net: PolyNet; stats: MultiPipeStats } {
   const endOffset = options.endOffset ?? 1, kink = options.kink ?? 0.6, caps = options.caps ?? 'round'
+  const strutSize = options.strutSize ?? 1, segment = options.segment ?? 0
   // The graph, welded where segment ends meet exactly; each point's radius the largest of its segments' there.
   const ids = new Map<string, number>(), X: V3[] = [], R: number[] = [], nb: number[][] = []
   const at = (p: V3, r: number) => {
@@ -253,8 +259,8 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
   // A band from ring a to ring b (b ahead), both anticlockwise round the way along: quads where they match, and the
   // larger ring's extra points taken up by triangles, spread evenly; b turned to start nearest a's first point.
   let triangles = 0
-  const band = (a: number[], b: number[]) => {
-    const ca = centroid(a), cb = centroid(b), t = unit(sub(cb, ca))
+  const band = (a: number[], b: number[], axis?: { c: V3; t: V3 }) => {
+    const ca = axis?.c ?? centroid(a), cb = axis?.c ?? centroid(b), t = axis?.t ?? unit(sub(cb, ca))
     const az = (i: number, c: V3) => azimuth(t, sub(pt(i), c))
     const a0 = az(a[0], ca)
     let s = 0, bd = Infinity
@@ -316,45 +322,57 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
       let q = 0
       while (q + 2 < S.length && S[q + 1] < s) q++
       const f = (s - S[q]) / Math.max(1e-12, S[q + 1] - S[q])
-      return { c: add(X[run[q]], sub(X[run[q + 1]], X[run[q]]), f), t: unit(sub(X[run[q + 1]], X[run[q]])), r: R[run[q]] + (R[run[q + 1]] - R[run[q]]) * f }
+      // A segment's tube is one size along it: the mean of its two ends' sizes.
+      return { c: add(X[run[q]], sub(X[run[q + 1]], X[run[q]]), f), t: unit(sub(X[run[q + 1]], X[run[q]])), r: (R[run[q]] + R[run[q + 1]]) / 2 }
     }
     const reachOf = (mouth: number[] | null, v: number, d: V3) => (mouth ? Math.max(...mouth.map(i => dot(sub(pt(i), X[v]), d))) : 0)
     const dA = unit(sub(X[run[1]], X[v0])), dB = unit(sub(X[run[run.length - 2]], X[v1]))
-    // A node's loop: EndOffset × r past its mouth's reach, along the run's first (or last) segment.
-    //  - Toward a tip: there if it lands short of the tip.
-    //  - Toward a point of the run: there if it keeps EndOffset × r clear of the point, else in the segment's middle,
-    //    and none if it would pass the point.
-    //  - Toward another node, on one segment: none if the two loops would cross, one in the middle if either passes
-    //    halfway, else both.
+    // A node's loop: EndOffset × r past its mouth's reach (its want), along the run's first (or last) segment, when
+    // that segment is at least as long as the want and as reach + want / 4.
+    //  - Toward a tip: there.
+    //  - Toward a point of the run: there if that's within 2/3 of the segment, else in its middle.
+    //  - Toward another node, on one segment (both wants and both minimums must fit): both, if they take up no more
+    //    than 2/3 of it, else one loop in the middle.
     const L1 = S[1], Ln = L - S[S.length - 2]
     const rA = mA ? reachOf(mA, v0, dA) : 0, rB = mB ? reachOf(mB, v1, dB) : 0
-    const gA = endOffset * R[v0], gB = endOffset * R[v1]
-    const wantA = mA && endOffset > 0 ? rA + gA : null, wantB = mB && endOffset > 0 ? rB + gB : null
+    const wantA = mA && endOffset > 0 ? rA + endOffset * R[v0] : null, wantB = mB && endOffset > 0 ? rB + endOffset * R[v1] : null
+    const fA = wantA === null ? 0 : rA + wantA / 4, fB = wantB === null ? 0 : rB + wantB / 4
+    const third = (x: number, len: number) => x <= (2 * len) / 3 + 1e-9
     let sA: number | null = null, sB: number | null = null
     if (run.length === 2) {
-      if (mA && mB) {
-        if (wantA !== null && wantB !== null && wantA + wantB <= L) {
-          if (wantA > L / 2 || wantB > L / 2) sA = L / 2
-          else { sA = wantA; sB = L - wantB }
+      if (wantA !== null && wantB !== null) {
+        if (L >= Math.max(wantA + wantB, fA + fB) - 1e-9) {
+          if (third(wantA + wantB, L)) { sA = wantA; sB = L - wantB } else sA = L / 2
         }
-      } else if (wantA !== null && wantA < L) sA = wantA
-      else if (wantB !== null && wantB < L) sB = L - wantB
+      } else if (wantA !== null && !mB) { if (wantA < L - 1e-9 && fA <= L) sA = wantA }
+      else if (wantB !== null && !mA) { if (wantB < L - 1e-9 && fB <= L) sB = L - wantB }
     } else {
-      if (wantA !== null && wantA < L1) sA = wantA + gA <= L1 ? wantA : L1 / 2
-      if (wantB !== null && wantB < Ln) sB = L - (wantB + gB <= Ln ? wantB : Ln / 2)
+      if (wantA !== null && L1 >= Math.max(wantA, fA) - 1e-9) sA = third(wantA, L1) ? wantA : L1 / 2
+      if (wantB !== null && Ln >= Math.max(wantB, fB) - 1e-9) sB = L - (third(wantB, Ln) ? wantB : Ln / 2)
     }
     options.trace?.push({ from: [...X[v0]], to: [...X[v1]], length: L, points: run.length, reachA: mA ? rA : -1, reachB: mB ? rB : -1, loops: [sA, sB].filter((x): x is number => x !== null) })
     // Stations: the first loop or tip, the points of the run, the last loop or tip.
-    type Station = { c: V3; t: V3; r: number; mitre?: V3 }
+    type Station = { c: V3; t: V3; r: number; mitre?: V3; tip?: boolean }
     const st: Station[] = []
     if (sA !== null) { const q = pointAt(sA); st.push({ c: q.c, t: q.t, r: q.r }) }
-    if (!mA) st.push({ c: X[v0], t: dA, r: R[v0] })
+    if (!mA) st.push({ c: X[v0], t: dA, r: (R[v0] + R[run[1]]) / 2 })
     for (let q = 1; q + 1 < run.length; q++) {
       const tin = unit(sub(X[run[q]], X[run[q - 1]])), tout = unit(sub(X[run[q + 1]], X[run[q]]))
       st.push({ c: X[run[q]], t: tin, r: R[run[q]], mitre: unit(add(tin, tout)) })
     }
     if (sB !== null) { const q = pointAt(sB); st.push({ c: q.c, t: q.t, r: q.r }) }
-    if (!mB) st.push({ c: X[v1], t: unit(sub(X[v1], X[run[run.length - 2]])), r: R[v1] })
+    if (!mB) st.push({ c: X[v1], t: unit(sub(X[v1], X[run[run.length - 2]])), r: (R[v1] + R[run[run.length - 2]]) / 2, tip: true })
+    if (!mA && st.length) st[0].tip = true
+    // Segment: a gap between two stations (neither a tip) longer than it gets evenly spaced rings.
+    if (segment > 0) {
+      for (let q = 0; q + 1 < st.length; q++) {
+        const a = st[q], b = st[q + 1], d = len(sub(b.c, a.c))
+        if (a.tip || b.tip || d <= segment + 1e-9) continue
+        const n = Math.ceil(d / segment - 1e-9), fill: Station[] = []
+        for (let k = 1; k < n; k++) { const f = k / n; fill.push({ c: add(a.c, sub(b.c, a.c), f), t: unit(sub(b.c, a.c)), r: a.r + (b.r - a.r) * f }) }
+        st.splice(q + 1, 0, ...fill); q += fill.length
+      }
+    }
     // Frames carried along without twist (rotation-minimising: two reflections a step), from the start node's own axis
     // (the vein out of it) through every station to the end node's axis.
     const axes: { c: V3; t: V3 }[] = []
@@ -403,7 +421,7 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     }
     const rings = st.map((s, q) => {
       const e2 = cross(s.t, frames[q]), eq = add(add([0, 0, 0], frames[q], Math.cos(phase)), e2, Math.sin(phase))
-      return ring(s.c, s.t, unit(eq), m, ringRadius(m, s.r), s.mitre)
+      return ring(s.c, s.t, unit(eq), m, strutSize * ringRadius(m, s.r), s.mitre)
     })
     // Bands: start mouth to the first ring, ring to ring, last ring to the end mouth; mouths joined directly when there's
     // no ring between them.
@@ -411,11 +429,12 @@ export function multiPipeCage(segs: Float64Array, options: MultiPipeOptions = {}
     if (mA) seq.push(mA)
     seq.push(...rings)
     if (mB) seq.push([...mB].reverse())
-    for (let q = 0; q + 1 < seq.length; q++) band(seq[q], seq[q + 1])
+    // A mouth's band is measured round its node's own vein.
+    for (let q = 0; q + 1 < seq.length; q++) band(seq[q], seq[q + 1], mA && q === 0 ? axes[0] : mB && q === seq.length - 2 ? { c: X[v1], t: axes[axes.length - 1].t } : undefined)
     // Tips.
     for (const [isTip, rg, tip, out] of [[!mA, rings[0], X[v0], -1], [!mB, rings[rings.length - 1], X[v1], 1]] as const) {
       if (!isTip || !rg || caps === 'none') continue
-      const s = out < 0 ? st[0] : st[st.length - 1], dir = add([0, 0, 0], s.t, out), rho = ringRadius(rg.length, s.r)
+      const s = out < 0 ? st[0] : st[st.length - 1], dir = add([0, 0, 0], s.t, out), rho = strutSize * ringRadius(rg.length, s.r)
       const ordered = out < 0 ? [...rg].reverse() : rg
       if (caps === 'flat') { faces.push([...ordered]); continue }
       const capRing = ordered.map(i => P(add(pt(i), dir, 0.25 * rho)))
