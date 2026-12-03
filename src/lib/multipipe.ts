@@ -7,10 +7,14 @@
 //  - Two veins (a bend): two poles off the bend's plane, ρ out, and a seam inside and outside the bend.
 //  - Three: two poles on the normal of the plane through the three tips, (8/9)ρ / √(1 − h²) out (h, that plane's
 //    distance from the node), and a seam between each two neighbours.
-//  - Four or more: one corner a face of the convex hull of the veins' directions (a spherical Voronoi), ρ from its
-//    veins; neighbouring corners closer than ρ fused into one at their mean, nearest first. Then a side between two
-//    veins takes its seam point (where the two tubes' cylinders meet) where that seam lies well past the side, and
-//    any mouth still short of 4 points takes its farthest-out seams.
+//  - Four or more whose tips lie within 0.001 of their least-squares plane: built flat, as Rhino's plane fit allows,
+//    each seam at the height of the vein before it round the plane's normal.
+//  - Four or more otherwise: one corner a face of the convex hull of the veins' directions (a spherical Voronoi), ρ
+//    from its veins; neighbouring corners closer than ρ fused into one at their mean, nearest first. Fused into two
+//    poles shared by every vein (a lune): those poles where fusing put them. Then a side between two veins takes its
+//    seam point (where the two tubes' cylinders meet) where that seam lies well past the side, and any mouth still
+//    short of 4 points takes its farthest-out seams. A seam or side point is aimed at the middle of its edge's two
+//    corners as they were before fusing.
 // A seam point lies on the two veins' bisector, ρ / sin(half the angle between them) out: where their cylinders meet.
 //
 // Tubes: a mouth's points in order round its vein. The first loop sits EndOffset × r past the mouth's reach; points
@@ -76,27 +80,28 @@ function orderMouths(D: V3[], pts: V3[], member: number[][]): number[][] {
 
 // A pole node's seam between a and the next vein b anticlockwise round n. Flattened onto the node's plane (square to
 // n), the gap between the two veins is bisected (on whichever side it lies, past 180° too); that bisector is tipped
-// back up onto the veins' cone (as far off the plane as they are, h), and the seam sits on it where the two veins'
-// cylinders (radius ρ) meet.
+// back up onto a's cone (as far off the plane as a is), and the seam sits where it meets the two veins' cylinders
+// (radius ρ), in the plane halfway between them. In a flat node the veins are equally far off the plane; in one
+// nearly flat (as Rhino's plane fit allows), the vein before sets the height.
 function flatSeam(a: V3, b: V3, n: V3, rho: number): V3 {
-  const ha = dot(a, n), hb = dot(b, n), h = Math.max(-0.999, Math.min(0.999, (ha + hb) / 2))
-  const af = unit(add(a, n, -ha)), bf = unit(add(b, n, -hb))
+  const ha = Math.max(-0.999, Math.min(0.999, dot(a, n)))
+  const af = unit(add(a, n, -dot(a, n))), bf = unit(add(b, n, -dot(b, n)))
   let g = Math.atan2(dot(cross(af, bf), n), dot(af, bf))
   if (g <= 0) g += 2 * Math.PI
   const flat = add(add([0, 0, 0], af, Math.cos(g / 2)), cross(n, af), Math.sin(g / 2))
-  const d = unit(add(add([0, 0, 0], flat, Math.sqrt(1 - h * h)), n, h))
-  return add([0, 0, 0], d, rho / Math.max(1e-6, Math.sqrt(Math.max(0, 1 - dot(d, a) ** 2))))
+  const d = unit(add(add([0, 0, 0], flat, Math.sqrt(1 - ha * ha)), n, ha))
+  return sidePoint(a, b, d, d, rho)
 }
 
 // Two poles on ±n and a seam between each two veins next to each other round n: the node of 2 and 3 veins, and of
-// more when its corners fuse into two poles.
-function poleNode(D: V3[], n: V3, poleR: number, rho: number): Node {
-  const pts: V3[] = [add([0, 0, 0], n, poleR), add([0, 0, 0], n, -poleR)]
+// more when its tips lie in a plane. A lune (hull corners fused into two poles) gives its own poles and seams.
+function poleNode(D: V3[], n: V3, poleR: number, rho: number, lune?: { poles: [V3, V3]; seam: (i: number, j: number) => V3 }): Node {
+  const pts: V3[] = lune ? [lune.poles[0], lune.poles[1]] : [add([0, 0, 0], n, poleR), add([0, 0, 0], n, -poleR)]
   const member: number[][] = D.map(() => [0, 1])
   const order = D.map((d, i) => i).sort((p, q) => azimuth(n, D[p]) - azimuth(n, D[q]))
   for (let q = 0; q < order.length; q++) {
     const i = order[q], j = order[(q + 1) % order.length]
-    pts.push(flatSeam(D[i], D[j], n, rho))
+    pts.push(lune ? lune.seam(i, j) : flatSeam(D[i], D[j], n, rho))
     member[i].push(pts.length - 1); member[j].push(pts.length - 1)
   }
   return { pts, mouths: orderMouths(D, pts, member) }
@@ -140,10 +145,14 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
     cl[a] = { s, sum, m, p: [sum[0] / m, sum[1] / m, sum[2] / m], faces: [...cl[a].faces, ...cl[b].faces] }
     cl.splice(b, 1)
   }
-  // Fused into two poles shared by every vein: a pole node.
+  // The hull's two faces on either side of the edge between veins i and j: their corners as they were before fusing.
+  const unfused = (i: number, j: number) => faces.map(({ f }, q) => (f.includes(i) && f.includes(j) ? base[q] : null)).filter((p): p is V3 => p !== null)
+  // Fused into two poles shared by every vein (a lune): the poles where fusing put them, and between each two veins
+  // next to each other round them a seam on both cylinders, toward the middle of that edge's two unfused corners.
   if (cl.length === 2 && cl.every(c => c.s.size === k)) {
     const n = unit(sub(cl[0].p, cl[1].p))
-    return { ...poleNode(D, n, (len(cl[0].p) + len(cl[1].p)) / 2, rho), kind: 'lune' }
+    const seam = (i: number, j: number) => { const ab = unfused(i, j); return ab.length === 2 ? sidePoint(D[i], D[j], ab[0], ab[1], rho) : flatSeam(D[i], D[j], n, rho) }
+    return { ...poleNode(D, n, 0, rho, { poles: [cl[0].p, cl[1].p], seam }), kind: 'lune' }
   }
   const pts: V3[] = cl.map(c => c.p)
   const clusterOf = new Map<number, number>()
@@ -152,14 +161,15 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
   // fuse: it lies between those two corners, and only its two veins have it.
   const edgeFaces = new Map<string, number[]>()
   faces.forEach(({ f }, q) => { for (let a = 0; a < 3; a++) { const i = f[a], j = f[(a + 1) % 3], key = i < j ? `${i},${j}` : `${j},${i}`; (edgeFaces.get(key) ?? edgeFaces.set(key, []).get(key)!).push(q) } })
-  type Side = { i: number; j: number; A: V3; B: V3; gap: Map<number, number> }
+  // A side's corners: A, B where fusing put them; A0, B0 as they were before (its point is placed from those).
+  type Side = { i: number; j: number; A: V3; B: V3; A0: V3; B0: V3; gap: Map<number, number> }
   const sides = new Map<string, Side>()
   for (const [key, fs] of edgeFaces) {
     if (fs.length !== 2) return fuse ? hullNode(D, rho, false) : hullNode(D.map((d, q) => unit(add(d, perp(d), 1e-6 * (q + 1)))), rho, false)
     const ca = clusterOf.get(fs[0])!, cb = clusterOf.get(fs[1])!
     if (ca === cb) continue
     const [i, j] = key.split(',').map(Number)
-    sides.set(key, { i, j, A: pts[ca], B: pts[cb], gap: new Map() })
+    sides.set(key, { i, j, A: pts[ca], B: pts[cb], A0: base[fs[0]], B0: base[fs[1]], gap: new Map() })
   }
   // Each vein's mouth, in the hull's own order round it: anticlockwise round its way out, the next face is the one
   // across the edge coming into the vein in this face's own (anticlockwise) order. Corners fused into one taken once.
@@ -208,7 +218,7 @@ function hullNode(D: V3[], rho: number, fuse = true): Node {
     }
   }
   const sideAt = new Map<string, number>()
-  for (const key of split) { const s = sides.get(key)!; pts.push(sidePoint(D[s.i], D[s.j], s.A, s.B, rho)); sideAt.set(key, pts.length - 1) }
+  for (const key of split) { const s = sides.get(key)!; pts.push(sidePoint(D[s.i], D[s.j], s.A0, s.B0, rho)); sideAt.set(key, pts.length - 1) }
   // Mouths: the corners round each vein with the side points between them.
   const mouths = ring.map((cs, i) => cs.flatMap((c, t) => (sideAt.has(ringEdges[i][t]) ? [c, sideAt.get(ringEdges[i][t])!] : [c])))
   return { pts, mouths, kind: fuse ? 'hull' : 'hull-unfused' }
@@ -267,8 +277,28 @@ function cubeNode(D: V3[], rho: number, cf: number): Node | null {
   return { pts, mouths, faces, kind: 'cube' }
 }
 
-// Veins whose tips all lie in one plane (any two or three do): a pole node, its poles on the plane's normal r(k+1)/k
-// out, over √(1 − h²) for a plane h from the node.
+// The least-squares plane through points: its normal (the spread's smallest eigenvector, by Jacobi rotations), their
+// centroid, and the farthest point's distance from it.
+export function fitPlane(P: V3[]): { n: V3; c: V3; dev: number } {
+  const c: V3 = [0, 1, 2].map(k => P.reduce((s, p) => s + p[k], 0) / P.length) as V3
+  const A = [0, 1, 2].map(i => [0, 1, 2].map(j => P.reduce((s, p) => s + (p[i] - c[i]) * (p[j] - c[j]), 0)))
+  const E = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  for (let sweep = 0; sweep < 50 && A[0][1] ** 2 + A[0][2] ** 2 + A[1][2] ** 2 > 1e-30; sweep++) {
+    for (let p = 0; p < 3; p++) for (let q = p + 1; q < 3; q++) {
+      if (Math.abs(A[p][q]) < 1e-300) continue
+      const th = (A[q][q] - A[p][p]) / (2 * A[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), cs = 1 / Math.sqrt(t * t + 1), sn = t * cs
+      for (const M of [A, E]) for (let k = 0; k < 3; k++) { const a = M[k][p], b = M[k][q]; M[k][p] = cs * a - sn * b; M[k][q] = sn * a + cs * b }
+      for (let k = 0; k < 3; k++) { const a = A[p][k], b = A[q][k]; A[p][k] = cs * a - sn * b; A[q][k] = sn * a + cs * b }
+    }
+  }
+  const m = [0, 1, 2].reduce((b, i) => (A[i][i] < A[b][b] ? i : b), 0), n = unit([E[0][m], E[1][m], E[2][m]])
+  return { n, c, dev: Math.max(...P.map(p => Math.abs(dot(sub(p, c), n)))) }
+}
+
+// Veins whose tips lie in one plane: a pole node, its poles on the plane's normal r(k+1)/k out, over √(1 − h²) for a
+// plane h from the node. Any two or three tips do; four or more count as flat as Rhino does, when every tip lies
+// within 0.001 of their least-squares plane (Rhino builds a node tipped 0.004 out of flat as flat, and 0.00425 as a
+// hull, at any NodeSize and strut length).
 export function nodeOf(D: V3[], r: number): Node {
   const rho = 1.5 * r, k = D.length
   let n: V3 | null = null
@@ -279,9 +309,13 @@ export function nodeOf(D: V3[], r: number): Node {
       if (len(c) > 1e-6) n = unit(c)
     }
     if (!n) n = perp(D[0])
-    const h0 = dot(n, D[0])
-    if (k > 3 && !D.every(d => Math.abs(dot(n!, d) - h0) < 1e-6)) return hullNode(D, rho)
-    if (k > 3) return { ...poleNode(D, n, (r * (k + 1)) / k / Math.sqrt(1 - Math.min(0.999, Math.abs(h0)) ** 2), rho), kind: 'flat' }
+    if (k > 3) {
+      const fit = fitPlane(D)
+      if (fit.dev > 0.001) return hullNode(D, rho)
+      // The fitted normal, turned the way the first three tips go round (seams take the height of the vein before).
+      const nf: V3 = dot(fit.n, n) < 0 ? [-fit.n[0], -fit.n[1], -fit.n[2]] : fit.n, h0 = dot(nf, fit.c)
+      return { ...poleNode(D, nf, (r * (k + 1)) / k / Math.sqrt(1 - Math.min(0.999, Math.abs(h0)) ** 2), rho), kind: 'flat' }
+    }
   }
   const h = Math.min(0.999, Math.abs(dot(n, D[0])))
   return poleNode(D, n, (r * (k + 1)) / k / Math.sqrt(1 - h * h), rho)

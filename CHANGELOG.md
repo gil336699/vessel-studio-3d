@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.3 2026-12-03
+
+- **Forks: Rhino builds forks of four or more veins as Rhino does.** Three rules, worked out by running Rhino's MultiPipe:
+  - A fork whose corners fuse into two poles shared by every vein keeps those poles where fusing put them; ours evened them out, so every point of such a fork was off.
+  - Each seam and side point is aimed at the middle of its edge's two corners as they were before fusing, where ours used the fused ones.
+  - Veins whose tips lie within 0.001 of their best-fit plane are built as a flat fork, as Rhino's plane fit allows (Rhino builds a fork tipped 0.004 out of flat as flat, and 0.00425 not, at any size); each seam sits at the height of the vein before it.
+- Against Rhino's own forks: random forks of 4 veins exact 45 → 88 of 104, of 5 to 8 veins 2 → 75 of 396. On five presets at 100 attractors, 98.9–100 % of Rhino's points → 99.5–100 %, every point of the organ vessels, coral and tree; over all 49 grown networks Rhino built for these tests, 99.15 % → 99.92 %, none lost a point. The forks that still differ are where Rhino puts side points on other edges, so the tubes there get rings of other sizes.
+
 ## 1.20.2 2026-12-03
 
 - **Forks: Rhino turns a fork's first ring as Rhino does when it's next to a bend.** That ring turns halfway between the fork's mouth and the bend's ring, taking one point of each: Rhino takes the two nearest each other as seen along the tube, and ours took the two closest in angle. The two differ when a fork's pole, which sits nearer the vein's axis than its seams, is a degree farther round. On five presets at 100 attractors, 1.20.1 turned 81 of these 429 rings otherwise, nearly all at a vein's far end just before a fork; 77 now turn as Rhino's (they moved by up to 1.35°, 0.04 mm at most). Against Rhino, given the same splined curves: 96.5–99.9 % of points → 98.9–100 %; over every grown network Rhino built in this work (49), none lost a point. The rest are at forks of four veins, and the 4 rings still turned otherwise, by under 2°.

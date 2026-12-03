@@ -34,6 +34,12 @@ const exact = (name: string) => {
 describe('MultiPipe as Rhino builds it', () => {
   it('builds a Y as Rhino does: a pole node and round caps', () => exact('y-round'))
   it('builds four veins at a point as Rhino does: a hull node, each tip tube turned to its mouth', () => exact('four-open'))
+  it('builds four veins whose corners fuse into two poles as Rhino does: poles where fusing put them, seams toward the corners before fusing', () => exact('lune-node'))
+  it('places a side point from its edge’s two corners as they were before fusing, as Rhino does', () => exact('fused-sides'))
+  it('builds four veins within 0.001 of a plane as flat, as Rhino’s plane fit does: each seam at the height of the vein before it', () => {
+    exact('near-flat')
+    exact('near-flat-cone')
+  })
   it('builds two forks on a short link as Rhino does: no loop on the link, flat caps', () => exact('forks-flat'))
   it('builds a node whose tips lie far off its plane as Rhino does: seams on the veins’ cone', () => exact('tilted-fork'))
   it('builds every side split as Rhino does: 5-point rings, smaller so the smooth tube keeps its width', () => exact('five-rings'))
