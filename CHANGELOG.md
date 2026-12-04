@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.5 2026-12-03
+
+- **Grafted's inlet no longer pokes out of the skin.** A flat end built its face 0.12 of the control ring's radius past the end of the vein, so the trunk of Gil's kidney, flat where it comes in through the skin since 1.21.0, ended 0.42 mm out of the bean: 79 points of its STL. At an entry point the face now lies at the end itself; the tube's last ring moves back instead, keeping the crisp rim. The kidney's Grafted STL is now entirely inside the bean, as its Forks: Rhino one already was.
+- On the 75 designs of the stress set (five presets at 100 to 8,000 attractors), Grafted points outside the model fell 1,819 → 509: the bean 306 → 16, Organ vessels 269 → 13, Coral 485 → 163, Tree 759 → 317. What's left in Coral and Tree isn't at the inlet. Crossings and growth didn't change. Every other tip, and flat ends anywhere else, are as before.
+
 ## 1.21.4 2026-12-03
 
 Space forks measured again at the attractor counts the presets grow (2,500 to 4,000), on five presets at 100 to 8,000 attractors, three seeds each: 75 designs.

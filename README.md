@@ -405,7 +405,8 @@ bean, and forked it at nearly every step, so the trunk's forks merged into one l
 the skin. Now:
 
 - the root starts the widest vein's radius deeper than the edge clearance, so the trunk is a tube before it forks;
-- the tube ends flat at the entry point, flush with the skin, whatever Cap type says;
+- the tube ends flat at the entry point, flush with the skin, whatever Cap type says (with Grafted too since 1.21.5:
+  its flat face had sat 0.12 of the ring's radius past the end, 0.42 mm out of the kidney);
 - **Space forks**: a branch starts no nearer another fork than five times its vein's radius, never at a fork already,
   never at under 45° to the vein ahead, and never heading back down the vein behind by more than 15° past square; it
   moves along the vein to where there's room, waits for the vein to grow some, or, once nothing near it grows, isn't

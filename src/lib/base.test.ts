@@ -53,4 +53,12 @@ describe('The base of Gil’s kidney', () => {
     for (let i = 0; i < sk.positions.length; i += 3) out = Math.max(out, dom.at(sk.positions[i], sk.positions[i + 1], sk.positions[i + 2]))
     expect(out).toBeLessThan(0.05)
   })
+
+  it('stays inside the bean with Grafted too: its flat end lies at the entry point, not past it', () => {
+    // A flat end's face sat 0.12 of its ring's radius past the end, so the trunk ended 0.42 mm out of the bean.
+    const sk = skinNet(pipeNet(segs, undefined, { ...PIPE, forks: 'graft', ends: entryPoints(net) }).net, 1)
+    let out = 0
+    for (let i = 0; i < sk.positions.length; i += 3) out = Math.max(out, dom.at(sk.positions[i], sk.positions[i + 1], sk.positions[i + 2]))
+    expect(out).toBeLessThan(0.05)
+  })
 }, 60000)

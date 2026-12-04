@@ -281,7 +281,8 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   }
   // A vein's open end: Cap type's, but flat where the vessel comes in through the model's skin (ends), so its tube stops
   // there rather than bulging out of the model.
-  const endCap = (v: number): CapType => (capType === 'round' && isEnd(options.ends, X[v], Y[v], Z[v]) ? 'flat' : capType)
+  const flushAt = (v: number) => isEnd(options.ends, X[v], Y[v], Z[v])
+  const endCap = (v: number): CapType => (capType === 'round' && flushAt(v) ? 'flat' : capType)
   const ea: number[] = [], eb: number[] = [], ra: number[] = [], rb: number[] = []
   const pairs = new Set<string>()
   for (let o = 0; o + 7 < segs.length; o += 8) {
@@ -1123,10 +1124,19 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   }
   // An end closed as Cap type says: round, a smaller ring 0.45 of the ring's radius past it, then a face; flat, a ring as
   // wide 0.12 past it, then a smaller ring and a face in its plane, for a flat end with a crisp rim; or left open.
+  // flush (an entry point, where the vessel comes in through the skin): flat with its face at the end itself, not past
+  // it, so it lies on the skin. The tube's last ring moves back the 0.12 instead, never more than half way to the ring
+  // before (`prev`). 0.12 past it, the kidney's 2.4 mm trunk ended 0.5 mm out of the bean.
   let opened = false
-  const cap = (ring: number[], s: Station, forward: boolean, kind: CapType = 'round') => {
+  const cap = (ring: number[], s: Station, forward: boolean, kind: CapType = 'round', flush = false, prev?: Station) => {
     if (kind === 'none') { opened = true; return }
     const b2 = cross(s.t, s.r), out = forward ? 1 : -1
+    let at = 0.12
+    if (kind === 'flat' && flush) {
+      const back = Math.min(0.12 * s.R, prev ? Math.abs(dot(sub(s.c, prev.c), s.t)) / 2 : 0)
+      for (const i of ring) for (let d = 0; d < 3; d++) positions[i * 3 + d] -= out * back * s.t[d]
+      at = 0.12 - back / s.R
+    }
     const loop = (along: number, size: number) => {
       const c = addS(s.c, s.t, out * along * s.R)
       return IDX.map(k => {
@@ -1135,7 +1145,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       })
     }
     let last = ring
-    for (const next of kind === 'flat' ? [loop(0.12, 1), loop(0.12, 0.5)] : [loop(0.45, 0.55)]) {
+    for (const next of kind === 'flat' ? [loop(at, 1), loop(at, 0.5)] : [loop(0.45, 0.55)]) {
       if (forward) band(last, next); else band(next, last)
       last = next
     }
@@ -1179,12 +1189,12 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
       if (L.seamStart) { part = 'seam'; zip(L.seamStart.ring, first) }
       else if (L.start?.inner) band(L.start.inner, first)
       else if (L.start) { stats.loose++; toFork(L, first, L.stations[0], 0, false) }
-      else cap(first, L.stations[0], false, L.openStart ? endCap(L.verts[0]) : 'round')
+      else cap(first, L.stations[0], false, L.openStart ? endCap(L.verts[0]) : 'round', L.openStart && flushAt(L.verts[0]), L.stations[1])
       part = 'end'
       if (L.seamEnd) { part = 'seam'; zip(end, L.seamEnd.ring) }
       else if (L.end?.inner) band(end, [L.end.inner[0], ...L.end.inner.slice(1).reverse()])
       else if (L.end) { stats.loose++; toFork(L, end, L.stations[n - 1], L.path.total, true) }
-      else cap(end, L.stations[n - 1], true, L.openEnd ? endCap(L.verts[L.verts.length - 1]) : 'round')
+      else cap(end, L.stations[n - 1], true, L.openEnd ? endCap(L.verts[L.verts.length - 1]) : 'round', L.openEnd && flushAt(L.verts[L.verts.length - 1]), L.stations[n - 2])
     }
   }
   if (trace) trace.limbs = limbs.map(L => ({ closed: L.closed, start: L.start ? L.start.host : -1, end: L.end ? L.end.host : -1, verts: L.verts.length, at: L.verts.map(v => [X[v], Y[v], Z[v]]) }))
