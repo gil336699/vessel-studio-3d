@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.23.1 2026-12-04
+
+Forks: Rhino now runs on hippo-pipe 1.1.0, which builds crowded forks closer to Rhino's MultiPipe:
+
+- **Close corners stay apart where a pipe would be left too few sides.** At a fork of four or more veins, hull corners closer than ρ fuse, each fusion taking a corner from the mouths of both veins along its edge. Rhino keeps the two apart, however close, when either mouth would be left with fewer than 4 points (corners and side points), and so does Forks: Rhino now. Before, every pair closer than ρ fused.
+- **A tube's first ring is joined to its mouth at the turn Rhino uses**, the one that puts all the points nearest each other together; it was set from the mouth's first point, one step round from Rhino's where a mouth's points are unevenly spread.
+- Against Rhino's own MultiPipe: random forks of 3 to 8 veins 539 → 581 of 600 exactly (none worse); Rhino's test sweep 1,296 of 1,440, as before. On the 49 grown vein networks nothing changes but one 5-vein fork of the bean at 200 attractors, where Rhino makes a fusion that leaves a mouth 3 points: 2 of its points now differ (99.98 % of all points, as before; 34 networks exact, was 36).
+
 ## 1.23.0 2026-12-04
 
 Two interwoven no longer grows a star, as Gil asked: "Start the interwoven star fix in 3D", after Vessel Studio 2D 1.9.0's fix.
