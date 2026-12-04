@@ -411,6 +411,29 @@ Node hulls, as Exoskeleton, IntraLattice and Blender's Skin build them, were tri
 forks, and on grown networks their spheres chained every fork into one node. Relaxing the cage round a fork barely
 showed and shrank it.
 
+### Grow as a front (1.23.0)
+
+Two interwoven used to send one straight trunk from each root down the middle of the lens, as Vessel Studio 2D's
+edge roots met in a star. With Grow as a front, each attractor appears when a front spreading from its own system's
+roots reaches it, so each tree fans out from its root and branches on the way. The front starts two kill distances in
+from a root's entry point: from the entry itself, the attractors beside it on the skin came first, the trunk forked
+against the skin, and the tubes bulged up to 0.6 mm out of the lens there. Measured as 2D measures it (from each root,
+the main trunk's longest start that stays within 1.5 mm of a straight line), on Two interwoven, three seeds for the
+runs and six designs (1,000 and 3,000 attractors each, seeds 1–3) for the tubes:
+
+| | Front off | Front 100 steps |
+| --- | --- | --- |
+| Each root's straight run | 49 to 52 mm | 8 to 12 mm |
+| Grafted: crossings of itself, points outside the lens | 2,760, 201 | 2,609, 183 |
+| Forks: Rhino: crossings of itself, points outside the lens | 26,612, 332 | 24,329, 277 |
+| Forks closer than their widths add up to | 315 | 389 |
+| Attractors left | 150 | 188 |
+| Closest gap between the systems | 0.60 mm | 0.60 mm |
+
+2D's preset also sets Keep heading to 65 %; in 3D that left four times as many attractors unreached and changed little
+else, so Two interwoven keeps 30 %. Every other preset, Join included, grows exactly as before: all 18 growths compared
+(each preset and the bean at its own count and at 400) match 1.22.0 point for point.
+
 ### The base of a growth, and Space forks (1.21.0, 1.21.4)
 
 Growth and the tubes are tuned together where they meet worst: at the base, where a thick trunk comes in through the
@@ -555,6 +578,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Segment length | 0.1–20 mm. How far a vein grows each step. Shorter makes smoother, finer veins. |
 | Kill distance | 0.1–30 mm. An attractor this close to a vein that can see it is reached. Larger leaves more space between veins. |
 | Attraction distance | 0–200 mm. How far a vein senses attractors; 0 means no limit. A limit makes veins grow out from the roots in waves. |
+| Grow as a front | 0–400 steps. Attractors appear as a front spreading from each system’s roots, reaching the farthest after this many steps, so each tree fans out from its roots and branches on the way instead of each root sending one straight trunk across the model. 0 is off. Two interwoven grows over 100 (1.23.0). |
 | Loops | Veins that reach the same attractor from two sides join there, closing loops into a net. Each attractor pulls every vein point of its relative neighbourhood (Runions et al. 2005). Veins less than 8 segments apart along the tree don't join. When growth stops, a vein end within the kill distance of another vein of its own system joins it, if the join keeps the edge clearance (and, interwoven, the Gap). |
 | Leave out stubs | Vein ends of one or two segments back to a fork, a join or a root are left out of the view and every export, once growth pauses. Longer free ends stay. With Loops on, on by default; with Loops off, its own switch, off by default, so open trees keep their twigs. |
 | Keep heading | 0–0.95. How much of its last direction a vein keeps. More makes long, smooth vessels. |
@@ -620,6 +644,7 @@ On Windows, use Ctrl for ⌘. On a touch screen, one finger orbits and two finge
 Each step does three things.
 
 1. **Pair.** Every live attractor finds the nearest vein point that can see it, in the system it feeds. If that point is closer than the kill distance, the attractor is used up. Otherwise the attractor pulls it, if it is within the attraction distance. In a folded model the nearest vein is often just across a wall, where it can't grow to the attractor, so a vein on the attractor's own side grows to it instead. With Loops on, an attractor pulls every vein point of its relative neighbourhood among those that see it.
+   - **Grow as a front (1.23.0):** an attractor counts only from the step a front, spreading at an even pace from its own system’s roots (two kill distances in from a root’s entry point), reaches it, the farthest at the last of the steps set. While the front still spreads, growth waits for it: a step that grows nothing doesn’t count toward stopping.
    - **Inside**, a point sees an attractor when the straight line between them stays inside the model, clear of the wall by the edge clearance. Only a point at most one kill distance farther away than the nearest vein point counts. Testing every vein would make a step in the brain about ten times slower, and a vein just round the fold is the one that matters.
    - **On the surface**, a point sees an attractor when both are on the same piece of the model and their surface normals are less than 120° apart, so veins never pair across a thin wall, a narrow gap or a gap between parts. Seeing is a quick test here, so any vein that sees an attractor counts, however far: a pot's inside walls reach its floor.
 2. **Grow.** Every pulled point grows one new point a segment length away, toward the average direction of its attractors, blended with Keep heading, Wiggle and Pull. With Min rise, a heading that climbs less than the angle then turns up to it, keeping its compass direction (on the surface, within the skin's tangent plane), so every grown segment climbs at least that steeply.
@@ -726,7 +751,7 @@ Measured on 2026-11-23, the Smooth tubes on 2026-11-29 and 1.4.0's tools on 2026
 | Lattice | Vase, surface | 2,500 | 1.46 s | 7,094 | 1 | 1,137 loops, 48 of them near misses closed as growth stopped |
 | Roots round a pot | Pot, surface | 2,500 | 0.74 s | 5,629 | 2 | |
 | Inlet to outlet | Lens, inside, Join | 900, shared | 0.56 s | 3,427 | 6 | 467 joins, 311 dead ends trimmed |
-| Two interwoven | Lens, inside, Interweave | 3,000 each | 1.14 s | 9,982 | 234 of 6,000 | Closest gap 0.60 mm, as set |
+| Two interwoven | Lens, inside, Interweave, Grow as a front 100 steps | 3,000 each | 3 s in the app (1.23.0) | 8,935 | 40 of 6,000 | Closest gap 0.60 mm, as set; each tree fans out from its root |
 
 ### Loops (1.3.0)
 

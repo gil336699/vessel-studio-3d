@@ -261,6 +261,24 @@ describe('Two systems', () => {
     expect(systemGap(e.x, e.y, e.z, e.parent, e.sys, e.points, murray)).toBeLessThan(0.4)
   })
 
+  it('Grow as a front keeps the gap and carries on bit for bit after a save while the front still spreads', () => {
+    const placed = scatterInside(dom, { count: 2400, placement: 'even', seed: 5, clearance: 0.8, shell: 3 })
+    const sys = Uint8Array.from({ length: placed.p.length / 3 }, (_, i) => i % 2)
+    const params: GrowthParams = { ...base, systems: 2, coupling: 'interweave', gap: 0.4, repel: 0.3, widths, front: 40 }
+    const start = () => new Engine(dom, { p: placed.p, n: null, sys }, params, { roots: [inlet, outlet] })
+    const whole = grow(start())
+    // The front changes how it grows, and holds attractors back until it reaches them.
+    expect(fingerprint(whole)).not.toEqual(fingerprint(grow(new Engine(dom, { p: placed.p, n: null, sys }, { ...params, front: 0 }, { roots: [inlet, outlet] }))))
+    const first = start()
+    for (let s = 0; s < 15; s++) first.stepOnce()
+    expect(first.pending).toBeGreaterThan(0)
+    const saved: EngineState = JSON.parse(JSON.stringify({ ...first.snapshot(), x: [...first.x], y: [...first.y], z: [...first.z], n: [...first.normals()], parent: [...first.parent], sys: [...first.sys], joins: [...first.joins], links: [...first.links], used: [...first.used] }))
+    const resumed = grow(new Engine(dom, { p: placed.p, n: null, sys }, params, { state: saved }))
+    expect(fingerprint(resumed)).toEqual(fingerprint(whole))
+    const capped = separateWidths(whole.x, whole.y, whole.z, whole.parent, whole.sys, whole.points, veinWidths(whole.parent, whole.points, widths), 0.4)
+    expect(systemGap(whole.x, whole.y, whole.z, whole.parent, whole.sys, whole.points, capped.widths)).toBeGreaterThanOrEqual(0.4 - 1e-6)
+  })
+
   it('Join grows an inlet tree and an outlet tree that meet, and trimming leaves only veins that carry flow', () => {
     const placed = scatterInside(dom, { count: 800, placement: 'even', seed: 6, clearance: 0.8, shell: 3 })
     const params: GrowthParams = { ...base, systems: 2, coupling: 'join', tipPull: 0.6, widths }

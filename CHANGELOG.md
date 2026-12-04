@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.23.0 2026-12-04
+
+Two interwoven no longer grows a star, as Gil asked: "Start the interwoven star fix in 3D", after Vessel Studio 2D 1.9.0's fix.
+
+- **Grow as a front, a new growth setting (Grow tab).** Attractors appear as a front spreading from each system's own roots, reaching the farthest after the steps set, so each tree fans out from its root and branches on the way. Before, each root of Two interwoven sent one straight trunk down the middle of the lens: from each root the main trunk ran straight for 49 to 52 mm; now 8 to 12 mm. Two interwoven grows over 100 steps; every other preset keeps it off, and choosing one turns it off.
+- The front starts two kill distances in from a root's entry point. From the entry itself, the trunk forked against the skin and its tubes bulged up to 0.6 mm out of the lens; started inside, Grafted's points outside the lens fell back to 183 (201 with the front off).
+- On six Two interwoven designs (front off → on): Grafted crossings of itself 2,760 → 2,609, Forks: Rhino 26,612 → 24,329, overlapping forks 315 → 389, attractors left 150 → 188; the systems still keep their 0.6 mm gap.
+- A saved growth resumes as it would have gone on: the front is worked out again from the roots.
+- Every design without the front grows exactly as before: each preset (Join and Lattice included) and the bean, at its own count and at 400, matches 1.22.0 point for point. Saved Two interwoven projects keep their veins and settings; choose the preset again, or set Grow as a front, then Reset and Grow.
+
 ## 1.22.0 2026-12-03
 
 Tree mode's roots, as Gil asked: "let the root start from center so all connected and look smooth joint with multipipe", and "the thickness control should also affect the root".

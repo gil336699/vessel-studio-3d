@@ -26,6 +26,9 @@ export type Settings = {
   // The longest stub Leave out stubs leaves out, in segments.
   stubSegments: number
   inertia: number; wiggle: number; pull: number; pullMode: PullMode; apart: boolean; speed: number
+  // Grow as a front: attractors appear as a front spreading from each system's roots, the farthest after this many
+  // steps, so each tree fans out from its roots instead of sending one straight trunk across. 0 is off.
+  front: number
   // Degrees: every grown step climbs at least this steeply from level, so the veins print without supports; 0 is off.
   minRise: number
   // Look. widthRule pipe: MultiPipe's Node, Strut and End size, radii in mm (veins/network pipeWidths). lengthTaper:
@@ -60,7 +63,7 @@ export const DEFAULTS: Settings = {
   clearance: 1,
   systems: 1, coupling: 'join', gap: 0.6, repel: 0.3, tipPull: 0.6, trim: true,
   segment: 1, kill: 2, attraction: 0, loops: false, tidy: true, tidyOpen: false, stubSegments: 2,
-  inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0,
+  inertia: 0.3, wiggle: 0.08, pull: 0, pullMode: 'up', apart: true, speed: 3, minRise: 0, front: 0,
   widthRule: 'murray', tipWidth: 0.8, maxWidth: 5, exponent: 2.5, lengthTaper: 0, nodeSize: 0.75, strutSize: 0.6, endSize: 0.5, smoothLines: false, smoothAmount: 0.45, smoothPasses: 4, taper: false,
   resample: false, spacing: 1, bevel: false, bevelSize: 0.4, bevelSegments: 3, clean: true,
   colorA: '#c0392b', colorB: '#6b55b8', colorC: '#2e86c1', linkColor: '#d4a017', modelColor: '#d9dde4',
@@ -88,7 +91,7 @@ export const LIMITS = {
   count: [100, 60_000], shell: [0.5, 50], seed: [1, 999_999], clearance: [0, 20],
   systems: [1, 3], gap: [0, 20], repel: [0, 1], tipPull: [0, 1],
   segment: [0.1, 20], kill: [0.1, 100], attraction: [0, 2000],
-  inertia: [0, 0.95], wiggle: [0, 1.5], pull: [0, 1], speed: [1, 40], minRise: [0, 80],
+  inertia: [0, 0.95], wiggle: [0, 1.5], pull: [0, 1], speed: [1, 40], minRise: [0, 80], front: [0, 1000],
   tipWidth: [0.05, 20], maxWidth: [0.05, 60], exponent: [1.5, 4], lengthTaper: [0, 1], nodeSize: [0.025, 30], strutSize: [0.025, 30], endSize: [0.025, 30],
   crownHeight: [30, 400], crownWidth: [10, 400], crownBase: [1, 300], trunkHeight: [0, 300], trunkWidth: [2, 100],
   rootSpread: [10, 600], rootCount: [50, 5000], stubSegments: [1, 5], rootClimbLow: [0, 300], rootClimbHigh: [0, 300], collar: [0, 1.5],
@@ -127,6 +130,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   s.smoothPasses = Math.round(s.smoothPasses); s.bevelSegments = Math.round(s.bevelSegments)
   if (s.rootClimbHigh < s.rootClimbLow) s.rootClimbHigh = s.rootClimbLow
   s.count = Math.round(s.count); s.seed = Math.round(s.seed); s.speed = Math.round(s.speed); s.systems = Math.round(s.systems)
+  s.front = Math.round(s.front)
   for (const key of ['colorA', 'colorB', 'colorC', 'linkColor', 'modelColor'] as const) if (!/^#[0-9a-f]{6}$/i.test(s[key])) s[key] = DEFAULTS[key]
   return s
 }
@@ -149,7 +153,7 @@ export function growthParams(s: Settings): GrowthParams {
   return {
     segment: s.segment, kill: s.kill, attraction: s.attraction, topology: s.loops && !joining(s) ? 'closed' : 'open',
     inertia: s.inertia, wiggle: s.wiggle, pull: s.pull, pullMode: s.pullMode, minRise: (s.minRise * Math.PI) / 180,
-    crowd: s.apart ? 0.45 : 0, spaceForks: SPACE_FORKS, clearance: s.clearance, minLoop: 8, maxPoints: 400_000, seed: s.seed,
+    crowd: s.apart ? 0.45 : 0, spaceForks: SPACE_FORKS, clearance: s.clearance, minLoop: 8, maxPoints: 400_000, seed: s.seed, front: s.front,
     systems: s.systems, coupling: s.coupling, gap: s.gap, repel: s.repel, tipPull: s.tipPull, widths: widthSettings(s),
   }
 }
@@ -187,7 +191,7 @@ export const PRESETS: { id: PresetName; label: string; tip: string; values: Pres
   { id: 'join', label: 'Inlet to outlet', tip: 'An inlet tree and an outlet tree grow from opposite ends and join where they meet, so flow can pass through (mutual tree attraction).', model: 'lens', roots: 'ends',
     values: { mode: 'inside', systems: 2, coupling: 'join', count: 900, insidePlacement: 'even', inertia: 0.3, wiggle: 0.08, pull: 0, loops: false, trim: true, tipPull: 0.6, exponent: 3, colorA: '#c0392b', colorB: '#6b55b8' } },
   { id: 'interweave', label: 'Two interwoven', tip: 'Two separate systems that fill the same space without touching, like arteries and veins side by side.', model: 'lens', roots: 'ends',
-    values: { mode: 'inside', systems: 2, coupling: 'interweave', count: 3000, insidePlacement: 'even', inertia: 0.3, wiggle: 0.08, pull: 0, loops: false, gap: 0.6, repel: 0.3, exponent: 2.5, colorA: '#c0392b', colorB: '#6b55b8' } },
+    values: { mode: 'inside', systems: 2, coupling: 'interweave', count: 3000, insidePlacement: 'even', inertia: 0.3, wiggle: 0.08, pull: 0, loops: false, gap: 0.6, repel: 0.3, front: 100, exponent: 2.5, colorA: '#c0392b', colorB: '#6b55b8' } },
 ]
 
 // Lengths that follow the model's size, from a 100 mm reference.
@@ -206,7 +210,7 @@ export function applyPreset(s: Settings, name: PresetName, size: number): Settin
   if (name === 'join') { lengths.segment = Number((1 * size / 100).toFixed(2)); lengths.kill = Number((2 * size / 100).toFixed(2)); lengths.maxWidth = Number((4 * size / 100).toFixed(2)) }
   // Glass shows veins inside a model; on its surface they need a solid one to sit on.
   const mode = preset.values.mode ?? s.mode
-  return sanitizeSettings({ ...s, ...leaveTree(s), ...preset.values, ...lengths, modelLook: mode === 'surface' ? 'solid' : 'glass' })
+  return sanitizeSettings({ ...s, ...leaveTree(s), front: 0, ...preset.values, ...lengths, modelLook: mode === 'surface' ? 'solid' : 'glass' })
 }
 
 // The roots a model starts with, by rule.

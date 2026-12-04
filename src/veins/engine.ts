@@ -65,6 +65,11 @@ export type GrowthParams = {
   // nearest point along the vein that has room. Forks closer than their tubes are wide merge into one lump. 0 or
   // missing: off.
   spaceForks?: number
+  // Steps: each attractor appears when a front spreading from its own system's roots reaches it, the farthest after
+  // this many steps (Runions et al. 2005's marginal growth, as Vessel Studio 2D's Leaf growth does with interwoven
+  // systems). Each tree then fans out from its roots and branches on the way, instead of each root sending one
+  // straight trunk to the attractors' middle. 0 or missing: every attractor is there from the start.
+  front?: number
   clearance: number // mm: veins stay this far from the walls (inside) or the open rims (surface)
   minLoop: number // loops: veins this many segments apart along the tree don't join, so no tiny bulbs
   maxPoints: number // a cap on vein points, to keep the browser responsive
@@ -116,6 +121,8 @@ const RN_CANDIDATES = 48
 const RN_FAR = 10
 // Growth that uses no attractor for longer than it takes to cross the whole model, plus this many steps, is stuck.
 const IDLE_SPARE = 50
+// Grow as a front: it spreads from this many kill distances in from a root's entry point.
+const FRONT_INSET = 2
 // Join: a tip pulls the other tree from this many kill distances away, and the trees join within one kill distance.
 const TIP_REACH = 3
 // How far the vein point that sees an attractor may be and still count, squared: the attraction distance, or the kill
@@ -240,6 +247,9 @@ export class Engine {
   private out = new Float64Array(6)
   private heading = new Float64Array(3)
   private unspaced = false // taking a step again without Space forks
+  // Front: the step each attractor appears at; all 0 without it. Worked out from the roots, so a saved growth resumes
+  // as it would have gone on.
+  private appear: Int32Array
   // How often Space forks moved a branch, made one wait, left one out, and took a step again without it.
   spacing = { moved: 0, waited: 0, dropped: 0, retakes: 0 }
 
@@ -261,6 +271,7 @@ export class Engine {
     this.aregion = new Int32Array(k)
     if (this.pieced) for (let i = 0; i < k; i++) this.aregion[i] = domain.region!(this.ax[i], this.ay[i], this.az[i])
     this.used = new Uint8Array(k)
+    this.appear = new Int32Array(k)
     this.best = new Float64Array(k * this.T).fill(Infinity)
     this.owner = new Int32Array(k * this.T).fill(-1)
     this.seen = new Int32Array(k * this.T).fill(-1)
@@ -286,7 +297,47 @@ export class Engine {
       for (let i = 0; i < k && i < s.used.length; i++) this.used[i] = s.used[i] ? USED : LIVE
     }
     this.live = this.used.reduce((n, u) => n + (u === LIVE ? 1 : 0), 0)
+    this.setFront()
     this.refreshNearest(0)
+  }
+
+  // Front (GrowthParams.front): each attractor appears at the step a front spreading from its own system's roots at an
+  // even pace reaches it, the farthest at the last step. A Join attractor counts from the nearest root of either tree;
+  // one with no root of its system is there from the start.
+  private setFront() {
+    const steps = this.params.front ?? 0
+    this.appear.fill(0)
+    if (!(steps > 0)) return
+    const X = this.xs.data, Y = this.ys.data, Z = this.zs.data, UP = this.parents.data, SYS = this.sysOf.data
+    const roots: number[] = []
+    for (let v = 0; v < this.xs.length; v++) if (UP[v] < 0) roots.push(v)
+    // The front spreads from a little way in from each root that enters through the skin: FRONT_INSET kill distances
+    // along its way in, from the entry point to the first vein point. From the entry itself the attractors beside it
+    // on the skin came first, so the trunk forked against the skin, and its tubes, widened as the tree grew, bulged up
+    // to 0.6 mm out of the model there. A root with no entry point spreads it from itself.
+    const centre = roots.map(r => {
+      let c = r
+      if (this.fixedFlag.data[r]) for (let v = r + 1; v < this.xs.length; v++) if (UP[v] === r) { c = v; break }
+      const dx = X[c] - X[r], dy = Y[c] - Y[r], dz = Z[c] - Z[r], L = Math.hypot(dx, dy, dz)
+      const k = L > 0 ? (FRONT_INSET * this.params.kill) / L : 0
+      return [X[c] + dx * k, Y[c] + dy * k, Z[c] + dz * k]
+    })
+    const d = new Float64Array(this.ax.length)
+    let far = 0
+    for (let s = 0; s < this.ax.length; s++) {
+      let near = Infinity
+      roots.forEach((r, i) => { if (this.asys[s] === SHARED || SYS[r] === this.asys[s]) near = Math.min(near, Math.hypot(this.ax[s] - centre[i][0], this.ay[s] - centre[i][1], this.az[s] - centre[i][2])) })
+      d[s] = near
+      if (Number.isFinite(near) && near > far) far = near
+    }
+    for (let s = 0; s < this.ax.length; s++) this.appear[s] = Number.isFinite(d[s]) && far > 0 ? Math.ceil((d[s] / far) * steps) : 0
+  }
+
+  // Attractors still to appear as the front spreads.
+  get pending(): number {
+    let n = 0
+    for (let s = 0; s < this.ax.length; s++) if (this.used[s] === LIVE && this.appear[s] > this.step) n++
+    return n
   }
 
   private get joining() { return this.T === 2 && this.params.coupling === 'join' }
@@ -350,8 +401,12 @@ export class Engine {
     const resee = (this.domain.kind === 'inside' && params.clearance !== this.params.clearance) || reach2(params) !== reach2(this.params)
       || (Number.isFinite(this.domain.seeBeyond) && params.kill !== this.params.kill)
     // The number of systems and how they couple are fixed for an engine; they change by starting again.
+    // The front's steps, or where it spreads from (kill distances in from each root), changed: work it out again, as a
+    // saved growth resumed with these settings would.
+    const refront = (params.front ?? 0) !== (this.params.front ?? 0) || ((params.front ?? 0) > 0 && params.kill !== this.params.kill)
     this.params = { ...params, systems: this.params.systems, coupling: this.params.coupling }
     if (resee) this.seeAgain()
+    if (refront) this.setFront()
     // New settings may let growth carry on, unless every attractor is already reached; the wait for progress starts
     // again, or growth that stopped for lack of it would stop again at once.
     if (this.done && this.done !== 'empty' && this.done !== 'reached') { this.done = null; this.idle = 0 }
@@ -361,6 +416,7 @@ export class Engine {
   addRoot(root: Root) {
     const from = this.xs.length
     this.placeRoot(root)
+    this.setFront()
     this.refreshNearest(from)
     if (this.done) { this.done = null; this.idle = 0 }
   }
@@ -673,8 +729,11 @@ export class Engine {
       pairS.push(s); pairNext.push(head[v]); head[v] = pairS.length - 1
     }
     const closed = P.topology === 'closed' && !this.joining
+    // Front: attractors the front hasn't reached yet don't count this step.
+    let pending = 0
     for (let s = 0; s < this.ax.length; s++) {
       if (this.used[s] !== LIVE) continue
+      if (this.appear[s] > this.step) { pending++; continue }
       // The tree it feeds. Join: a shared attractor pulls the tree whose nearest point that sees it is nearer, as one
       // field of attractors would, so each tree takes the space nearest it and the two meet between (ties go to the
       // first tree).
@@ -872,7 +931,7 @@ export class Engine {
     for (const v of waiting) { pullX[v] = 0; pullY[v] = 0; pullZ[v] = 0; pullN[v] = 0; head[v] = -1 }
     // A step that Space forks changed and that then grew nothing and used up nothing (a branch moved somewhere it
     // couldn't grow, or left out with attractors farther off) is taken again without it, so growth never stops for it.
-    if ((spaced.moved || waiting.length) && !newX.length && !usedNow.length) {
+    if ((spaced.moved || waiting.length) && !newX.length && !usedNow.length && !pending) {
       this.unspaced = true; this.spacing.retakes++
       try { return this.stepOnce() } finally { this.unspaced = false }
     }
@@ -889,14 +948,15 @@ export class Engine {
     this.refreshNearest(from)
     const grew = this.xs.length - from
     this.step++
-    this.idle = usedNow.length > 0 || linkedNow > 0 ? 0 : this.idle + 1
+    // While the front spreads, growth waits for it: a step that grows nothing doesn't count toward stopping.
+    this.idle = usedNow.length > 0 || linkedNow > 0 || pending > 0 ? 0 : this.idle + 1
 
     // Join keeps going while tips still find the other tree, after the last attractor is used.
     const tipsBusy = this.joining && (linkedNow > 0 || grew > 0) && this.live - usedNow.length === 0
     let stop: StopReason | null = null
     if (this.live - usedNow.length === 0 && !tipsBusy) stop = 'reached'
     else if (this.xs.length >= P.maxPoints) stop = 'cap'
-    else if ((grew === 0 && usedNow.length === 0 && linkedNow === 0) || this.idle >= this.idleLimit) {
+    else if (!pending && ((grew === 0 && usedNow.length === 0 && linkedNow === 0) || this.idle >= this.idleLimit)) {
       if (closed) for (const settled of this.settleLoops()) usedNow.push(settled)
       stop = this.live - usedNow.length === 0 ? 'reached' : inReach === 0 ? 'out-of-reach' : 'stalled'
     }
