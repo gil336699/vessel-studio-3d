@@ -16,7 +16,7 @@ import { curvesFingerprint, previewBuilds, type PreviewBuild } from './lib/previ
 import { SPEED, learn, planOf, progressOf, skinTriangles, timeLeft, tubeArea, type Plan } from './lib/eta'
 import { FILLET, PIPE, fitHeight } from './lib/skin'
 import { rhinoCurves, type PipeOptions } from './lib/subd'
-import { rootsFor, withRoots } from './lib/tree'
+import { hubRing, rootSpec, rootsFor, withRoots } from './lib/tree'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
@@ -136,18 +136,19 @@ export function App() {
 
   // What the exports hold: the veins as the view draws them once settled, with Tree mode's roots joined on.
   // join: how the roots meet the trunk. Solid tubes climb it in a fluted flare; Smooth tubes, and the SubD net and STEP
-  // made from them, run each root along the bed into its foot as a tube of its own, as SubD pipes can't join tubes that
-  // run alongside each other without crossing.
+  // made from them, grow the roots from four buttresses that meet in the middle of the trunk's foot (lib/tree ROOT_HUB),
+  // one network with the crown, as SubD pipes can't join tubes that run alongside each other without crossing. The roots
+  // take their widths from Sizes (Surface tab), as the crown does.
   // The curves come from every setting but those that only draw them (colours, the model's look) or set how fast
   // growth plays (Speed): changing one of those leaves the curves, and their check, as they are, rather than working
   // Clean up, Resample and Bevel out again, a second or more on a big network.
   const curvesKey = curveKey(s)
   const cs = useMemo(() => curveSettings(curvesKey), [curvesKey])
   const printView = useCallback((now: typeof net, opts: { separate?: boolean; settled?: boolean; join?: 'climb' | 'bed' } = {}) => {
-    const v = veinView(now, cs, opts)
+    const v = veinView(now, cs, opts), join = opts.join ?? (tubes === 'subd' ? 'bed' : 'climb')
     const roots = opts.settled === false || !now.points || !inTreeMode(cs) || !cs.roots ? null
-      : rootsFor({ spread: cs.rootSpread, count: cs.rootCount, seed: cs.seed, tip: (1.6 * cs.rootSpread) / 84, exponent: 2.5, widest: cs.trunkWidth, tidy: cs.loops ? cs.tidy : cs.tidyOpen })
-    const whole = roots ? withRoots(v, now, roots, cs.crownHeight / 160, { low: cs.rootClimbLow, high: cs.rootClimbHigh, collar: cs.collar, mode: opts.join ?? (tubes === 'subd' ? 'bed' : 'climb') }) : v
+      : rootsFor(rootSpec(cs, join === 'bed' ? hubRing(v, now, cs.rootSpread) : undefined))
+    const whole = roots ? withRoots(v, now, roots, cs.crownHeight / 160, { low: cs.rootClimbLow, high: cs.rootClimbHigh, collar: cs.collar, mode: join }) : v
     return shapedView(cleanedView(whole, now, cs, opts.settled !== false), now, cs, opts.settled !== false)
   }, [cs, tubes])
   // What the view draws and the exports hold. Narrowing where systems pass close waits until growth pauses.

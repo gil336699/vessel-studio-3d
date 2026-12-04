@@ -15,8 +15,9 @@ import { Icon } from './Icon'
 
 type Change = (patch: Partial<Settings>, key?: string | null) => void
 
-// Why the climbs are off with Smooth tubes (lib/tree's bed join).
-const CLIMB_SOLID = 'With Smooth tubes, each root runs along the bed into the trunk’s foot as a tube of its own. Climbs are for Solid tubes (Surface tab).'
+// Why the climbs and the collar are off with Smooth tubes (lib/tree's bed join).
+const CLIMB_SOLID = 'With Smooth tubes, the roots grow from four buttresses that meet in the middle of the trunk’s foot. Climbs are for Solid tubes (Surface tab).'
+const COLLAR_SOLID = 'With Smooth tubes, the four buttresses flare the trunk’s foot, each starting as wide as the trunk. The collar is for Solid tubes (Surface tab).'
 
 export function ModelPanel({ s, change, modelName, triangles, open, info, size, onSize, onModel, onOpenStl, onDefaultRoots, onRimRoots, onClearRoots, roots, busy, rootPlace, setRootPlace, onMode, onTree, smoothTubes = false }: {
   smoothTubes?: boolean
@@ -105,7 +106,7 @@ function TreeSections({ s, onTree, smoothTubes }: { s: Settings; onTree: (patch:
       {mmField('trunkHeight', 'Trunk height', 'Bare trunk below the crown.')}
       {mmField('trunkWidth', 'Trunk width', 'The room the trunk grows up through. Its width comes from Murray’s law (Surface tab).')}
     </Section>
-    <Section title="Roots on the bed" tip="Roots grown across the bed from the trunk's foot, each climbing to the trunk's side at its own height, with a flared collar at the foot.">
+    <Section title="Roots on the bed" tip={smoothTubes ? 'Roots grown across the bed from four buttresses that meet in the middle of the trunk’s foot, one smooth piece with the tree. Their widths follow Sizes (Surface tab), as the crown’s do.' : 'Roots grown across the bed from the trunk’s foot, each climbing to the trunk’s side at its own height, with a flared collar at the foot. Their widths follow Sizes (Surface tab), as the crown’s do.'}>
       <SwitchField label="Roots" checked={s.roots} tip="Grow roots across the bed and join them to the trunk. They lie on the bed, so they print with no supports, and they widen the tree's footing." onChange={roots => onTree({ roots })} />
       <RangeField label="Spread" value={s.rootSpread} min={LIMITS.rootSpread[0]} max={LIMITS.rootSpread[1]} step={1} digits={0} suffix="mm" onRelease unavailable={!s.roots && 'Switch Roots on first.'}
         tip="How far across the bed the roots reach, edge to edge." onChange={v => onTree({ rootSpread: Math.round(v) })} />
@@ -115,7 +116,7 @@ function TreeSections({ s, onTree, smoothTubes }: { s: Settings; onTree: (patch:
         tip="The lowest point up the trunk a root climbs to. Roots spread between this and Climb to, so they meet the trunk all the way up a fluted flare, not in one ring. None climbs flatter than 48°." onChange={v => onTree({ rootClimbLow: v, rootClimbHigh: Math.max(v, s.rootClimbHigh) })} />
       <RangeField label="Climb to" value={s.rootClimbHigh} min={0} max={Math.max(1, s.crownHeight / 2)} step={0.5} digits={1} suffix="mm" onRelease unavailable={!s.roots ? 'Switch Roots on first.' : smoothTubes && CLIMB_SOLID}
         tip="The highest point up the trunk a root climbs to." onChange={v => onTree({ rootClimbHigh: v, rootClimbLow: Math.min(v, s.rootClimbLow) })} />
-      <RangeField label="Collar" value={s.collar} min={0} max={1.5} step={0.05} digits={2} onRelease unavailable={!s.roots && 'Switch Roots on first.'}
+      <RangeField label="Collar" value={s.collar} min={0} max={1.5} step={0.05} digits={2} onRelease unavailable={!s.roots ? 'Switch Roots on first.' : smoothTubes && COLLAR_SOLID}
         tip="How much the trunk's foot widens where the roots meet it, fading upward: 0.55 widens it by half again." onChange={v => onTree({ collar: v })} />
     </Section>
   </>
@@ -325,7 +326,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
         { value: 'hide', label: 'Hide', tip: 'The surface alone.' },
       ]} />
       <Segmented label="Tubes" value={tubes} onChange={setTubes} options={[
-        { value: 'subd', label: 'Smooth', tip: 'SubD MultiPipe: a quad net round the curves, smoothed as Catmull–Clark subdivision does, like Rhino’s MultiPipe: clean quads and smooth forks, each vein its own width. Where two tubes pass through each other they cross; your slicer joins them. In Tree mode, each root runs along the bed into the trunk’s foot as a tube of its own.' },
+        { value: 'subd', label: 'Smooth', tip: 'SubD MultiPipe: a quad net round the curves, smoothed as Catmull–Clark subdivision does, like Rhino’s MultiPipe: clean quads and smooth forks, each vein its own width. Where two tubes pass through each other they cross; your slicer joins them. In Tree mode, the roots grow from four buttresses that meet in the middle of the trunk’s foot, one smooth piece with the tree.' },
         { value: 'voxel', label: 'Solid', tip: 'Every tube made together on a fine grid: one watertight solid that never crosses itself, in a larger file.' },
       ]} />
       <Segmented label="Detail" value={detail} onChange={setDetail} options={smooth ? [
@@ -343,7 +344,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
         tip={smooth ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
         onChange={setFlat} />
     </Section>
-    <Section title="Sizes" tip="How wide the tubes are round the curves. The surface and every export use the same widths.">
+    <Section title="Sizes" tip={`How wide the tubes are round the curves. The surface and every export use the same widths.${inTreeMode(s) ? ' Tree mode’s roots on the bed follow them too, at about half the size (as the contest’s tree had 1.6 mm roots under 3 mm tips).' : ''}`}>
       <Segmented label="Width rule" value={s.widthRule} onChange={widthRule => change({ widthRule })} options={[
         { value: 'murray', label: 'Murray’s law', tip: 'Veins thicken toward the roots: at each fork, the widths follow Murray’s law, as in blood vessels.' },
         { value: 'even', label: 'Even', tip: 'Every vein the same width.' },

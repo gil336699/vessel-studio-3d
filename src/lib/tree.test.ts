@@ -5,10 +5,10 @@ import { builtInModel, defaultRequests, type Design } from './design'
 import { edgeProblems, meshBounds, pieces, signedVolume } from './mesh'
 import { parseProject, projectJson } from './project'
 import { DEFAULTS, growthParams, treeSpec, treeValues, type Settings } from './settings'
-import { buildSkins, FILLET, fitHeight } from './skin'
-import { crownMesh, growRoots, ROOT_JOIN, tidyRoots, withRoots, type TreeShape } from './tree'
-import { curveNodes, shapedView, veinView } from './view'
-import { pipeNet, skinNet } from './subd'
+import { buildSkins, FILLET, fitHeight, PIPE } from './skin'
+import { crownMesh, growRoots, hubRing, ROOT_HUB, ROOT_JOIN, ROOT_SHARE, rootSpec, tidyRoots, trunkFoot, withRoots, type TreeShape } from './tree'
+import { curveNodes, entryPoints, shapedView, veinView } from './view'
+import { pipeNet, skinNet, type ForkStyle } from './subd'
 import { selfCrossings } from './crossings'
 
 // Tree mode: a crown made from measurements, grown at the contest tree's values, with roots joined to its trunk.
@@ -73,19 +73,75 @@ describe('roots', () => {
     expect(key(curveNodes(shaped).nodes)).toEqual(key(curveNodes(v).nodes))
   })
 
-  it('run along the bed into the trunk’s foot for Smooth tubes, each its own tube, so no piece of the tubes crosses itself', () => {
-    // Tree mode leaves out the roots' stubs (Leave out stubs), as the app grows them.
-    const tidy = growRoots({ spread: 84, count: 800, seed: 1, tip: 1.6, exponent: 2.5, widest: 14, tidy: true })
-    const z0 = e.z[e.fixedPoints()[0]], bed = withRoots(crown, net, tidy, 1, { low: 15, high: 30, collar: ROOT_JOIN.collar, mode: 'bed' }), R = bed.roots!
+  // Smooth tubes: the roots grow from four seeds on a ring round the trunk's foot, each joined to its middle by a spoke.
+  const hub = hubRing(crown, net, 84), seeded = growRoots({ spread: 84, count: 800, seed: 1, tip: 1.6, exponent: 2.5, widest: 14, tidy: true, hub })
+  const bed = withRoots(crown, net, seeded, 1, { low: 15, high: 30, collar: ROOT_JOIN.collar, mode: 'bed' })
+
+  it('grow for Smooth tubes from four seeds on a ring three trunk radii out, none of them inside it, the same every time', () => {
+    const foot = trunkFoot(crown, net)!
+    expect(hub).toBeCloseTo(ROOT_HUB.ring * foot.radius, 9)
+    const seeds: number[] = []
+    for (let v = 0; v < seeded.points; v++) if (seeded.parent[v] < 0) seeds.push(v)
+    expect(seeds.length).toBe(ROOT_HUB.seeds)
+    for (const v of seeds) expect(Math.hypot(seeded.x[v], seeded.y[v])).toBeCloseTo(hub, 1)
+    for (let v = 0; v < seeded.points; v++) expect(Math.hypot(seeded.x[v], seeded.y[v])).toBeGreaterThan(hub - 2)
+    expect(seeded.points).toBeGreaterThan(200)
+    expect(Array.from(growRoots({ spread: 84, count: 800, seed: 1, tip: 1.6, exponent: 2.5, widest: 14, tidy: true, hub }).x)).toEqual(Array.from(seeded.x))
+  })
+
+  it('meet in the middle of the trunk’s foot for Smooth tubes: one network with the crown, each seed’s spoke as wide as the trunk there', () => {
+    const z0 = e.z[e.fixedPoints()[0]], R = bed.roots!, foot = trunkFoot(crown, net)!
     for (let o = 0; o < R.length; o += 8) { expect(R[o + 2]).toBeCloseTo(z0, 9); expect(R[o + 5]).toBeCloseTo(z0, 9) }
-    const smooth = (w: typeof v) => skinNet(pipeNet(w.segs).net, 2)
-    // Climbing roots run alongside the trunk, which SubD pipes can't join without crossing; on the bed they can't cross.
-    expect(selfCrossings(smooth(withRoots(crown, net, tidy, 1)), { withinPieces: true }).pairs).toBeGreaterThan(0)
-    const m = smooth(bed)
-    expect(selfCrossings(m, { withinPieces: true }).pairs).toBe(0)
-    expect(edgeProblems(m.indices)).toBe(0)
-    expect(pieces(m.indices, m.positions.length / 3)).toBeGreaterThan(1)
-  }, 60000)
+    // No collar: the crown's own segments as they were.
+    expect(Array.from(bed.segs.slice(0, crown.segs.length))).toEqual(Array.from(crown.segs))
+    // Every segment, roots and all, reached from the entry through points they share exactly.
+    const key = (o: number) => `${bed.segs[o]},${bed.segs[o + 1]},${bed.segs[o + 2]}`
+    const next = new Map<string, string[]>()
+    for (let o = 0; o < bed.segs.length; o += 8) {
+      const a = key(o), b = key(o + 3)
+      next.set(a, [...(next.get(a) ?? []), b]); next.set(b, [...(next.get(b) ?? []), a])
+    }
+    const start = `${crown.x[foot.entry]},${crown.y[foot.entry]},${crown.z[foot.entry]}`, seen = new Set([start]), queue = [start]
+    while (queue.length) for (const b of next.get(queue.pop()!) ?? []) if (!seen.has(b)) { seen.add(b); queue.push(b) }
+    expect(seen.size).toBe(next.size)
+    // Four spokes leave the middle of the foot, each as wide there as the trunk.
+    let spokes = 0
+    for (let o = 0; o < R.length; o += 8) if (`${R[o]},${R[o + 1]},${R[o + 2]}` === start) { spokes++; expect(R[o + 6]).toBeCloseTo(foot.radius, 9) }
+    expect(spokes).toBe(ROOT_HUB.seeds)
+  })
+
+  for (const forks of ['graft', 'rhino'] as ForkStyle[]) {
+    it(`make one closed piece with the crown with Smooth tubes and Forks: ${forks === 'graft' ? 'Grafted' : 'Rhino'}, no root crossing the trunk`, () => {
+      const m = skinNet(pipeNet(bed.segs, undefined, { ...PIPE, forks, ends: entryPoints(net) }).net, 2)
+      expect(pieces(m.indices, m.positions.length / 3)).toBe(1)
+      expect(edgeProblems(m.indices)).toBe(0)
+      // Crossings low down, at the foot and on the bed: none with Grafted. Forks: Rhino's grown forks cross themselves
+      // here and there (its crown does higher up), at most a small crease where a seed's first fork leaves its spoke;
+      // roots run into the trunk's foot made about 5,000 here.
+      const c = selfCrossings(m, { keep: true }), z0 = e.z[e.fixedPoints()[0]]
+      let low = 0
+      for (let i = 0; i < c.list!.length; i += 2) if (m.positions[m.indices[c.list![i] * 3] * 3 + 2] < z0 + 20) low++
+      if (forks === 'graft') expect(c.pairs).toBe(0)
+      else expect(low).toBeLessThan(300)
+    }, 60000)
+  }
+
+  it('take their widths from Sizes, as the crown does, at ROOT_SHARE of them', () => {
+    // The contest's tree: 1.6 mm roots under 3 mm tips, so the tree's own settings give the roots they always had.
+    const t = treeValues(DEFAULTS)
+    expect(rootSpec(t).tip).toBeCloseTo(1.6, 9)
+    const tips = (r: ReturnType<typeof growRoots>) => { const kids = new Int32Array(r.points); for (let v = 0; v < r.points; v++) if (r.parent[v] >= 0) kids[r.parent[v]]++; return r.widths.filter((_, v) => kids[v] === 0) }
+    const thin = growRoots(rootSpec({ ...t, tipWidth: 2, maxWidth: 10 }, 15)), thick = growRoots(rootSpec({ ...t, tipWidth: 4, maxWidth: 20 }, 15))
+    for (const w of tips(thin)) expect(w).toBeCloseTo(2 * ROOT_SHARE, 9)
+    for (const w of tips(thick)) expect(w).toBeCloseTo(4 * ROOT_SHARE, 9)
+    expect(Math.max(...thick.widths)).toBeGreaterThan(1.8 * Math.max(...thin.widths))
+    // Widest caps them; Even makes them all one width; Node and strut sizes size them as MultiPipe's.
+    const capped = growRoots(rootSpec({ ...t, maxWidth: 4 }, 15))
+    expect(Math.max(...capped.widths)).toBeCloseTo(4 * ROOT_SHARE, 9)
+    expect(new Set(growRoots(rootSpec({ ...t, widthRule: 'even' }, 15)).widths).size).toBe(1)
+    const pipe = growRoots(rootSpec({ ...t, widthRule: 'pipe', nodeSize: 1.5, strutSize: 1, endSize: 0.5 }, 15))
+    for (const w of tips(pipe)) expect(w).toBeCloseTo(2 * 0.5 * ROOT_SHARE, 9)
+  })
 
   it('grow across the bed from its middle, within the spread, the same every time', () => {
     expect(roots.points).toBeGreaterThan(300)

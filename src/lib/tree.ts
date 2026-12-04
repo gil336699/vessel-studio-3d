@@ -1,10 +1,12 @@
 // Tree mode (from the contest QA's jewelry tree): a crown made from a few measurements instead of a model file, grown
-// into from its trunk, and roots grown across the bed that climb to the trunk's side, each at its own height, with a
-// flared collar at the trunk's foot.
+// into from its trunk, and roots grown across the bed. With Solid tubes the roots climb to the trunk's side, each at its
+// own height, with a flared collar at the trunk's foot; with Smooth tubes they grow from four buttresses that meet in the
+// middle of the trunk's foot.
 import type { MeshData } from './mesh'
 import { Engine, type GrowthParams } from '../veins/engine'
 import { scatterSurface, SurfaceDomain } from '../veins/surface'
-import { veinWidths } from '../veins/network'
+import { pipeWidths, veinWidths, type PipeSizes, type WidthRule, type WidthSettings } from '../veins/network'
+import type { Settings } from './settings'
 import type { VeinNet, VeinView } from './view'
 
 export type TreeShape = 'fir' | 'goblet' | 'round'
@@ -49,32 +51,84 @@ function disc(r: number, rings = 24, around = 96): MeshData {
   return { positions: Float32Array.from(P), indices: Uint32Array.from(I) }
 }
 
-// tidy: leave out the roots' stubs and hooked tips (tidyRoots), as Leave out stubs does for the crown.
-export type RootSpec = { spread: number; count: number; seed: number; tip: number; exponent: number; widest: number; tidy?: boolean }
+// A flat open ring between radii a and b at z = 0, facing up: the bed round a hub.
+function annulus(a: number, b: number, rings = 24, around = 96): MeshData {
+  const P: number[] = [], I: number[] = []
+  for (let k = 0; k <= rings; k++) for (let j = 0; j < around; j++) { const t = (j / around) * 2 * Math.PI, r = a + ((b - a) * k) / rings; P.push(r * Math.cos(t), r * Math.sin(t), 0) }
+  const at = (k: number, j: number) => k * around + (j % around)
+  for (let k = 0; k < rings; k++) for (let j = 0; j < around; j++) I.push(at(k, j), at(k + 1, j), at(k + 1, j + 1), at(k, j), at(k + 1, j + 1), at(k, j + 1))
+  return { positions: Float32Array.from(P), indices: Uint32Array.from(I) }
+}
+
+// The roots' widths, from the Surface tab's Sizes as the crown's are: Width rule, Tip width, Widest, Murray exponent and
+// Length taper, or Node, Strut and End size (rule 'pipe', sizes). tidy: leave out the roots' stubs and hooked tips
+// (tidyRoots), as Leave out stubs does for the crown. hub: grow from ROOT_HUB.seeds points on a ring this many mm from
+// the middle (Smooth tubes' buttresses), rather than from the middle.
+export type RootSpec = {
+  spread: number; count: number; seed: number; tip: number; exponent: number; widest: number; tidy?: boolean
+  rule?: WidthRule | 'pipe'; perSegment?: number; sizes?: PipeSizes; hub?: number
+}
 export type RootNet = { x: Float64Array; y: Float64Array; parent: Int32Array; widths: Float64Array; points: number }
+
+// The roots' tips and every other size against the crown's: the contest's tree had 1.6 mm roots under a crown of 3 mm
+// tips, and the roots grow closer together than the crown's veins (a 4.2 mm kill distance against 14).
+export const ROOT_SHARE = 1.6 / 3
+
+// Smooth tubes' roots (RootJoin mode 'bed'): grown from `seeds` points on a ring `ring` times the trunk's foot radius
+// from its middle, across the bed beyond the ring but none within `gap` (× spread/84 mm) of it, so each seed's roots set
+// out outward rather than along the ring; each seed then joins the middle of the trunk's foot by a spoke that narrows
+// from the trunk's radius to its own. MultiPipe gives a point the size of the widest vein there, so roots meeting the
+// trunk all start as wide as it: four spokes, each clear of the next fork for the node's whole reach, make one smooth
+// flared foot with Forks: Rhino, and Grafted runs two of them through and grows the trunk out of their top.
+export const ROOT_HUB = { ring: 3, seeds: 4, gap: 9 }
+
+// The roots' spec for the settings: their widths from the crown's Sizes, ROOT_SHARE of them. hub: the ring's radius, mm.
+export function rootSpec(s: Settings, hub?: number): RootSpec {
+  const k = ROOT_SHARE
+  return {
+    spread: s.rootSpread, count: s.rootCount, seed: s.seed, rule: s.widthRule, tip: s.tipWidth * k, widest: s.maxWidth * k, exponent: s.exponent,
+    perSegment: s.lengthTaper, sizes: { node: s.nodeSize * k, strut: s.strutSize * k, end: s.endSize * k }, tidy: s.loops ? s.tidy : s.tidyOpen,
+    ...(hub && hub > 0 ? { hub } : {}),
+  }
+}
 
 // Roots grown across a disc `spread` mm wide from its middle, by the same space colonization, pulled outward: the
 // contest's roots were 800 attractors on an 84 mm disc, 4.2 mm kill distance, 1.6 mm tips by Murray's law at 2.5.
+// With a hub, from its seeds across the bed outside its ring, with as many attractors to the mm² as the disc has.
 export function growRoots(r: RootSpec): RootNet {
-  const k = r.spread / 84, dom = new SurfaceDomain(disc(r.spread / 2))
-  const clearance = 1 * k
-  const placed = scatterSurface(dom, { count: r.count, placement: 'even', seed: r.seed, clearance })
+  const k = r.spread / 84, R = r.spread / 2, clearance = 1 * k
+  const hub = r.hub && r.hub > 0 && r.hub + 6 * k < R ? r.hub : 0
+  const hole = Math.max(0, hub - 2 * clearance), gap = Math.min(ROOT_HUB.gap * k, Math.max(0, R - hub - 6 * k))
+  const dom = new SurfaceDomain(hub ? annulus(hole, R) : disc(R))
+  const count = hub ? Math.round(r.count * (1 - (hole / R) ** 2)) : r.count
+  let placed: { p: Float64Array; n: Float64Array | null } = scatterSurface(dom, { count, placement: 'even', seed: r.seed, clearance })
+  if (hub) {
+    // None within the gap past the ring.
+    const P: number[] = [], N: number[] = []
+    for (let i = 0; i < placed.p.length; i += 3) if (Math.hypot(placed.p[i], placed.p[i + 1]) >= hub + gap) { P.push(placed.p[i], placed.p[i + 1], placed.p[i + 2]); if (placed.n) N.push(placed.n[i], placed.n[i + 1], placed.n[i + 2]) }
+    placed = { p: Float64Array.from(P), n: placed.n ? Float64Array.from(N) : null }
+  }
   const p: GrowthParams = {
     segment: 1.2 * k, kill: 4.2 * k, attraction: 0, topology: 'open', inertia: 0.3, wiggle: 0.1, pull: 0.2, pullMode: 'out', crowd: 0.45,
     clearance, minLoop: 8, maxPoints: 60_000, seed: r.seed,
   }
-  const root = dom.root([0, 0, 0], clearance)
-  const e = new Engine(dom, placed, p, { roots: root ? [root] : [] })
+  // The seeds evenly round the ring, turned by the seed so each design's differ.
+  const starts = hub
+    ? Array.from({ length: ROOT_HUB.seeds }, (_, i) => { const a = r.seed * 2.399963 + (i * 2 * Math.PI) / ROOT_HUB.seeds; return dom.root([hub * Math.cos(a), hub * Math.sin(a), 0], clearance) })
+    : [dom.root([0, 0, 0], clearance)]
+  const e = new Engine(dom, placed, p, { roots: starts.filter(q => q !== null) })
   for (let s = 0; s < 4000 && e.stepOnce() && !e.done; s++) { /* grow */ }
-  const w = { rule: 'murray' as const, tip: r.tip, max: r.widest, exponent: r.exponent }
-  const keep = r.tidy ? tidyRoots(e.x, e.y, e.parent, e.points, veinWidths(e.parent, e.points, w)) : new Uint8Array(e.points).fill(1)
+  const w: WidthSettings = { rule: r.rule === 'even' ? 'even' : 'murray', tip: r.tip, max: r.widest, exponent: r.exponent, perSegment: r.perSegment }
+  const widthsOf = (x: ArrayLike<number>, y: ArrayLike<number>, parent: ArrayLike<number>, n: number) =>
+    r.rule === 'pipe' && r.sizes ? pipeWidths(x, y, new Float64Array(n), parent, n, [], [], r.sizes) : veinWidths(parent, n, w)
+  const keep = r.tidy ? tidyRoots(e.x, e.y, e.parent, e.points, widthsOf(e.x, e.y, e.parent, e.points)) : new Uint8Array(e.points).fill(1)
   // The roots kept, numbered afresh, parents before children as grown.
   const id = new Int32Array(e.points).fill(-1)
   let n = 0
   for (let v = 0; v < e.points; v++) if (keep[v]) id[v] = n++
   const x = new Float64Array(n), y = new Float64Array(n), parent = new Int32Array(n)
   for (let v = 0; v < e.points; v++) if (keep[v]) { x[id[v]] = e.x[v]; y[id[v]] = e.y[v]; parent[id[v]] = e.parent[v] >= 0 ? id[e.parent[v]] : -1 }
-  return { x, y, parent, widths: veinWidths(parent, n, w), points: n }
+  return { x, y, parent, widths: widthsOf(x, y, parent, n), points: n }
 }
 
 // What the roots keep once tidied, as the crown leaves out its stubs: a side twig shorter than three times its root's
@@ -110,11 +164,33 @@ export function tidyRoots(x: ArrayLike<number>, y: ArrayLike<number>, parent: Ar
 }
 
 // The roots for a spec, grown once and kept while it stays the same: growth is deterministic, and the view asks often.
-let last: { key: string; roots: RootNet } | null = null
+// Two are kept, as with Solid tubes the view's roots climb while the STEP's and the SubD net's meet in the middle.
+const grown: { key: string; roots: RootNet }[] = []
 export function rootsFor(r: RootSpec): RootNet {
   const key = JSON.stringify(r)
-  if (last?.key !== key) last = { key, roots: growRoots(r) }
-  return last.roots
+  let hit = grown.find(g => g.key === key)
+  if (!hit) { hit = { key, roots: growRoots(r) }; grown.unshift(hit); grown.length = Math.min(grown.length, 2) }
+  return hit.roots
+}
+
+// The trunk's foot: the crown's root point (the point an entry leads into, or the entry itself), the entry, and the
+// trunk's radius there in the view, or null for a crown with no root yet.
+export function trunkFoot(view: VeinView, net: VeinNet): { foot: number; entry: number; radius: number } | null {
+  const n = net.points, fixed = net.fixed
+  let foot = -1
+  for (let v = 0; v < n && foot < 0; v++) if (!(fixed && fixed[v]) && (net.parent[v] < 0 || (fixed && fixed[net.parent[v]]))) foot = v
+  if (foot < 0) return null
+  const entry = fixed && net.parent[foot] >= 0 ? net.parent[foot] : foot
+  const hx = view.x[entry], hy = view.y[entry], hz = view.z[entry], S = view.segs
+  let radius = 0
+  for (let o = 0; o < S.length; o += 8) for (const q of [0, 3]) if (Math.hypot(S[o + q] - hx, S[o + q + 1] - hy, S[o + q + 2] - hz) < 1e-6) radius = Math.max(radius, S[o + 6 + q / 3])
+  return { foot, entry, radius: radius > 0 ? radius : view.widths[entry] / 2 }
+}
+
+// The ring Smooth tubes' roots grow from (ROOT_HUB): `ring` trunk radii from its middle, within half the roots' reach.
+export function hubRing(view: VeinView, net: VeinNet, spread: number): number {
+  const t = trunkFoot(view, net)
+  return t ? Math.min(ROOT_HUB.ring * t.radius, spread / 4) : 0
 }
 
 // How the roots join the crown's trunk: the collar widens the trunk by this share at its foot, fading over collarLen;
@@ -124,8 +200,8 @@ export const ROOT_JOIN = { collar: 0.55, flare: 0.7, reach: 1.05, angLo: 48, ang
 // Where each root reaches the trunk: spread evenly between `low` and `high` mm above the foot (by the golden angle round
 // the trunk, so neighbours differ), but never flatter than angLo, so roots meet the trunk all the way up a fluted flare
 // instead of in one ring. collar: how much the trunk's foot widens.
-// mode: 'climb' (Solid tubes) as above; 'bed' (Smooth tubes): each root runs along the bed into the trunk's foot and ends
-// inside it, a closed tube of its own, so it crosses the trunk square on and no tube runs alongside another.
+// mode: 'climb' (Solid tubes) as above; 'bed' (Smooth tubes): roots grown from a hub's seeds (ROOT_HUB) lie on the bed and
+// each seed joins the middle of the trunk's foot by a spoke, so roots and crown are one network, with no collar.
 export type RootJoin = { low: number; high: number; collar: number; mode?: 'climb' | 'bed' }
 
 // The crown's view with the roots joined on: its trunk flared into a collar at its foot, the roots lying on the bed
@@ -133,15 +209,13 @@ export type RootJoin = { low: number; high: number; collar: number; mode?: 'clim
 // the crown's own segments, so To print counts the crown's climb alone: roots on the bed need no support, and every
 // climb rises at least 48°. `scale` is the tree's size against the contest's 160 mm.
 export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: number, join: RootJoin = { low: 15 * scale, high: 30 * scale, collar: ROOT_JOIN.collar }): VeinView {
-  const n = net.points, fixed = net.fixed
+  const n = net.points, at0 = trunkFoot(view, net)
+  if (!at0 || !roots.points) return view
+  const { foot, entry } = at0, hx = view.x[entry], hy = view.y[entry], z0 = view.z[entry]
+  if (join.mode === 'bed') return joined(view, hubRoots(roots, hx, hy, z0, at0.radius, scale))
   // The trunk: from the root (the point an entry leads into) up through points with one child, to the first fork.
   const kids: number[][] = Array.from({ length: n }, () => [])
   for (let v = 0; v < n; v++) if (net.parent[v] >= 0) kids[net.parent[v]].push(v)
-  let foot = -1
-  for (let v = 0; v < n && foot < 0; v++) if (!(fixed && fixed[v]) && (net.parent[v] < 0 || (fixed && fixed[net.parent[v]]))) foot = v
-  if (foot < 0 || !roots.points) return view
-  const entry = fixed && net.parent[foot] >= 0 ? net.parent[foot] : foot
-  const hx = view.x[entry], hy = view.y[entry], z0 = view.z[entry]
   const collarLen = 9 * scale, trunk: number[] = [entry, foot]
   // The trunk runs on through its forks along its widest branch, as far as the roots may climb.
   for (let v = foot; kids[v].length > 0;) {
@@ -178,14 +252,7 @@ export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: n
     if (pa < rc && pb < rc) continue
     if (pa < rc || pb < rc) {
       const o = pa < rc ? v : p, run = rho(o)
-      if (join.mode === 'bed') {
-        // From where the root crosses the collar's edge, a bend rather than a fork, into the foot, stopping short of its
-        // middle so the root's tube stays its own.
-        const i = o === v ? p : v, ri = rho(i), t = (run - rc) / Math.max(run - ri, 1e-9)
-        const cx = roots.x[o] + (roots.x[i] - roots.x[o]) * t, cy = roots.y[o] + (roots.y[i] - roots.y[o]) * t, k = (0.3 * rFoot) / rc
-        out.push(hx + roots.x[o], hy + roots.y[o], z0, hx + cx, hy + cy, z0, rad(o), rad(o))
-        out.push(hx + cx, hy + cy, z0, hx + cx * k, hy + cy * k, z0, rad(o), rad(o))
-      } else if (beyond[o] >= run) entries.push({ x: roots.x[o], y: roots.y[o], r: rad(o) })
+      if (beyond[o] >= run) entries.push({ x: roots.x[o], y: roots.y[o], r: rad(o) })
       else out.push(hx + roots.x[o], hy + roots.y[o], z0, hx, hy, z0, rad(o), rad(o))
       continue
     }
@@ -204,11 +271,34 @@ export function withRoots(view: VeinView, net: VeinNet, roots: RootNet, scale: n
     const at = (k: number): number[] => (k === m ? [bx, by, bz] : [ax + ((bx - ax) * k) / m, ay + ((by - ay) * k) / m, z0 + ((bz - z0) * k) / m])
     for (let k = 0; k < m; k++) out.push(...at(k), ...at(k + 1), e.r * (1 + (0.35 * k) / m), e.r * (1 + (0.35 * (k + 1)) / m))
   })
-  const all = new Float64Array(segs.length + out.length)
+  return joined({ ...view, segs }, out)
+}
+
+// Smooth tubes' roots on the bed at the trunk's foot (hx, hy, z0), each seed's own tree as it grew, and each seed joined
+// to the foot's middle by a spoke in short runs that narrows from the trunk's radius r0 to the seed's, eased, so the
+// trunk's foot flares into four buttresses. Roots grown from the middle (no ring fitted the spread) start there already.
+function hubRoots(roots: RootNet, hx: number, hy: number, z0: number, r0: number, scale: number): number[] {
+  const out: number[] = []
+  for (let v = 0; v < roots.points; v++) {
+    const p = roots.parent[v]
+    if (p >= 0) { out.push(hx + roots.x[p], hy + roots.y[p], z0, hx + roots.x[v], hy + roots.y[v], z0, roots.widths[p] / 2, roots.widths[v] / 2); continue }
+    const L = Math.hypot(roots.x[v], roots.y[v])
+    if (L < 1e-6) continue
+    const m = Math.max(2, Math.round(L / (2.5 * scale))), rs = roots.widths[v] / 2
+    // Its last point is exactly the seed's, and its first the foot's, so they weld.
+    const pt = (k: number): number[] => (k === 0 ? [hx, hy, z0] : k === m ? [hx + roots.x[v], hy + roots.y[v], z0] : [hx + (roots.x[v] * k) / m, hy + (roots.y[v] * k) / m, z0])
+    const r = (k: number) => rs + (Math.max(r0, rs) - rs) * (0.5 + 0.5 * Math.cos((Math.PI * k) / m))
+    for (let k = 0; k < m; k++) out.push(...pt(k), ...pt(k + 1), r(k), r(k + 1))
+  }
+  return out
+}
+
+// The view with the roots' segments `out` after the crown's own, in the curves as they grew too.
+function joined(view: VeinView, out: number[]): VeinView {
+  const segs = view.segs, all = new Float64Array(segs.length + out.length)
   all.set(segs); all.set(out, segs.length)
   const system = new Uint8Array(all.length / 8)
   system.set(view.system)
-  // The curves as they grew, with the same roots.
   let original: VeinView['original']
   if (view.original) {
     const at = new Float64Array(view.original.segs.length + out.length)
