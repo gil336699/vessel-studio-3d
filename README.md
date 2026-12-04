@@ -706,11 +706,12 @@ These rules make it fast and repeatable:
 | Sweep: 10 networks × NodeSize 0.5, 1 × EndOffset 0–2 × StrutSize 0.5–1.5 × Segment 0, 2 × Caps | 1,296 of 1,440 |
 | Random forks of 3 veins / of 3 tapered veins | 100 of 100 / 44 of 44 |
 | Random forks of 4 veins | 103 of 104 (101 in 1.21.2) |
-| Random forks of 5 to 8 veins | 336 of 396 (314 in 1.21.2, 270 in 1.21.1) |
+| Random forks of 5 to 8 veins | 378 of 396 (336 before 1.23.1, 314 in 1.21.2, 270 in 1.21.1) |
 | Forks of 4 veins tipped just out of flat, at three NodeSizes and strut lengths | 67 of 69 (the rest 0.00014 mm off) |
 | CubeFit: tees at every angle and CubeFit, corners, bends, 3D tees | 125 of 125 |
 | Loops: three node shapes, seven EndOffsets, struts stepped | 7,192 of 7,224 (the rest exact ties) |
 | An attractor lattice, decoded from a Grasshopper picture: 8 × 8 lines, sizes by distance to a point, flat caps, 7 settings | 7 of 7 |
+| 49 grown vein networks (the presets, 100 to 600 attractors, Curves: As grown) | 99.98 % of points and 99.89 % of faces; 24 networks every point and face (4 before 1.23.2) |
 
 Forks of four or more veins (1.20.3): a fork whose hull corners fuse into two poles shared by every vein keeps those poles where fusing put them; every seam and side point is aimed at its edge's two corners as they were before fusing; and veins whose tips lie within 0.001 of their best-fit plane are built as a flat fork, as Rhino's plane fit allows, each seam at the height of the vein before it. From 1.20.4 a side takes its point only where that point lies more than ρ from both its corners, as Rhino leaves out short edges, and corners fuse edge by edge in order of their two veins, each at the midpoint of the two it joins. Rhino's own result depends on the order the veins come in where corners fused; the forks that still differ are mostly forks of 5 to 8 veins where Rhino fuses in another order.
 

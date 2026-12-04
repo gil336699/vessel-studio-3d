@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.23.2 2026-12-04
+
+Forks: Rhino now runs on hippo-pipe 1.2.0, which joins a tube's rings as Rhino's MultiPipe does. Every point stays where it was; some faces between them change:
+
+- **Rings of the same count are joined at the turn Rhino takes**, the one with the least total distance between the points it joins. The turn with the least total angle, used before, agrees almost everywhere but not where a ring sits about 45° off a fork's mouth, as some do on tubes between two forks: those bands came out one step round, twisting the tube's faces there. On the 49 grown vein networks, 168 such bands of 90,893 were one step round; now none.
+- **A fork's mouth meets a ring of fewer points as Rhino joins them**: the ring's points matched to as many of the mouth's, in order round the tube, and the point left over joined to the nearer neighbour's, measured in a tube's last band from a fixed ring point as Rhino measures it. Before, where each mouth point's nearest ring point skipped one, the triangles were spread evenly.
+- Against Rhino's own MultiPipe: on the 49 grown vein networks 99.89 % of faces now match (99.71 % before) and 24 networks match in every point and face (4 before); random forks (581 of 600) and the test sweep (1,296 of 1,440) are unchanged.
+
 ## 1.23.1 2026-12-04
 
 Forks: Rhino now runs on hippo-pipe 1.1.0, which builds crowded forks closer to Rhino's MultiPipe:
