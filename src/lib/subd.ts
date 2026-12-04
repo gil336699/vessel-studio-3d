@@ -19,9 +19,10 @@
 // branch that leaves its tube where that tube is still inside the tube it leaves in turn, so far in that its face would
 // sit PUSH of its radii or more along from its fork, grows out of that tube instead, its first ring clear of both.
 import type { MeshData } from './mesh'
-import { multiPipe, type MultiPipeOptions } from './multipipe'
-import { creaseNeighbours } from './polysub'
-import { SPLINE_FIT, splineCurves } from './splinecurves'
+import { rhinoPipe, RHINO_PIPE, skinNet, type CapType, type QuadNet, type RhinoPipe } from '../../vendor/hippo-pipe/src'
+// The net type, the SubD core and Forks: Rhino's settings live in hippo-pipe (vendor/hippo-pipe); passed on from here.
+export { limitPositions, rhinoCurves, rhinoOptions, RHINO_PIPE, skinNet, subdivide, triangulate } from '../../vendor/hippo-pipe/src'
+export type { CapType, QuadNet, RhinoPipe } from '../../vendor/hippo-pipe/src'
 
 // The radius of a long tube's limit surface over the radius of its square rings: between 0.648 (at a face's middle) and
 // 0.667 (at a ring's corner); this middle value keeps the width within 1.5 %.
@@ -32,7 +33,6 @@ export const RING_LIMIT6 = 0.832
 // open: the net has open rims (Cap type None), which subdivide and limitPositions treat as boundaries.
 // creases: sharp edges (pairs of point indices), as a flat cap's rim: each side ends on the crease as on an open rim,
 // and the net stays closed.
-export type QuadNet = { positions: Float64Array; quads: Uint32Array; open?: boolean; creases?: Uint32Array }
 export type PipeStats = {
   // Tubes, and the branches grown out of another tube's side.
   limbs: number; branches: number
@@ -181,7 +181,6 @@ export type PipeTrace = { limb: number[]; part: string[]; why?: string[]; limbs?
 // rhino: the whole net built as Rhino's MultiPipe (the Grasshopper component) builds it (lib/multipipe), with Joint size
 // as its EndOffset, Segment (0 none), Kink angle and Cap type; Fit, Ring points, Round joints and Node smoothing don't
 // apply.
-export type CapType = 'round' | 'flat' | 'none'
 export type ForkStyle = 'graft' | 'seam' | 'node' | 'rhino'
 // round: Round joints. A branch at least half its tube's width grows out of a whole face, which is as wide as the tube's
 // ring side but, by default, only as long as the branch is wide: a wide, short face, so the branch's tube starts flat
@@ -192,8 +191,6 @@ export type ForkStyle = 'graft' | 'seam' | 'node' | 'rhino'
 // a SizePoint at every point, sized evenly from `from` at the network's start along axis to `to` at its end (two
 // SizePoints alone would split the network in two, as MultiPipe spreads them). kink in radians, as MultiPipe's.
 // curves: the veins as grown, or a spline through them with points `spacing` tube radii apart (lib/splinecurves).
-export type RhinoPipe = { sizes: 'veins' | 'one' | 'gradient'; nodeSize: number; axis: 'x' | 'y' | 'z'; from: number; to: number; endOffset: number; strutSize: number; segment: number; kink: number; cubeFit: number; curves: 'grown' | 'spline'; spacing: number }
-export const RHINO_PIPE: RhinoPipe = { sizes: 'veins', nodeSize: 0.5, axis: 'x', from: 0.5, to: 1, endOffset: 1, strutSize: 1, segment: 0, kink: 0.6, cubeFit: 0, curves: 'spline', spacing: SPLINE_FIT.spacing }
 // ends: points [x, y, z, …] where the vessel comes in through the model's skin (the roots' entry points). A vein ending
 // at one ends flat there, flush with the skin, even with Cap type Round, so its tube doesn't bulge out of the model.
 export type PipeOptions = { joint?: number; segment?: number; kink?: number; cap?: CapType; fit?: boolean; forks?: ForkStyle; node?: number; round?: boolean; ring?: 4 | 6; rhino?: RhinoPipe; ends?: number[] }
@@ -202,39 +199,6 @@ export const isEnd = (ends: ArrayLike<number> | undefined, x: number, y: number,
   if (!ends) return false
   for (let i = 0; i + 2 < ends.length; i += 3) if (Math.abs(ends[i] - x) < 1e-6 && Math.abs(ends[i + 1] - y) < 1e-6 && Math.abs(ends[i + 2] - z) < 1e-6) return true
   return false
-}
-// MultiPipe's inputs for a network from Forks: Rhino's settings: the gradient's SizePoints at every point.
-export function rhinoOptions(segs: Float64Array, rhino: RhinoPipe, cap: CapType): MultiPipeOptions {
-  const base: MultiPipeOptions = { endOffset: rhino.endOffset, strutSize: rhino.strutSize, segment: rhino.segment, kink: rhino.kink, cubeFit: rhino.cubeFit, caps: cap }
-  if (rhino.sizes === 'one') return { ...base, nodeSize: rhino.nodeSize }
-  if (rhino.sizes !== 'gradient') return base
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
-  for (let s = 0; s + 7 < segs.length; s += 8) for (const o of [0, 3]) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], segs[s + o + a]); hi[a] = Math.max(hi[a], segs[s + o + a]) }
-  const ax = { x: 0, y: 1, z: 2 }[rhino.axis], span = Math.max(1e-9, hi[ax] - lo[ax])
-  const seen = new Set<string>(), points: number[] = [], sizes: number[] = []
-  for (let s = 0; s + 7 < segs.length; s += 8) for (const o of [0, 3]) {
-    const key = `${segs[s + o]},${segs[s + o + 1]},${segs[s + o + 2]}`
-    if (seen.has(key)) continue
-    seen.add(key); points.push(segs[s + o], segs[s + o + 1], segs[s + o + 2])
-    sizes.push(rhino.from + ((rhino.to - rhino.from) * (segs[s + o + ax] - lo[ax])) / span)
-  }
-  return { ...base, sizePoints: { points, sizes } }
-}
-// The curves Forks: Rhino gives MultiPipe: as grown, or splined with points spaced to the tube MultiPipe will build there
-// (its NodeSize, the gradient's size or the vein's own, times StrutSize).
-export function rhinoCurves(segs: Float64Array, rhino: RhinoPipe): Float64Array {
-  if (rhino.curves !== 'spline') return segs
-  const strut = rhino.strutSize
-  let size = (_p: number[], r: number) => r * strut
-  if (rhino.sizes === 'one') size = () => rhino.nodeSize * strut
-  else if (rhino.sizes === 'gradient') {
-    const ax = { x: 0, y: 1, z: 2 }[rhino.axis]
-    let lo = Infinity, hi = -Infinity
-    for (let s = 0; s + 7 < segs.length; s += 8) for (const o of [0, 3]) { lo = Math.min(lo, segs[s + o + ax]); hi = Math.max(hi, segs[s + o + ax]) }
-    const span = Math.max(1e-9, hi - lo)
-    size = p => (rhino.from + ((rhino.to - rhino.from) * (p[ax] - lo)) / span) * strut
-  }
-  return splineCurves(segs, { spacing: rhino.spacing, turn: SPLINE_FIT.turn, kink: rhino.kink }, size)
 }
 // A shared-seam fork's veins: the thinnest at least this share of the widest.
 export const SEAM_BALANCE = 0.6
@@ -245,8 +209,7 @@ export const jointRoom = (joint = 0) => 0.4 + 1.6 * Math.min(1, Math.max(0, join
 
 export function pipeNet(segs: Float64Array, trace?: PipeTrace, options: PipeOptions = {}): { net: QuadNet; stats: PipeStats } {
   if (options.forks === 'rhino') {
-    const rp = options.rhino ?? RHINO_PIPE, curves = rhinoCurves(segs, rp)
-    const { net, stats } = multiPipe(curves, { ...rhinoOptions(curves, rp, options.cap ?? 'round'), ...(options.ends?.length ? { flatEnds: options.ends } : {}) })
+    const { net, stats } = rhinoPipe(segs, options.rhino ?? RHINO_PIPE, options.cap ?? 'round', options.ends)
     return { net, stats: { limbs: stats.tubes, branches: 0, inside: 0, beside: 0, bumps: 0, stubs: 0, loose: 0, kinks: 0, seams: 0 } }
   }
   // A first look finds the short bridges that run on into a vein at a fork instead; then the net is built.
@@ -1201,124 +1164,6 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   return { net: { positions: Float64Array.from(positions), quads: Uint32Array.from(quads), ...(opened ? { open: true } : {}) }, stats }
 }
 
-// One step of Catmull–Clark subdivision of a closed all-quad net: every quad becomes four.
-export function subdivide(net: QuadNet): QuadNet {
-  const P = net.positions, Q = net.quads
-  const V = P.length / 3, F = Q.length / 4
-  const edgeOf = new Map<number, number>()
-  const fe = new Uint32Array(F * 4)
-  const e0: number[] = [], e1: number[] = [], f0: number[] = [], f1: number[] = []
-  for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
-    const a = Q[f * 4 + k], b = Q[f * 4 + ((k + 1) & 3)]
-    const key = a < b ? a * V + b : b * V + a
-    let e = edgeOf.get(key)
-    if (e === undefined) { e = e0.length; edgeOf.set(key, e); e0.push(a); e1.push(b); f0.push(f); f1.push(-1) } else f1[e] = f
-    fe[f * 4 + k] = e
-  }
-  const E = e0.length, FP = V + E
-  const out = new Float64Array((V + E + F) * 3)
-  for (let f = 0; f < F; f++) for (let a = 0; a < 3; a++) {
-    out[(FP + f) * 3 + a] = (P[Q[f * 4] * 3 + a] + P[Q[f * 4 + 1] * 3 + a] + P[Q[f * 4 + 2] * 3 + a] + P[Q[f * 4 + 3] * 3 + a]) / 4
-  }
-  // Crease edges, by edge index: their points are their midpoints.
-  const sharp = new Uint8Array(E)
-  if (net.creases) for (let c = 0; c + 1 < net.creases.length; c += 2) {
-    const a = net.creases[c], b = net.creases[c + 1], e = edgeOf.get(a < b ? a * V + b : b * V + a)
-    if (e !== undefined) sharp[e] = 1
-  }
-  for (let e = 0; e < E; e++) for (let a = 0; a < 3; a++) {
-    const mid = P[e0[e] * 3 + a] + P[e1[e] * 3 + a]
-    out[(V + e) * 3 + a] = f1[e] < 0 || sharp[e] ? mid / 2 : (mid + out[(FP + f0[e]) * 3 + a] + out[(FP + f1[e]) * 3 + a]) / 4
-  }
-  const nf = new Uint32Array(V), ne = new Uint32Array(V), sf = new Float64Array(V * 3), se = new Float64Array(V * 3)
-  for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
-    const v = Q[f * 4 + k]
-    nf[v]++
-    for (let a = 0; a < 3; a++) sf[v * 3 + a] += out[(FP + f) * 3 + a]
-  }
-  for (let e = 0; e < E; e++) for (const v of [e0[e], e1[e]]) {
-    ne[v]++
-    for (let a = 0; a < 3; a++) se[v * 3 + a] += (P[e0[e] * 3 + a] + P[e1[e] * 3 + a]) / 2
-  }
-  for (let v = 0; v < V; v++) {
-    const n = ne[v]
-    for (let a = 0; a < 3; a++) {
-      out[v * 3 + a] = n < 3 ? P[v * 3 + a] : (sf[v * 3 + a] / nf[v] + 2 * se[v * 3 + a] / n + (n - 3) * P[v * 3 + a]) / n
-    }
-  }
-  // An open rim is a cubic B-spline of its own: each point on it takes an eighth of its two neighbours on the rim and
-  // six eighths of itself, so the rim stays round and doesn't curl in. A point where rims meet stays put.
-  if (net.open) {
-    const nb = new Uint32Array(V), sb = new Float64Array(V * 3)
-    for (let e = 0; e < E; e++) if (f1[e] < 0) for (const [v, w] of [[e0[e], e1[e]], [e1[e], e0[e]]]) {
-      nb[v]++
-      for (let a = 0; a < 3; a++) sb[v * 3 + a] += P[w * 3 + a]
-    }
-    for (let v = 0; v < V; v++) if (nb[v]) for (let a = 0; a < 3; a++) out[v * 3 + a] = nb[v] === 2 ? (sb[v * 3 + a] + 6 * P[v * 3 + a]) / 8 : P[v * 3 + a]
-  }
-  // A point on a crease, as on a rim: on two crease edges, (N1 + 6P + N2) / 8; on more, it stays (a corner).
-  let creases: Uint32Array | undefined
-  if (net.creases?.length) {
-    const c = creaseNeighbours(V, P, net.creases)
-    for (let v = 0; v < V; v++) if (c.n[v] >= 2) for (let a = 0; a < 3; a++) out[v * 3 + a] = c.n[v] === 2 ? (c.sum[v * 3 + a] + 6 * P[v * 3 + a]) / 8 : P[v * 3 + a]
-    const next: number[] = []
-    for (let e = 0; e < E; e++) if (sharp[e]) next.push(e0[e], V + e, V + e, e1[e])
-    creases = Uint32Array.from(next)
-  }
-  const quads = new Uint32Array(F * 16)
-  for (let f = 0; f < F; f++) for (let k = 0; k < 4; k++) {
-    const o = (f * 4 + k) * 4
-    quads[o] = Q[f * 4 + k]; quads[o + 1] = V + fe[f * 4 + k]; quads[o + 2] = FP + f; quads[o + 3] = V + fe[f * 4 + ((k + 3) & 3)]
-  }
-  return { positions: out, quads, ...(net.open ? { open: true } : {}), ...(creases ? { creases } : {}) }
-}
-
-// Each corner of an all-quad net moved to where the smooth surface passes it: (n²P + 4·Σedge + Σdiagonal) / n(n+5).
-export function limitPositions(net: QuadNet): Float64Array {
-  const P = net.positions, Q = net.quads, V = P.length / 3
-  const n = new Uint32Array(V), sum = new Float64Array(V * 3)
-  for (let f = 0; f < Q.length; f += 4) for (let k = 0; k < 4; k++) {
-    const v = Q[f + k], b = Q[f + ((k + 1) & 3)], c = Q[f + ((k + 2) & 3)], d = Q[f + ((k + 3) & 3)]
-    n[v]++
-    // Each edge neighbour is met by two faces: 2 each, so 4 in all; the diagonal once.
-    for (let a = 0; a < 3; a++) sum[v * 3 + a] += 2 * (P[b * 3 + a] + P[d * 3 + a]) + P[c * 3 + a]
-  }
-  const out = new Float64Array(V * 3)
-  for (let v = 0; v < V; v++) for (let a = 0; a < 3; a++) {
-    out[v * 3 + a] = n[v] ? (n[v] * n[v] * P[v * 3 + a] + sum[v * 3 + a]) / (n[v] * (n[v] + 5)) : P[v * 3 + a]
-  }
-  // On an open rim the surface ends on the rim's own B-spline: a sixth of each neighbour on the rim, four sixths of the
-  // point. A rim edge is one no quad uses the other way round.
-  if (net.open) {
-    const used = new Set<number>()
-    for (let f = 0; f < Q.length; f += 4) for (let k = 0; k < 4; k++) used.add(Q[f + k] * V + Q[f + ((k + 1) & 3)])
-    const nb = new Uint32Array(V), sb = new Float64Array(V * 3)
-    for (let f = 0; f < Q.length; f += 4) for (let k = 0; k < 4; k++) {
-      const a = Q[f + k], b = Q[f + ((k + 1) & 3)]
-      if (used.has(b * V + a)) continue
-      for (const [v, w] of [[a, b], [b, a]]) { nb[v]++; for (let d = 0; d < 3; d++) sb[v * 3 + d] += P[w * 3 + d] }
-    }
-    for (let v = 0; v < V; v++) if (nb[v]) for (let d = 0; d < 3; d++) out[v * 3 + d] = nb[v] === 2 ? (sb[v * 3 + d] + 4 * P[v * 3 + d]) / 6 : P[v * 3 + d]
-  }
-  // On a crease, the same: its own B-spline; a corner of creases stays.
-  if (net.creases?.length) {
-    const c = creaseNeighbours(V, P, net.creases)
-    for (let v = 0; v < V; v++) if (c.n[v] >= 2) for (let d = 0; d < 3; d++) out[v * 3 + d] = c.n[v] === 2 ? (c.sum[v * 3 + d] + 4 * P[v * 3 + d]) / 6 : P[v * 3 + d]
-  }
-  return out
-}
-
-// Two triangles a quad, split along its shorter diagonal.
-export function triangulate(quads: Uint32Array, positions: ArrayLike<number>): MeshData {
-  const indices = new Uint32Array((quads.length / 4) * 6)
-  const d2 = (i: number, j: number) => (positions[i * 3] - positions[j * 3]) ** 2 + (positions[i * 3 + 1] - positions[j * 3 + 1]) ** 2 + (positions[i * 3 + 2] - positions[j * 3 + 2]) ** 2
-  for (let f = 0, o = 0; f < quads.length; f += 4) {
-    const a = quads[f], b = quads[f + 1], c = quads[f + 2], d = quads[f + 3]
-    if (d2(a, c) <= d2(b, d)) { indices.set([a, b, c, a, c, d], o) } else { indices.set([a, b, d, b, c, d], o) }
-    o += 6
-  }
-  return { positions: Float32Array.from(positions), indices }
-}
 
 export type SubdSkin = { net: QuadNet; mesh: MeshData; stats: PipeStats }
 
@@ -1328,10 +1173,4 @@ export function subdSkin(segs: Float64Array, levels = 2): SubdSkin {
   return { net, mesh: skinNet(net, levels), stats }
 }
 
-// A net subdivided `levels` times, as triangles on its smooth surface.
-export function skinNet(net: QuadNet, levels: number): MeshData {
-  let q = net
-  for (let l = 0; l < levels; l++) q = subdivide(q)
-  return triangulate(q.quads, limitPositions(q))
-}
 

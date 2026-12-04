@@ -1,0 +1,3 @@
+[submodule "vendor/hippo-pipe"]
+	path = vendor/hippo-pipe
+	url = https://github.com/gil336699/hippo-pipe.git

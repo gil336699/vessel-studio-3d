@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.6 2026-12-03
+
+- **The MultiPipe engine has its own home: [hippo-pipe](https://github.com/gil336699/hippo-pipe).** Forks: Rhino's MultiPipe, the SubD core that smooths every tube, and the STEP writer moved into their own repository, which Vessel Studio pins as a submodule (`vendor/hippo-pipe`), so Remesh Studio and later apps use the same engine. Their 61 tests on Rhino's own nets and the decoding notes moved with them. The app builds the same nets as before, point for point: checked on 600 random forks, the 1,440-run test sweep and 49 grown networks.
+- **Forks: Rhino turns a link's one middle loop as Rhino does.** Between two forks too close for a loop at each end, MultiPipe puts one loop in the middle and turns it by the two mouth points nearest each other seen along the tube, as it does a loop next to a ring; ours took the two closest in angle. Rhino's 49 grown networks: 99.96 % → 99.98 % of its points, every point of 36 of them.
+
 ## 1.21.5 2026-12-03
 
 - **Grafted's inlet no longer pokes out of the skin.** A flat end built its face 0.12 of the control ring's radius past the end of the vein, so the trunk of Gil's kidney, flat where it comes in through the skin since 1.21.0, ended 0.42 mm out of the bean: 79 points of its STL. At an entry point the face now lies at the end itself; the tube's last ring moves back instead, keeping the crisp rim. The kidney's Grafted STL is now entirely inside the bean, as its Forks: Rhino one already was.

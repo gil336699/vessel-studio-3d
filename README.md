@@ -26,11 +26,12 @@ It is the 3D companion of [Vessel Studio](https://github.com/gil336699/vessel-st
 ## Run
 
 ```bash
+git submodule update --init
 npm ci
 npm run dev
 ```
 
-Open the address it prints, usually http://localhost:5173/. Use Node 22 or newer.
+Open the address it prints, usually http://localhost:5173/. Use Node 22 or newer. The first line fetches [hippo-pipe](https://github.com/gil336699/hippo-pipe), the MultiPipe engine behind Forks: Rhino, its SubD core and the STEP writer, which lives in its own repository (`vendor/hippo-pipe`, pinned to a release) so other apps use the same engine; Remesh Studio does. Its tests, on Rhino's own nets, and the notes on how each rule was found are there.
 
 ## Publish
 
