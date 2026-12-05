@@ -713,6 +713,7 @@ These rules make it fast and repeatable:
 | An attractor lattice, decoded from a Grasshopper picture: 8 × 8 lines, sizes by distance to a point, flat caps, 7 settings | 7 of 7 |
 | 49 grown vein networks (the presets, 100 to 600 attractors, Curves: As grown) | 99.98 % of points and 99.89 % of faces; 24 networks every point and face (4 before 1.23.2) |
 | Two forks on a straight tube, the far one's veins turned in 3° steps (3- and 4-vein forks, both ways round, off the axes) | 2,220 of 2,400 (1,656 before 1.23.3; most of the rest exact ties) |
+| Two forks on a strut too short for a ring, the far one turned in 3° steps, drawn either way and listed either way | 854 of 1,920 (819 before 1.23.4; most of the rest the 8 ρ reach limit) |
 
 Forks of four or more veins (1.20.3): a fork whose hull corners fuse into two poles shared by every vein keeps those poles where fusing put them; every seam and side point is aimed at its edge's two corners as they were before fusing; and veins whose tips lie within 0.001 of their best-fit plane are built as a flat fork, as Rhino's plane fit allows, each seam at the height of the vein before it. From 1.20.4 a side takes its point only where that point lies more than ρ from both its corners, as Rhino leaves out short edges, and corners fuse edge by edge in order of their two veins, each at the midpoint of the two it joins. Rhino's own result depends on the order the veins come in where corners fused; the forks that still differ are mostly forks of 5 to 8 veins where Rhino fuses in another order.
 

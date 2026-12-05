@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.23.4 2026-12-05
+
+Forks: Rhino now runs on hippo-pipe 1.4.0:
+
+- **A strut too short for a ring is joined as Rhino joins it.** Where two forks are so close that the tube between them gets no ring, its two mouths are joined directly. Drawn from the fork with the smaller mouth, Rhino joins them as it does a tube's last band, measuring from its own first point of that mouth; before, the point left over always joined the nearer of its neighbours, so on some short struts the triangles sat one point round from Rhino's.
+- Against Rhino's own MultiPipe: such struts, the far fork turned in 3° steps and drawn either way, 854 of 1,920 exactly (819 before; most of the rest the 8 ρ reach limit). The grown vein networks gain 2 faces (99.89 %); random forks (581 of 600) and the test sweep (1,296 of 1,440) are unchanged.
+
 ## 1.23.3 2026-12-05
 
 Forks: Rhino now runs on hippo-pipe 1.3.0, which builds tubes between two forks closer to Rhino's MultiPipe:
