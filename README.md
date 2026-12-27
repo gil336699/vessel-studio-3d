@@ -35,7 +35,7 @@ Open the address it prints, usually http://localhost:5173/. Use Node 22 or newer
 
 ## Publish
 
-GitHub Actions builds the app and publishes it to GitHub Pages on every push to `main` (`.github/workflows/pages.yml`). Pages was turned on once with `gh api -X POST repos/gil336699/vessel-studio-3d/pages -f build_type=workflow`. The build uses relative paths (`base: './'`), so it also works from any other folder or host.
+GitHub Actions runs lint and the tests, then builds the app and publishes it to GitHub Pages, on every push to `main` (`.github/workflows/pages.yml`). If a check fails, the live site stays as it was. Pages was turned on once with `gh api -X POST repos/gil336699/vessel-studio-3d/pages -f build_type=workflow`. The build uses relative paths (`base: './'`), so it also works from any other folder or host.
 
 ## Layout
 
