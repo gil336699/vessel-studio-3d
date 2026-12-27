@@ -1089,7 +1089,8 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
   // wide 0.12 past it, then a smaller ring and a face in its plane, for a flat end with a crisp rim; or left open.
   // flush (an entry point, where the vessel comes in through the skin): flat with its face at the end itself, not past
   // it, so it lies on the skin. The tube's last ring moves back the 0.12 instead, never more than half way to the ring
-  // before (`prev`). 0.12 past it, the kidney's 2.4 mm trunk ended 0.5 mm out of the bean.
+  // before (`prev`): with rings set close, the rim is that much crisper. 0.12 past it, the kidney's 2.4 mm trunk ended
+  // 0.5 mm out of the bean.
   let opened = false
   const cap = (ring: number[], s: Station, forward: boolean, kind: CapType = 'round', flush = false, prev?: Station) => {
     if (kind === 'none') { opened = true; return }
@@ -1098,7 +1099,7 @@ function build(segs: Float64Array, trace: PipeTrace | undefined, options: PipeOp
     if (kind === 'flat' && flush) {
       const back = Math.min(0.12 * s.R, prev ? Math.abs(dot(sub(s.c, prev.c), s.t)) / 2 : 0)
       for (const i of ring) for (let d = 0; d < 3; d++) positions[i * 3 + d] -= out * back * s.t[d]
-      at = 0.12 - back / s.R
+      at = 0
     }
     const loop = (along: number, size: number) => {
       const c = addS(s.c, s.t, out * along * s.R)

@@ -4,7 +4,7 @@ import type { MeshData, Vec3 } from './mesh'
 import { meshBounds, vertexNormals } from './mesh'
 import { buildModel, type ModelId } from './models'
 import type { TreeSpec } from './tree'
-import { defaultRootRule, scatterKey, type Mode, type RootRule, type Settings } from './settings'
+import { defaultRootRule, rootKey, scatterKey, type Mode, type RootRule, type Settings } from './settings'
 import type { Attractors } from '../veins/domain'
 import type { EngineState, StopReason } from '../veins/engine'
 import type { RootRequest } from '../worker/runner'
@@ -27,6 +27,8 @@ export type Design = {
   attractors: Attractors | null
   // The attractor settings the attractors were placed for.
   placedFor: string
+  // The settings its roots were placed for (rootKey), while known: not kept in a project.
+  rootedFor?: string
   growth: Growth | null
 }
 
@@ -41,6 +43,11 @@ export function engineState(g: Growth | null): EngineState | null {
   if (!g) return null
   return { step: g.step, rng: g.rng, idle: g.idle, done: g.done, x: g.x, y: g.y, z: g.z, n: g.n, parent: g.parent, sys: g.sys, fixed: g.fixed, joins: g.joins, links: g.links, used: g.used }
 }
+
+// Roots go in as deep as their trunk is wide. The design to place them again for, when they were placed for other widths
+// and nothing has grown from them yet; null when they're right as they are.
+export const replanted = (d: Design): Design | null =>
+  (d.growth && !hasGrown(d) && d.roots.length && d.rootedFor && d.rootedFor !== rootKey(d.settings) ? { ...d, growth: null } : null)
 
 export const hasGrown = (d: Design) => Boolean(d.growth && d.growth.step > 0)
 

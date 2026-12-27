@@ -14,7 +14,7 @@ import { openEdges, type MeshData } from './lib/mesh'
 import { floorOf } from './lib/print'
 import { curvesFingerprint, previewBuilds, type PreviewBuild } from './lib/preview'
 import { SPEED, learn, planOf, progressOf, skinTriangles, timeLeft, tubeArea, type Plan } from './lib/eta'
-import { FILLET, PIPE, fitHeight } from './lib/skin'
+import { PIPE, PRINTS, fitHeight, type Print } from './lib/skin'
 import { rhinoCurves, type PipeOptions } from './lib/subd'
 import { hubRing, rootSpec, rootsFor, withRoots } from './lib/tree'
 import { MODELS, type ModelId } from './lib/models'
@@ -26,10 +26,11 @@ import { parseStl, StlError } from './lib/stl'
 import { BLEND_MAX_SAMPLES, MAX_SAMPLES, countSamples, tubeVoxel } from './lib/tubes'
 import { cleanedView, entryPoints, LINK, pinnedPoints, shapedView, veinView } from './lib/view'
 import type { CurveCheck } from './lib/check'
+import { NO_ROOTS, doneText } from './lib/done'
 import { takesSpace, typingIn } from './lib/keys'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
-import type { NetJob, SkinJob, SkinProgress, SkinResult, StepJob, TubeStyle } from './worker/export.worker'
+import type { NetJob, SkinJob, SkinProgress, SkinResult, StepJob } from './worker/export.worker'
 import type { CheckJob, CheckReply } from './worker/check'
 import { version } from '../package.json'
 
@@ -47,30 +48,6 @@ function firstDesign(): { design: Design; saved: boolean } {
   const settings: Settings = { ...DEFAULTS, model: 'bean' }
   const base = { settings, model, roots: [], attractors: null, placedFor: '', growth: null }
   return { design: { ...base, roots: defaultRequests(base) }, saved: true }
-}
-
-// Attractors on a separate piece of the model with no root (of their own system, with two or three): veins never cross
-// from one piece to another, so only a root there reaches them.
-const rootlessText = (left: number, rootless: number, several: boolean) =>
-  `Stopped: ${rootless >= left ? `all ${count(left)}` : `${count(rootless)} of the ${count(left)}`} attractors left ${rootless === 1 && left > 1 ? 'is' : 'are'} on a part of the model with no root${several ? ' of their system' : ''}. Click it with the Roots tool (O) to grow there too.`
-
-const DONE_TEXT: Record<string, (left: number, total: number, rootless: number, several: boolean, rise: number) => string> = {
-  reached: () => 'Done: every attractor is reached.',
-  // A few left over is normal: no vein has a clear path to them. Most left over means the veins had no room, or, with Min
-  // rise, lie lower or flatter than the veins may climb to.
-  stalled: (left, total, rootless, several, rise) => rootless > 0
-    ? rootlessText(left, rootless, several)
-    : left <= Math.max(3, 0.02 * total)
-    ? `Done: all but ${count(left)} of ${count(total)} attractors are reached; no vein has a clear path to the rest.`
-    : rise > 0
-    ? `Stopped: ${count(left)} of ${count(total)} attractors can’t be reached climbing at ${rise}° or steeper. A lower Min rise, or a root further down, reaches more.`
-    : left > 0.5 * total
-      ? `Stopped early: ${count(left)} of ${count(total)} attractors can’t be reached. The model may be too thin, or the roots boxed in: try a smaller edge clearance or segment, another root, or the other mode.`
-      : `Stopped: ${count(left)} of ${count(total)} attractors can’t be reached from here. A longer segment, a shorter kill distance or another root may help.`,
-  'out-of-reach': (left, total, rootless, several) => rootless > 0 ? rootlessText(left, rootless, several)
-    : `Stopped: ${count(left)} of ${count(total)} attractors are beyond the attraction distance. Raise it, or set it to 0 for no limit.`,
-  cap: () => 'Stopped at the limit of 400,000 vein points. Use fewer attractors or a longer segment.',
-  empty: () => 'No roots yet: click the model with the Roots tool (O) to add one.',
 }
 
 const modelLabel = (id: ModelId | 'imported') => MODELS.find(m => m.id === id)?.label ?? 'Your model'
@@ -96,18 +73,16 @@ export function App() {
   // The system the next root starts: the chosen one, while there are that many.
   const system = chosenSystem < s.systems ? chosenSystem : 0
   const [detail, setDetail] = useState<Detail>('normal')
-  const [tubes, setTubes] = useState<TubeStyle>('subd')
-  // Cut the tubes flat at the lowest vein, so they sit flat on the bed.
-  const [flat, setFlat] = useState(false)
-  // Solid tubes: round the joints where limbs meet.
-  // Solid tubes: fillet size (a share of the thinner vein's radius, 0 for none) and smoothing passes.
-  const [fillet, setFillet] = useState(0)
-  const [smoothing, setSmoothing] = useState(2)
+  // Smooth or Solid tubes; for Solid ones the fillet size (a share of the thinner vein's radius, 0 for none), smoothing
+  // passes and Even remesh (the triangles rebuilt evenly by Remesh Studio's engine); and Flat base, which cuts the tubes
+  // flat at the lowest vein, so they sit flat on the bed. Tree mode has a set of its own.
+  const [prints, setPrints] = useState(PRINTS)
+  const tree = inTreeMode(s), printFor = tree ? 'tree' as const : 'other' as const
+  const { tubes, fillet, smoothing, even, flat } = prints[printFor]
+  const setPrint = (patch: Partial<Print>) => setPrints(p => ({ ...p, [printFor]: { ...p[printFor], ...patch } }))
   // Smooth tubes: MultiPipe's settings (lib/subd): Joint size, Segment, Kink angle, Cap type and Fit.
   const [pipe, setPipeAll] = useState<Required<PipeOptions>>(PIPE)
   const setPipe = useCallback((patch: Partial<PipeOptions>) => setPipeAll(p => ({ ...p, ...patch })), [])
-  // Solid tubes: rebuild the triangles evenly (Remesh Studio's engine).
-  const [even, setEven] = useState(false)
   // The two stages: the curve network on its own, then the surface built round it, in the view (5); and over the
   // surface, the curves shown, dimmed or hidden.
   const [stage, setStage] = useState<Stage>('curves')
@@ -130,9 +105,6 @@ export function App() {
   const open = useMemo(() => openEdges(design.model.mesh.indices).length > 0, [design.model.mesh])
   const modelName = design.model.source.kind === 'file' ? design.model.source.name : modelLabel(design.model.source.id)
   const attractorCount = model.attractors ? model.attractors.p.length / 3 : 0
-
-  // Tree mode's roots, grown across the bed once growth pauses, and kept while their settings stay the same.
-  const tree = inTreeMode(s)
 
   // What the exports hold: the veins as the view draws them once settled, with Tree mode's roots joined on.
   // join: how the roots meet the trunk. Solid tubes climb it in a fluted flare; Smooth tubes, and the SubD net and STEP
@@ -209,14 +181,13 @@ export function App() {
 
   const pickModel = (id: ModelId) => setModel(builtInModel(id), id)
 
-  // Tree mode: the crown made from its measurements, the contest's growth values for its size, and the print set up as
-  // the contest's tree was: Solid tubes with fillets, on a flat base.
+  // Tree mode: the crown made from its measurements, the contest's growth values for its size, and its own print setup
+  // (PRINTS.tree): Solid tubes with fillets, on a flat base.
   const setMode = (mode: 'inside' | 'surface' | 'tree') => {
     if (mode === 'tree') {
       if (tree) return
       const next = treeValues(s)
       void model.change(next, null, { model: builtInModel('crown', treeSpec(next)) })
-      setTubes('voxel'); setFillet(FILLET); setSmoothing(4); setEven(true); setFlat(true)
       setStatus({ text: 'Tree mode: shape the crown and the roots on the Model tab, then press Grow. It grows with Min rise 45°, to print with no supports.' })
       return
     }
@@ -239,9 +210,25 @@ export function App() {
     setStatus({ text: `The model is now ${target.toFixed(1)} mm on its longest side. Lengths such as Segment stay as they are: choose a preset again to fit them to the new size.` })
   }
 
+  // A chosen file can take a while to come, from a cloud folder that fetches it first, so the status says it is on its
+  // way. Null when another was chosen since: the last one chosen is the one opened, whichever comes first.
+  const reading = useRef(0)
+  const read = async <T,>(file: File, get: () => Promise<T>): Promise<T | null> => {
+    const id = ++reading.current
+    setStatus({ text: `Opening ${file.name}…` })
+    try {
+      const data = await get()
+      return id === reading.current ? data : null
+    } catch (error) {
+      if (id === reading.current) throw error
+      return null
+    }
+  }
   const readStl = async (file: File) => {
     try {
-      const mesh: MeshData = parseStl(await file.arrayBuffer())
+      const data = await read(file, () => file.arrayBuffer())
+      if (!data) return
+      const mesh: MeshData = parseStl(data)
       const doc = modelDoc({ kind: 'file', name: file.name }, mesh)
       const side = longestSide(mesh)
       setModel(doc, 'imported')
@@ -295,7 +282,9 @@ export function App() {
   }
   const readProject = async (file: File) => {
     try {
-      const d = parseProject(await file.text())
+      const text = await read(file, () => file.text())
+      if (text === null) return
+      const d = parseProject(text)
       await model.replace(d)
       model.markSaved()
       setStatus({ text: `Opened ${file.name}.` })
@@ -578,8 +567,8 @@ export function App() {
   })()
 
   const canGrow: string | false = !model.ready ? 'The model is still being prepared.' : model.placingRoots ? 'The roots are being placed.'
-    : roots === 0 ? 'No roots yet: click the model with the Roots tool (O) to add one.'
-      : stats.done === 'reached' ? 'Every attractor is reached. Reset to grow again, or add more attractors.' : false
+    : roots === 0 ? NO_ROOTS
+      : stats.done === 'reached' ? 'Growth is done: no attractors are left. Reset to grow again, or add more attractors.' : false
   const resetBlocked: string | false = stats.step === 0 ? 'Nothing has grown yet.' : false
 
   const grow = () => { setStatus(null); if (showQuickStart) closeQuickStart(); model.play() }
@@ -637,11 +626,11 @@ export function App() {
   }, [atRisk])
 
   const counts = `${count(stats.points)} vein ${stats.points === 1 ? 'point' : 'points'} · ${count(stats.live)} ${stats.live === 1 ? 'attractor' : 'attractors'} left · step ${count(stats.step)}`
-  const doneText = stats.done ? DONE_TEXT[stats.done](stats.live, attractorCount, stats.rootless, s.systems > 1, s.minRise) : ''
+  const endText = stats.done ? doneText(stats.done, { left: stats.live, total: attractorCount, missed: stats.missed, rootless: stats.rootless, several: s.systems > 1, rise: s.minRise }) : ''
   const statusText = status?.text ?? (model.stopping ? 'Stopping after the current step…'
     : running ? `Growing · ${counts}` : !model.ready ? 'Preparing the model…' : model.placingRoots ? 'Placing the roots…'
       : missingText ? missingText
-        : doneText ? (stats.done === 'reached' ? `${doneText} ${counts}${joining(s) ? ` · ${count(net.links.length / 2)} joins` : ''}` : doneText) : roots ? `Ready: press Grow. ${counts}` : DONE_TEXT.empty(0, 0, 0, false, 0))
+        : endText ? (stats.done === 'reached' ? `${endText} ${counts}${joining(s) ? ` · ${count(net.links.length / 2)} joins` : ''}` : endText) : roots ? `Ready: press Grow. ${counts}` : NO_ROOTS)
 
   return <main className="studio">
     <TooltipLayer />
@@ -667,7 +656,7 @@ export function App() {
       ]} />
       <TabPanel idBase="design" id="model" value={tab}>
         <ModelPanel s={s} change={change} onMode={setMode} onTree={shapeTree} smoothTubes={tubes === 'subd'} modelName={modelName} triangles={design.model.mesh.indices.length / 3} open={open} info={model.info} size={size}
-          onSize={resize} onModel={pickModel} onOpenStl={() => stlInput.current?.click()} roots={roots} busy={running && 'Pause the growth first.'}
+          onSize={resize} onModel={pickModel} onOpenStl={() => stlInput.current?.click()} roots={roots} placingRoots={model.placingRoots} busy={running && 'Pause the growth first.'}
           rootPlace={rootPlace} setRootPlace={place => { setRootPlace(place); setRooting(true) }}
           onDefaultRoots={() => void model.setRoots(defaultRequests(design), 'Roots are back on the model’s own spots.')}
           onRimRoots={() => void model.setRoots([{ kind: 'rim', count: 6, systems: s.systems }], 'Six roots along the rim.')}
@@ -677,9 +666,9 @@ export function App() {
         check={shownCheck} cleaned={view.cleaned} running={running} showIssues={showIssues} setShowIssues={setShowIssues} /></TabPanel>
       <TabPanel idBase="design" id="surface" value={tab}>
         <SurfacePanel s={s} change={change} stage={stage} setStage={setStage} curves={curves} setCurves={setCurves} note={surfaceNote}
-          tubes={tubes} setTubes={setTubes} detail={detail} setDetail={setDetail} pipe={pipe} setPipe={setPipe}
-          fillet={fillet} setFillet={setFillet} smoothing={smoothing} setSmoothing={setSmoothing} even={even} setEven={setEven}
-          flat={flat && !flatOff} setFlat={setFlat} flatOff={flatOff} nothing={nothing} />
+          tubes={tubes} setTubes={tubes => setPrint({ tubes })} detail={detail} setDetail={setDetail} pipe={pipe} setPipe={setPipe}
+          fillet={fillet} setFillet={fillet => setPrint({ fillet })} smoothing={smoothing} setSmoothing={smoothing => setPrint({ smoothing })} even={even} setEven={even => setPrint({ even })}
+          flat={flat && !flatOff} setFlat={flat => setPrint({ flat })} flatOff={flatOff} nothing={nothing} />
       </TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>

@@ -99,7 +99,7 @@ Choose **Tree** under Where veins grow, then press Grow. The tree grows up its t
 | Trunk height, Trunk width | Bare trunk below the crown, and the room it grows up through | 8 mm, 14 mm |
 | Roots, Spread, Count | Roots across the bed from the trunk's foot, how far they reach, and their attractors | on, 84 mm, 800 |
 
-Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment 3 mm, Keep heading 0.55, Pull 0.15 up, Wiggle 0.02, Min rise 45°, tips 3 mm, widest 12 mm, Murray's exponent 2, scaled to the crown's height), smooth centre lines and taper, and, on the Surface tab, Solid tubes with Fillets and Flat base. These are the values of the contest's jewelry tree. Leaving Tree mode, for Inside, On the surface or a preset, turns Min rise off again (1.13.1); the other growth values stay until a preset sets them. With Solid tubes, each root climbs to the trunk at 48–66°, each at its own height, and the trunk's foot widens by half into a collar. The roots take their widths from the same Sizes (Surface tab) as the crown, at 0.53 of them, as the contest's tree had 1.6 mm roots under 3 mm tips: Tip width, Widest and Murray's exponent change the roots too (1.22.0). **Fit to height** (Export tab) scales the print to your printer's height.
+Choosing Tree also sets the growth (220 attractors, kill distance 14 mm, segment 3 mm, Keep heading 0.55, Pull 0.15 up, Wiggle 0.02, Min rise 45°, tips 3 mm, widest 12 mm, Murray's exponent 2, scaled to the crown's height), smooth centre lines and taper, and, on the Surface tab, Solid tubes with Fillets and Flat base. These are the values of the contest's jewelry tree. Leaving Tree mode, for Inside, On the surface or a preset, turns Min rise off again (1.13.1), and Smooth centre lines, Smooth taper, Leave out stubs and Stub length go back to how they start (1.23.5); the other growth values stay until a preset sets them. The print setup on the Surface tab (Smooth or Solid tubes, Fillet size, Surface smoothing, Even remesh and Flat base) is kept apart for Tree mode, so going there and back leaves your other designs' setup as it was (1.23.5). With Solid tubes, each root climbs to the trunk at 48–66°, each at its own height, and the trunk's foot widens by half into a collar. The roots take their widths from the same Sizes (Surface tab) as the crown, at 0.53 of them, as the contest's tree had 1.6 mm roots under 3 mm tips: Tip width, Widest and Murray's exponent change the roots too (1.22.0). **Fit to height** (Export tab) scales the print to your printer's height.
 
 ### Preview and smoothing (1.6.0)
 
@@ -448,6 +448,8 @@ the skin. Now:
   never at under 45° to the vein ahead, and never heading back down the vein behind by more than 15° past square; it
   moves along the vein to where there's room, waits for the vein to grow some, or, once nothing near it grows, isn't
   made. A fork never takes a third branch, even when growth would otherwise stop.
+  With wide tubes that leaves some attractors with no vein near them: under 0.5 % of them at the presets' widths in most
+  designs, a quarter of Organ vessels' with Node size 2. The status says how many (1.23.5).
 
 Measured on five presets (Organ vessels, Coral, Tree, Surface vessels and the bean) at 100 and 400 attractors, three
 seeds each, each grown as the app grows it, with Space forks off and on:
@@ -670,7 +672,7 @@ With Loops on, when growth stops, each vein end (no child, no join) joins its ne
 These rules make it fast and repeatable:
 
 - **Cached nearest points.** Each attractor's nearest vein point, and its nearest one that can see it, are cached and updated with only each step's new points, through a small k-d tree. That is exact, because vein points never move and whether one sees an attractor never changes, and ties go to the older point, as a full search would. Every vein point nearer than the one that sees an attractor is known not to see it, so new points are tested nearest first, and only until one sees it.
-- **The same result every time.** Everything is seeded, and the project file holds the whole state, the random generator's included. A test checks that a run saved half way and carried on ends bit for bit like one grown straight through. In the app, a kidney saved at step 25, reloaded and grown on ended with the same 7,074 vein points as one grown straight through. A project the app saved at 1.0.0 opens and grows on too, with a test that it always will.
+- **The same result every time.** Everything is seeded, and the project file holds the whole state, the random generator's included. A test checks that a run saved half way and carried on ends bit for bit like one grown straight through, and another that a preset sets the same whatever was chosen before it (1.23.5). In the app, a kidney saved at step 25, reloaded and grown on ended with the same 7,074 vein points as one grown straight through. A project the app saved at 1.0.0 opens and grows on too, with a test that it always will.
 - **Workers.** Growth runs off the page and sends one frame at a time, after the page has drawn the last one. Frames carry only new points. A second worker builds the tubes, the SubD net and the STEP file for export. The view draws all the tubes as copies of one shape.
 
 **An honest note on its limits:**
@@ -923,7 +925,7 @@ Every file came out watertight by the app's own check. The four STLs were read b
 
 ### Smooth tubes
 
-- **Shared forks take forks of three veins with room round them.** In grown networks most forks stay grafted. Busy nodes of four tubes or more always graft, and Tree mode's roots stay tubes of their own.
+- **Shared forks take forks of three veins with room round them.** In grown networks most forks stay grafted. Busy nodes of four tubes or more always graft.
 
 Each preset as above, its Smooth tubes made at Normal detail by the app's code in Node, as the export worker runs it (1.2.1; the time is the best of three). Where the smooth surface crosses itself was counted on its Draft surface, triangle against triangle; places are crossings more than about 3 mm apart.
 
@@ -986,7 +988,7 @@ Preparing the kidney's inside took 0.8 s. At 3,000 attractors the engine grows e
 - **Refine curves works on the page itself.** Clean up, Resample and Bevel take a few tenths of a second on the biggest networks (about 50,000 points), so a slider there moves in steps; the check that follows runs in a worker. Colours, Model looks and Speed don't redo the curves.
 - **The design isn't kept in the browser between visits.** Save a project to keep it. Closing or reloading the page with unsaved veins asks first.
 - **Interwoven systems are narrowed apart only when growth pauses,** so the closest gap shows then. Exports always use the veins as they are once growth has stopped.
-- **Tested in Chrome on a Mac.** Safari, Firefox and touch devices haven't been tried yet. The designer jobs have been sliced (see [Exports](#exports)), but none has been printed yet.
+- **Tested in Chrome on a Mac.** In 1.23.5, growing, every export, saving, reopening and Undo were also run in WebKit, Safari's engine, and touch was tried in Chrome's phone emulation. Safari itself, Firefox and real touch devices haven't been tried yet. The designer jobs have been sliced (see [Exports](#exports)), but none has been printed yet.
 
 ## Development
 

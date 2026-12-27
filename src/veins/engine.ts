@@ -382,6 +382,26 @@ export class Engine {
     return n
   }
 
+  // Attractors used up with no vein of theirs within two kill distances, once growth has stopped: Space forks left out
+  // the branches to them, as wide tubes need room between their forks.
+  missed(): number {
+    if (!this.done) return 0
+    const T = this.T, far = (2 * this.params.kill) ** 2, near = new Uint8Array(this.ax.length)
+    for (let t = 0; t < T; t++) {
+      const ids = this.growing(t, 0)
+      if (!ids.length) continue
+      const tree = new PointTree(this.xs.data, this.ys.data, this.zs.data, ids)
+      for (let s = 0; s < near.length; s++) {
+        if (this.used[s] !== USED || near[s] || !this.feeds(s, t)) continue
+        tree.nearest(this.ax[s], this.ay[s], this.az[s], far, -1)
+        if (tree.bestId >= 0) near[s] = 1
+      }
+    }
+    let n = 0
+    for (let s = 0; s < near.length; s++) if (this.used[s] === USED && !near[s]) n++
+    return n
+  }
+
   // Free tips: vein ends that haven't met the other tree. In Join they are the network's dead ends.
   freeTips(): number {
     let n = 0
@@ -620,26 +640,34 @@ export class Engine {
     const D = this.params.segment
     const starting = new Set<number>()
     const spacing = (v: number) => this.forkSpacing(v)
-    // The tree's points within `reach` of v along it, nearest first: [point, distance].
-    const along = (v: number, reach: number) => {
-      const out: [number, number][] = [], seen = new Set([v]), queue: [number, number][] = [[v, 0]]
-      while (queue.length) {
-        queue.sort((a, b) => a[1] - b[1] || a[0] - b[0])
-        const [w, dw] = queue.shift()!
-        if (w !== v) out.push([w, dw])
-        const next = (u: number) => {
-          if (u < 0 || seen.has(u)) return
-          seen.add(u)
-          const du = dw + Math.hypot(X[u] - X[w], Y[u] - Y[w], Z[u] - Z[w])
-          if (du < reach) queue.push([u, du])
+    // One path leads to each point of a tree, so a plain walk out from v measures them all: `from` is where each was
+    // reached from, and the point it came from is the only one already met.
+    const at: number[] = [], from: number[] = [], far: number[] = []
+    const walk = (v: number, reach: number, meet: (w: number, d: number) => boolean): boolean => {
+      at.length = from.length = far.length = 0
+      at.push(v); from.push(-1); far.push(0)
+      while (at.length) {
+        const w = at.pop()!, back = from.pop()!, dw = far.pop()!
+        if (w !== v && meet(w, dw)) return true
+        for (let u = UP[w], c = F0[w]; ; u = c, c = NX[c]) {
+          if (u >= 0 && u !== back) {
+            const du = dw + Math.hypot(X[u] - X[w], Y[u] - Y[w], Z[u] - Z[w])
+            if (du < reach) { at.push(u); from.push(w); far.push(du) }
+          }
+          if (c < 0) break
         }
-        next(UP[w])
-        for (let c = F0[w]; c >= 0; c = NX[c]) next(c)
       }
-      return out
+      return false
     }
     const isFork = (w: number) => K[w] >= 2 || starting.has(w)
-    const crowded = (v: number) => along(v, spacing(v)).some(([w]) => isFork(w))
+    // Another fork within v's spacing. Forks only start during a step, so a point once crowded stays so for the rest of it.
+    const full = new Set<number>()
+    const crowded = (v: number) => {
+      if (full.has(v)) return true
+      const c = walk(v, spacing(v), isFork)
+      if (c) full.add(v)
+      return c
+    }
     // Where a branch would head from u toward v's attractors: it must leave the vein ahead at 45° or more, or the two
     // tubes run side by side out of the fork and cross; and it must not head back down the vein it came up by more than
     // 15° past square (75° or more from it), or it runs back beside that thicker vein and the tubes cross there. A
@@ -664,25 +692,33 @@ export class Engine {
     let moved = false
     for (const v of [...touched]) {
       if (K[v] === 0 || FIX[v] || !(pullN[v] > 0)) continue
-      const near = along(v, 2 * spacing(v) + D)
+      // The points of the tree nearby that a branch could move to, and how far along it each is.
+      const near: number[] = [], gap: number[] = []
+      let tip = false
+      walk(v, 2 * spacing(v) + D, (u, d) => {
+        if (FIX[u]) return false
+        if (K[u] === 0) tip ||= pullN[u] > 0
+        else if (K[u] === 1 && UP[u] >= 0 && pullN[u] === 0 && !starting.has(u) && !full.has(u)) { near.push(u); gap.push(d) }
+        return false
+      })
       // A vein end nearby that's pulled this step, while growth hasn't been idle half as long as it takes to stall: the
       // vein grows on, which makes room, or reaches attractors along it.
-      const growing = this.idle < this.idleLimit / 2 && near.some(([u]) => K[u] === 0 && !FIX[u] && pullN[u] > 0)
+      const growing = tip && this.idle < this.idleLimit / 2
       if (K[v] < 2 && !crowded(v)) {
         // Room here. A branch heading off nearly along the vein waits while the vein grows on; then it starts anyway.
         if (apart(v, v) || !growing) { starting.add(v); continue }
         waiting.push(v); this.spacing.waited++; continue
       }
-      const free = (u: number) => K[u] === 1 && !FIX[u] && UP[u] >= 0 && pullN[u] === 0 && !starting.has(u) && apart(v, u)
-      const room = near.find(([u]) => free(u) && !crowded(u))
+      // The nearest of them along the tree with room. Few have any, so only those are put in order.
+      const i = near.map((_, i) => i).filter(i => !crowded(near[i])).sort((a, b) => gap[a] - gap[b] || near[a] - near[b]).find(i => apart(v, near[i]))
       // No room yet: while the vein grows on (above) it waits. Otherwise the branch isn't made: the veins already there
       // fill that space, so its attractors near them are used up, as a refused step's are.
-      if (!room) {
+      if (i === undefined) {
         if (growing) { waiting.push(v); this.spacing.waited++; continue }
         this.leaveOut(v, head[v], pairS, pairNext, usedNow); moved = true
         continue
       }
-      const u = room[0]
+      const u = near[i]
       for (let q = head[v]; q >= 0; q = pairNext[q]) {
         const s = pairS[q], d = Math.hypot(this.ax[s] - X[u], this.ay[s] - Y[u], this.az[s] - Z[u])
         if (d > 0) pulls(u, s, d)

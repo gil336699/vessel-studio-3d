@@ -93,7 +93,7 @@ export function Dock({ running, stopping, canGrow, onGrow, onPause, onStep, onRe
         <Button shortcut="S" unavailable={busy || canGrow} tip="Grow by a single step." onClick={onStep}><Icon name="step" /><span className="compact-label">Step</span></Button>
         <Button shortcut="R" unavailable={canReset} tip="Go back to the roots, before any growth; Undo brings the veins back." onClick={onReset}><Icon name="reset" /><span className="compact-label">Reset</span></Button>
       </div>
-      <span className="timeline-status" role="status" aria-live={running ? 'off' : 'polite'} data-warning={warning} data-tip={typeof status === 'string' && status.length > 90 ? status : undefined}>{status}</span>
+      <span className="timeline-status" role="status" aria-live={running ? 'off' : 'polite'} data-warning={warning} data-tip={typeof status === 'string' && status.length > 60 ? status : undefined}>{status}</span>
       <div className="transport" role="group" aria-label="History">
         <Button className="icon-button" label="Undo" shortcut="⌘Z" unavailable={!canUndo && 'Nothing to undo yet.'} tip="Undo the last change, pausing growth first if the veins are growing." onClick={onUndo}><Icon name="undo" /></Button>
         <Button className="icon-button" label="Redo" shortcut="⇧⌘Z" unavailable={!canRedo && 'Nothing to redo.'} tip="Redo the change you undid." onClick={onRedo}><Icon name="redo" /></Button>

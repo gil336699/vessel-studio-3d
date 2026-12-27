@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { applyPreset, curveKey, curveSettings, DEFAULTS, growthParams, leaveTree, PRESETS, sanitizeSettings, SUBD_MAX_TRIANGLES, subdLevels, treeValues } from './settings'
+import { applyPreset, curveKey, curveSettings, DEFAULTS, growthParams, leaveTree, PRESETS, sanitizeSettings, SUBD_MAX_TRIANGLES, subdLevels, treeValues, type Settings } from './settings'
+import { builtInModel, longestSide } from './design'
 
 describe('settings', () => {
   it('drop unknown keys, fill missing ones and bring numbers into range', () => {
@@ -26,8 +27,22 @@ describe('settings', () => {
     expect(tree.minRise).toBe(45)
     for (const p of PRESETS) expect(applyPreset(tree, p.id, 100).minRise).toBe(0)
     expect(applyPreset({ ...DEFAULTS, minRise: 30 }, 'organ', 100).minRise).toBe(30)
-    expect(leaveTree(tree)).toEqual({ minRise: 0 })
+    expect(leaveTree(tree)).toEqual({ minRise: 0, smoothLines: false, taper: false, tidyOpen: false, stubSegments: 2 })
     expect(leaveTree(DEFAULTS)).toEqual({})
+  })
+
+  // Two interwoven left Tree mode growing as a front, and Tree mode left every preset smoothed, tapered and its twigs out.
+  it('makes a preset, and Tree mode, the same whatever was chosen before it', () => {
+    const size = new Map(PRESETS.map(p => [p.id, longestSide(builtInModel(p.model!).mesh)]))
+    const go = (s: Settings, id: string): Settings => {
+      const p = PRESETS.find(q => q.id === id)
+      return p ? { ...applyPreset(s, p.id, size.get(p.id)!), model: p.model! } : treeValues(s)
+    }
+    const all = [...PRESETS.map(p => p.id as string), 'Tree mode']
+    for (const before of all) for (const id of all) expect(go(go(DEFAULTS, before), id), `${before}, then ${id}`).toEqual(go(DEFAULTS, id))
+    // Your own choices that no preset makes stay.
+    const mine = applyPreset({ ...DEFAULTS, attraction: 40, lengthTaper: 0.2, smoothLines: true, seed: 7 }, 'coral', 100)
+    expect([mine.attraction, mine.lengthTaper, mine.smoothLines, mine.seed]).toEqual([40, 0.2, true, 7])
   })
 
   it('presets scale their lengths with the model and suit its mode', () => {

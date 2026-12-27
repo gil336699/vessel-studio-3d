@@ -182,6 +182,39 @@ describe('Inside', () => {
       expect(backward(grown(2.5))).toBeLessThanOrEqual(backward(grown(0)))
     })
 
+    it('keeps up where tubes are wide for their segments, and many branches wait for room each step', () => {
+      // Each branch looked along the tree again for every point it could move to, sorting its queue at every point: here
+      // over 100 times as long as growing without the rule, and Organ vessels at 10,000 attractors, a 1 mm kill distance
+      // and 0.5 mm segments wasn't done in 90 s. Now 3 to 8 times.
+      const many = scatterInside(inside, { count: 3000, placement: 'even', seed: 6, clearance: base.clearance, shell: 3 })
+      const time = (spaceForks: number) => {
+        const t = performance.now(), e = grow(new Engine(inside, { p: many.p, n: null }, { ...base, segment: 0.3, kill: 0.7, widths: { ...widths, tip: 1.5, max: 6 }, spaceForks }, { roots: [deep] }), 4000)
+        return { ms: performance.now() - t, e }
+      }
+      time(0)
+      const off = time(0), on = time(2.5)
+      expect(on.e.spacing.waited).toBeGreaterThan(1000)
+      expect(on.ms / off.ms).toBeLessThan(30)
+    })
+
+    it('counts the attractors wide tubes leave with no vein near them, once growth stops', () => {
+      const wide = (spaceForks: number) => new Engine(inside, { p: few.p, n: null }, { ...base, kill: 1, widths: { rule: 'even', tip: 5, max: 5, exponent: 2.5 }, spaceForks }, { roots: [deep] })
+      const e = wide(2.5)
+      e.stepOnce()
+      expect(e.missed()).toBe(0)
+      grow(e, 4000)
+      // Counted the long way.
+      let far = 0
+      for (let s = 0; s < 300; s++) if (e.used[s]) {
+        let d = Infinity
+        for (let v = 0; v < e.points; v++) d = Math.min(d, Math.hypot(few.p[s * 3] - e.x[v], few.p[s * 3 + 1] - e.y[v], few.p[s * 3 + 2] - e.z[v]))
+        if (d >= 2) far++
+      }
+      expect(far).toBeGreaterThan(30)
+      expect(e.missed()).toBe(far)
+      expect(grow(wide(0), 4000).missed()).toBeLessThan(far / 10)
+    })
+
     it('makes no 4-way fork even where growth would otherwise stop, from the branches that waited for room', () => {
       // 600 attractors: here a fork that waited for room, grown once nothing else did, took a third branch three times.
       const many = scatterInside(inside, { count: 600, placement: 'even', seed: 6, clearance: base.clearance, shell: 3 })

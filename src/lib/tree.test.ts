@@ -61,6 +61,30 @@ describe('roots', () => {
   const roots = growRoots({ spread: 84, count: 800, seed: 1, tip: 1.6, exponent: 2.5, widest: 14 })
   const v = withRoots(crown, net, roots, 1)
 
+  it('grow from their four buttresses however thin the trunk is for their spread', () => {
+    // Under a trunk thinner than Spread / 126 the ring came inside the edge clearance: its seeds were all refused, and
+    // the tree, its STEP and its SubD net had no roots, with nothing said.
+    for (const [spread, r] of [[84, 0.3], [200, 0.5], [600, 1]]) {
+      const thin = growRoots({ ...rootSpec({ ...s, rootSpread: spread, rootCount: 200 }, ROOT_HUB.ring * r) })
+      expect(Array.from(thin.parent).filter(p => p < 0).length).toBe(ROOT_HUB.seeds)
+      expect(thin.points).toBeGreaterThan(200)
+      let reach = 0
+      for (let i = 0; i < thin.points; i++) reach = Math.max(reach, Math.hypot(thin.x[i], thin.y[i]))
+      expect(reach).toBeGreaterThan(0.4 * spread)
+    }
+  })
+
+  it('are widened, not grown again, when only their widths change', () => {
+    // A width slider grew them again at every tick, on the page itself: 66 ms each at 800 attractors, 356 at 5,000.
+    const spec = { spread: 84, count: 3000, seed: 7, tip: 1.6, exponent: 2.5, widest: 14 }
+    const time = (tip: number) => { const t = performance.now(), roots = growRoots({ ...spec, tip }); return { ms: performance.now() - t, roots } }
+    const first = time(1.6), wider = time(2)
+    expect(wider.ms).toBeLessThan(first.ms / 4)
+    expect(Array.from(wider.roots.x)).toEqual(Array.from(first.roots.x))
+    expect(Math.min(...wider.roots.widths)).toBeCloseTo(2, 9)
+    expect(Math.min(...first.roots.widths)).toBeCloseTo(1.6, 9)
+  })
+
   it('keep the curves as they grew to compare with, roots and all, and keep their nodes as Resample spaces their points', () => {
     expect(crown.original).toBeDefined()
     expect(v.original!.count).toBe(v.count)

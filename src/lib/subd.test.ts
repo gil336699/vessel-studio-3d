@@ -677,4 +677,16 @@ describe('Entry points', () => {
       expect(flush.tip).toBeGreaterThan(0.3)
     }
   })
+  it('keeps that flat end at the skin however close its rings are, as Resample or a short Segment sets them', () => {
+    // The last ring can move back only half way to the one before it, and the rest of its rim went past the skin.
+    const sunk = (step: number) => {
+      const n = Math.round(4 / step), trunk = along(Array.from({ length: n + 1 }, (_, i) => [0, (-4 * i) / n, 0]), 1)
+      const { net } = pipeNet(Float64Array.from([...trunk, ...segs.slice(4 * 8)]), undefined, { ...PIPE, segment: step, ends: [0, 0, 0] }), sk = skinNet(net, 2)
+      expect(edgeProblems(sk.indices)).toBe(0)
+      let up = -Infinity
+      for (let i = 0; i < sk.positions.length; i += 3) up = Math.max(up, sk.positions[i + 1])
+      return up
+    }
+    for (const step of [1, 0.3, 0.1, 0.05]) expect(sunk(step)).toBeLessThan(0.001)
+  })
 })

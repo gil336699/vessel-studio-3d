@@ -10,6 +10,14 @@ import { BLEND_MAX_SAMPLES, MAX_SAMPLES, tubeSkin, tubeVoxel } from './tubes'
 
 // Fillets as wide as this share of the thinner tube's radius, as the contest's jewelry tree had.
 export const FILLET = 0.6
+
+// How the tubes are printed (Surface tab): the kind, Solid tubes' fillet size, smoothing passes and Even remesh, and the
+// flat base. Tree mode keeps its own, set up as the contest's tree was, so going there and back leaves the others alone.
+export type Print = { tubes: TubeStyle; fillet: number; smoothing: number; even: boolean; flat: boolean }
+export const PRINTS: Record<'tree' | 'other', Print> = {
+  tree: { tubes: 'voxel', fillet: FILLET, smoothing: 4, even: true, flat: true },
+  other: { tubes: 'subd', fillet: 0, smoothing: 2, even: false, flat: false },
+}
 // Smooth tubes' Joint size to start with (lib/subd): a soft fork. 0 is the tightest, as before 1.10.1.
 export const JOINT = 0.5
 // Smooth tubes' MultiPipe settings to start with: Joint size 0.5, rings spaced by Auto, no kinks (every bend flows

@@ -94,12 +94,25 @@ export function rootSpec(s: Settings, hub?: number): RootSpec {
 
 // Roots grown across a disc `spread` mm wide from its middle, by the same space colonization, pulled outward: the
 // contest's roots were 800 attractors on an 84 mm disc, 4.2 mm kill distance, 1.6 mm tips by Murray's law at 2.5.
-// With a hub, from its seeds across the bed outside its ring, with as many attractors to the mm² as the disc has.
-export function growRoots(r: RootSpec): RootNet {
+// With a hub, from its seeds across the bed outside its ring, with as many attractors to the mm² as the disc has. The
+// widths don't change how they grow, so a slider that sets one widens the same roots (Solid tubes; the hub's ring is as
+// wide as the trunk).
+type Bed = { x: ArrayLike<number>; y: ArrayLike<number>; parent: ArrayLike<number>; points: number }
+const beds: { key: string; bed: Bed }[] = []
+function bedFor(r: RootSpec): Bed {
+  const key = JSON.stringify([r.spread, r.count, r.seed, r.hub ?? 0])
+  let hit = beds.find(b => b.key === key)
+  if (!hit) { hit = { key, bed: growBed(r) }; beds.unshift(hit); beds.length = Math.min(beds.length, 2) }
+  return hit.bed
+}
+
+function growBed(r: RootSpec): Bed {
   const k = r.spread / 84, R = r.spread / 2, clearance = 1 * k
   const hub = r.hub && r.hub > 0 && r.hub + 6 * k < R ? r.hub : 0
   const hole = Math.max(0, hub - 2 * clearance), gap = Math.min(ROOT_HUB.gap * k, Math.max(0, R - hub - 6 * k))
-  const dom = new SurfaceDomain(hub ? annulus(hole, R) : disc(R))
+  // A ring nearer the middle than the clearance, under a thin trunk, leaves no hole to keep clear of: on the hole's rim,
+  // its seeds were all refused, and the tree had no roots.
+  const dom = new SurfaceDomain(hub > clearance ? annulus(hole, R) : disc(R))
   const count = hub ? Math.round(r.count * (1 - (hole / R) ** 2)) : r.count
   let placed: { p: Float64Array; n: Float64Array | null } = scatterSurface(dom, { count, placement: 'even', seed: r.seed, clearance })
   if (hub) {
@@ -118,6 +131,11 @@ export function growRoots(r: RootSpec): RootNet {
     : [dom.root([0, 0, 0], clearance)]
   const e = new Engine(dom, placed, p, { roots: starts.filter(q => q !== null) })
   for (let s = 0; s < 4000 && e.stepOnce() && !e.done; s++) { /* grow */ }
+  return { x: e.x, y: e.y, parent: e.parent, points: e.points }
+}
+
+export function growRoots(r: RootSpec): RootNet {
+  const e = bedFor(r)
   const w: WidthSettings = { rule: r.rule === 'even' ? 'even' : 'murray', tip: r.tip, max: r.widest, exponent: r.exponent, perSegment: r.perSegment }
   const widthsOf = (x: ArrayLike<number>, y: ArrayLike<number>, parent: ArrayLike<number>, n: number) =>
     r.rule === 'pipe' && r.sizes ? pipeWidths(x, y, new Float64Array(n), parent, n, [], [], r.sizes) : veinWidths(parent, n, w)

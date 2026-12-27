@@ -165,6 +165,9 @@ export const scatterSpec = (s: Settings): ScatterSpec => ({
   shell: s.shell, seed: s.seed, clearance: s.clearance, systems: s.systems, coupling: s.coupling,
 })
 export const scatterKey = (s: Settings) => JSON.stringify(scatterSpec(s))
+// The settings besides those that say how deep in, or how far from a rim, a root is placed: the segment and the trunk's
+// width (worker/runner resolve).
+export const rootKey = (s: Settings) => JSON.stringify([s.segment, Math.max(s.tipWidth, s.maxWidth)])
 
 // Where a preset's or a model's roots go: named spots on the model's skin, worked out from its box.
 export type RootRule = 'bottom' | 'top' | 'hilum' | 'ends' | 'rim' | 'trunk'
@@ -201,6 +204,10 @@ export function scaledLengths(size: number): Partial<Settings> {
   return { segment: r(1 * k), kill: r(2 * k), clearance: r(1 * k), shell: r(6 * k), tipWidth: r(0.8 * k), maxWidth: r(5 * k), gap: r(0.6 * k), nodeSize: r(0.75 * k), strutSize: r(0.6 * k), endSize: r(0.5 * k), spacing: r(1 * k), bevelSize: r(0.4 * k) }
 }
 
+// What every preset starts from, for the settings that only some of them set: a preset grows the same whichever was
+// chosen before it. Settings no preset touches (Min rise, Attraction distance, Width rule and the like) are yours, and stay.
+const PRESET_START: PresetValues = { front: 0, coupling: 'join', pullMode: 'up', insidePlacement: 'even', surfacePlacement: 'even' }
+
 export function applyPreset(s: Settings, name: PresetName, size: number): Settings {
   const preset = PRESETS.find(p => p.id === name)
   if (!preset) return s
@@ -210,7 +217,7 @@ export function applyPreset(s: Settings, name: PresetName, size: number): Settin
   if (name === 'join') { lengths.segment = Number((1 * size / 100).toFixed(2)); lengths.kill = Number((2 * size / 100).toFixed(2)); lengths.maxWidth = Number((4 * size / 100).toFixed(2)) }
   // Glass shows veins inside a model; on its surface they need a solid one to sit on.
   const mode = preset.values.mode ?? s.mode
-  return sanitizeSettings({ ...s, ...leaveTree(s), front: 0, ...preset.values, ...lengths, modelLook: mode === 'surface' ? 'solid' : 'glass' })
+  return sanitizeSettings({ ...s, ...leaveTree(s), ...PRESET_START, ...preset.values, ...lengths, modelLook: mode === 'surface' ? 'solid' : 'glass' })
 }
 
 // The roots a model starts with, by rule.
@@ -244,9 +251,12 @@ export function subdLevels(quads: number, wanted: number, max = SUBD_MAX_TRIANGL
   return levels
 }
 
-// Leaving Tree mode, for another model, mode or preset: Min rise goes back to off. Tree mode turns it on (45°) for the
-// crown to print with no supports, no preset sets it, and kept on, it stops most other designs short.
-export const leaveTree = (s: Pick<Settings, 'model'>): Partial<Settings> => (s.model === 'crown' ? { minRise: 0 } : {})
+// Leaving Tree mode, for another model, mode or preset: what it turned on goes back to how it starts. Min rise (45°, for
+// the crown to print with no supports) stops most other designs short, and smoothing, the taper and leaving out twigs
+// change how they look. No preset sets any of them.
+const TREE_ONLY = ['minRise', 'smoothLines', 'taper', 'tidyOpen', 'stubSegments'] as const
+export const leaveTree = (s: Pick<Settings, 'model'>): Partial<Settings> =>
+  (s.model === 'crown' ? Object.fromEntries(TREE_ONLY.map(k => [k, DEFAULTS[k]])) : {})
 
 export const treeSpec = (s: Settings): TreeSpec => ({ shape: s.treeShape, height: s.crownHeight, width: s.crownWidth, base: s.crownBase, trunkHeight: s.trunkHeight, trunkWidth: s.trunkWidth })
 export const inTreeMode = (s: Pick<Settings, 'model'>) => s.model === 'crown'
@@ -260,5 +270,7 @@ export function treeValues(s: Settings): Settings {
     attraction: 0, loops: false, tidyOpen: true, inertia: 0.55, wiggle: 0.02, pull: 0.15, pullMode: 'up', apart: true, minRise: 45,
     widthRule: 'murray', tipWidth: r(3), maxWidth: r(12), exponent: 2, smoothLines: true, taper: true, colorA: '#6b4a2f', modelLook: 'glass',
     rootClimbLow: r(15), rootClimbHigh: r(30), stubSegments: 3, spacing: r(3), bevelSize: r(1.2),
+    // As they start, so the tree grows the same whatever was open before it (Two interwoven grows as a front).
+    front: 0, coupling: 'join', surfacePlacement: 'even', shell: r(6), gap: r(0.6), nodeSize: r(0.75), strutSize: r(0.6), endSize: r(0.5),
   })
 }

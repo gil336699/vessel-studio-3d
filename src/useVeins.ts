@@ -2,15 +2,15 @@
 // and the growth worker. The worker owns the veins while they grow. The page keeps a mirror that each frame adds to,
 // for drawing, and copies it into the design when growth stops. (The pattern of Vessel Studio's useVeins.)
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { attractorsFor, defaultRequests, engineState, hasGrown, regrown, type Design, type Growth, type ModelDoc } from './lib/design'
+import { attractorsFor, defaultRequests, engineState, hasGrown, regrown, replanted, type Design, type Growth, type ModelDoc } from './lib/design'
 import { emptyHistory, record, redo as redoStep, undo as undoStep, type History } from './lib/history'
-import { growthParams, scatterKey, scatterSpec, type Settings } from './lib/settings'
+import { growthParams, rootKey, scatterKey, scatterSpec, type Settings } from './lib/settings'
 import type { Attractors } from './veins/domain'
 import { GrowthClient } from './worker/client'
 import type { DomainInfo, Frame, FromRunner, RootRequest } from './worker/runner'
 
 export type Status = { text: string; warning?: boolean } | null
-export type Stats = { revision: number; step: number; points: number; live: number; done: Growth['done']; rate: number; freeTips: number; rootless: number }
+export type Stats = { revision: number; step: number; points: number; live: number; done: Growth['done']; rate: number; freeTips: number; rootless: number; missed: number }
 
 function grow<T extends Float64Array | Int32Array | Uint8Array>(a: T, n: number): T {
   if (a.length >= n) return a
@@ -25,7 +25,7 @@ export class Mirror {
   parent = new Int32Array(0); sys = new Int32Array(0); fixed = new Uint8Array(0)
   joins = new Int32Array(0); links = new Int32Array(0); used = new Uint8Array(0)
   points = 0; joinPairs = 0; linkPairs = 0
-  step = 0; rng = 0; idle = 0; done: Growth['done'] = null; live = 0; freeTips = 0; rootless = 0
+  step = 0; rng = 0; idle = 0; done: Growth['done'] = null; live = 0; freeTips = 0; rootless = 0; missed = 0
 
   reset(g: Growth | null, attractors: number) {
     const n = g ? g.x.length : 0
@@ -43,7 +43,7 @@ export class Mirror {
     this.points = n; this.joinPairs = g ? g.joins.length / 2 : 0; this.linkPairs = g ? g.links.length / 2 : 0
     this.step = g?.step ?? 0; this.rng = g?.rng ?? 0; this.idle = g?.idle ?? 0; this.done = g?.done ?? null
     this.live = this.used.reduce((k, u) => k + (u ? 0 : 1), 0)
-    this.freeTips = 0; this.rootless = 0
+    this.freeTips = 0; this.rootless = 0; this.missed = 0
   }
 
   // Adds a frame's changes. False when the frame doesn't follow on from what's here.
@@ -61,7 +61,7 @@ export class Mirror {
     const l = this.linkPairs * 2 + f.links.length
     this.links = grow(this.links, l); this.links.set(f.links, this.linkPairs * 2); this.linkPairs = l / 2
     for (const s of f.used) this.used[s] = 1
-    this.step = f.step; this.rng = f.rng; this.idle = f.idle; this.done = f.done; this.live = f.live; this.freeTips = f.freeTips; this.rootless = f.rootless
+    this.step = f.step; this.rng = f.rng; this.idle = f.idle; this.done = f.done; this.live = f.live; this.freeTips = f.freeTips; this.rootless = f.rootless; this.missed = f.missed
     return true
   }
 
@@ -105,7 +105,7 @@ const NEW_ROOTS: (keyof Settings)[] = ['mode', 'model', 'systems', 'coupling']
 const LIVE: (keyof Settings)[] = ['segment', 'kill', 'attraction', 'front', 'loops', 'inertia', 'wiggle', 'pull', 'pullMode', 'minRise', 'apart', 'gap', 'repel', 'tipPull', 'widthRule', 'tipWidth', 'maxWidth', 'nodeSize', 'strutSize', 'endSize', 'exponent']
 
 const statsOf = (m: Mirror, revision: number, rate = 0): Stats =>
-  ({ revision, step: m.step, points: m.points, live: m.live, done: m.done, rate, freeTips: m.freeTips, rootless: m.rootless })
+  ({ revision, step: m.step, points: m.points, live: m.live, done: m.done, rate, freeTips: m.freeTips, rootless: m.rootless, missed: m.missed })
 
 export function useVeins(initial: () => { design: Design; saved: boolean }, setStatus: (status: Status) => void) {
   const [first] = useState(initial)
@@ -161,6 +161,7 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
     setReady(false)
     setPlacingRoots(!d.growth && d.roots.length > 0)
     pending.current = []
+    if (!d.growth) committed.current = { ...committed.current, rootedFor: rootKey(d.settings) }
     const g = ++gen.current
     client.current?.load({
       gen: g, meshKey: d.model.key, mesh: d.model.mesh, mode: d.settings.mode, scatter: scatterSpec(d.settings),
@@ -201,6 +202,7 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
         case 'progress': if (message.gen === gen.current) statusRef.current({ text: message.text }); return
         case 'failed':
           if (message.gen !== gen.current) return
+          setPlacingRoots(false)
           statusRef.current({ text: message.message, warning: true })
           return
         case 'ready': {
@@ -332,22 +334,31 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
     return false
   }
 
+  // Roots placed for other widths go in again before anything grows from them, so growing gives what Reset and growing
+  // would. The worker takes the load before the play sent after it.
+  const replant = useCallback(() => {
+    const next = replanted(current())
+    if (next) { commit(next); load(next) }
+  }, [current, commit, load])
+
   const play = useCallback(() => {
     if (runningRef.current || notReady()) return
+    replant()
     remember(current(), null)
     runningRef.current = true
     setRunning(true)
     statusRef.current(null)
     runId.current = client.current?.play(null, committed.current.settings.speed) ?? 0
-  }, [remember, current])
+  }, [remember, current, replant])
 
   const step = useCallback(() => {
     if (runningRef.current || notReady()) return
+    replant()
     remember(current(), 'step')
     runningRef.current = true
     setRunning(true)
     runId.current = client.current?.play(1, 1) ?? 0
-  }, [remember, current])
+  }, [remember, current, replant])
 
   const pause = useCallback(() => { if (runningRef.current) { setStopping(true); client.current?.stop() } }, [])
 

@@ -11,9 +11,10 @@ import {
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
-import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
+import { acceleratedRaycast } from 'three-mesh-bvh'
 import type { MeshData, Vec3 } from '../lib/mesh'
 import { meshBounds } from '../lib/mesh'
+import { modelGeometry } from './modelGeometry'
 import type { Settings } from '../lib/settings'
 import { CLEANS, ISSUE_COLORS, ISSUES, type CurveCheck } from '../lib/check'
 import { curveNodes, LINK, type VeinView } from '../lib/view'
@@ -21,9 +22,7 @@ import type { Attractors } from '../veins/domain'
 import { SHARED } from '../veins/engine'
 import type { Net } from '../useVeins'
 
-// Fast picking on big models.
-BufferGeometry.prototype.computeBoundsTree = computeBoundsTree
-BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree
+// Fast picking on big models (modelGeometry builds the search tree).
 Mesh.prototype.raycast = acceleratedRaycast
 
 // Neutral tone mapping keeps colours true; the default, ACES, turns a white model grey (Growth Studio 0.6.1).
@@ -276,14 +275,7 @@ function PreviewMesh({ parts, color }: { parts: MeshData[]; color: string }) {
 }
 
 function ModelMesh({ mesh, look, color, picking, onPick }: { mesh: MeshData; look: Settings['modelLook']; color: string; picking: boolean; onPick: (pick: Pick) => void }) {
-  const geometry = useMemo(() => {
-    const g = new BufferGeometry()
-    g.setAttribute('position', new BufferAttribute(mesh.positions, 3))
-    g.setIndex(new BufferAttribute(mesh.indices, 1))
-    g.computeVertexNormals()
-    g.computeBoundsTree()
-    return g
-  }, [mesh])
+  const geometry = useMemo(() => modelGeometry(mesh), [mesh])
   useEffect(() => () => { geometry.disposeBoundsTree(); geometry.dispose() }, [geometry])
   const down = useRef<{ x: number; y: number; t: number } | null>(null)
   const pick = {

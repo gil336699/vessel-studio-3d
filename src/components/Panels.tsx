@@ -19,12 +19,12 @@ type Change = (patch: Partial<Settings>, key?: string | null) => void
 const CLIMB_SOLID = 'With Smooth tubes, the roots grow from four buttresses that meet in the middle of the trunk’s foot. Climbs are for Solid tubes (Surface tab).'
 const COLLAR_SOLID = 'With Smooth tubes, the four buttresses flare the trunk’s foot, each starting as wide as the trunk. The collar is for Solid tubes (Surface tab).'
 
-export function ModelPanel({ s, change, modelName, triangles, open, info, size, onSize, onModel, onOpenStl, onDefaultRoots, onRimRoots, onClearRoots, roots, busy, rootPlace, setRootPlace, onMode, onTree, smoothTubes = false }: {
+export function ModelPanel({ s, change, modelName, triangles, open, info, size, onSize, onModel, onOpenStl, onDefaultRoots, onRimRoots, onClearRoots, roots, placingRoots, busy, rootPlace, setRootPlace, onMode, onTree, smoothTubes = false }: {
   smoothTubes?: boolean
   s: Settings; change: Change; modelName: string; triangles: number; open: boolean; info: DomainInfo | null; size: number
   onMode: (mode: 'inside' | 'surface' | 'tree') => void; onTree: (patch: Partial<Settings>) => void
   onSize: (mm: number) => void; onModel: (id: ModelId) => void; onOpenStl: () => void
-  onDefaultRoots: () => void; onRimRoots: () => void; onClearRoots: () => void; roots: number; busy: string | false
+  onDefaultRoots: () => void; onRimRoots: () => void; onClearRoots: () => void; roots: number; placingRoots: boolean; busy: string | false
   rootPlace: 'skin' | 'middle'; setRootPlace: (place: 'skin' | 'middle') => void
 }) {
   const inside = s.mode === 'inside', tree = inTreeMode(s)
@@ -74,7 +74,7 @@ export function ModelPanel({ s, change, modelName, triangles, open, info, size, 
       </div>
     </Section>
     <Section title="Roots" tip="Where veins start. Click the model with the Roots tool (O) to add one.">
-      <p className="hint">{roots ? `${count(roots)} ${roots === 1 ? 'root' : 'roots'}.` : 'No roots yet.'} Click the model with the Roots tool (O) to add one.</p>
+      <p className="hint">{roots ? `${count(roots)} ${roots === 1 ? 'root' : 'roots'}.` : placingRoots ? 'Placing the roots…' : 'No roots yet.'} Click the model with the Roots tool (O) to add one.</p>
       {inside && <Segmented label="A click puts a root" value={rootPlace} onChange={setRootPlace} options={[
         { value: 'skin', label: 'On the skin', tip: 'The vessel enters the model where you click, as an artery enters an organ. Shift-click for the middle instead.' },
         { value: 'middle', label: 'In the middle', tip: 'The root starts deep inside, halfway through the model under the click. Shift-click for the skin instead.' },

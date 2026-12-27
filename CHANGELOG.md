@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.23.5 2026-12-26
+
+Three QAs (a user test, a developer test with an independent review, and a UI/UX test) found twelve problems; all are fixed.
+
+- **Wide tubes and fine segments grow fast again.** Since 1.21.0, a branch waiting for room searched the tree over and over. In Chrome, Organ vessels at 10,000 attractors, a 1 mm kill distance and 0.5 mm segments took 120 s; now 3.7 s. At the preset's 3,000 attractors with Tip width 2 and Widest 10, 9.0 s is now 0.5 s. A single step could take 2 s, which Pause had to wait for; now under 0.1 s. The veins are the same, bit for bit.
+- **A preset grows the same whatever you did before it.** Going from Tree mode to a preset kept Tree mode's Solid tubes, Even remesh, Flat base, smoothing and taper: Organ vessels then took 62 s to build and was too big to draw; now 0.9 s. Tree mode after Two interwoven kept its growing front (105 steps for 43). And drawing a model changed the order of its triangles, so Organ vessels grew 5,009 points on a fresh page and 4,984 after another preset; now 4,984 always, so on a fresh page a few of a preset's veins can differ from 1.23.4's.
+- **Tree mode keeps its own print setup** (Smooth or Solid tubes, Fillet size, Surface smoothing, Even remesh, Flat base), so going there and back leaves the other designs' setup as it was. A Tree project opened on a fresh page now shows Solid tubes on a flat base; before, it showed Smooth tubes.
+- **Tree mode's roots no longer vanish under a thin trunk.** With Smooth tubes, and in every STEP and SubD net, a trunk thinner than Spread ÷ 126 (0.5 mm in radius at a 200 mm Spread) got no roots at all, with nothing said.
+- **The status says when wide tubes left attractors out.** With Node size 2, a quarter of Organ vessels' attractors had no vein near them, and it said "every attractor is reached". It now says how many, and what reaches more. Where a narrow window cuts a message at two lines, its tooltip now always has the whole of it.
+- **The flat inlet stays at the skin with close rings.** With a short Segment or Resample, it stuck up to 1 mm out of the model; now at most 0.05 mm.
+- **Growing after changing Widest gives what Reset and growing gives.** A root goes in as deep as its trunk is wide, but one already placed stayed where it was: the same settings grew two networks. It is now placed again before the veins start.
+- **Width sliders in Tree mode are smooth.** The roots grew again at every tick: dragging Tip width at 5,000 root attractors froze the page 22 times, for up to 61 ms. Now they are only widened, with no freeze.
+- **"Placing the roots…"** shows while the app places a new model's roots. For a second or two it said "No roots yet. Click the model… to add one".
+- **"Opening brain.stl…"** shows while a file you chose is read. From a cloud folder that fetches it first, that took over 30 s once, with nothing said; and if you choose another file meanwhile, the last one chosen is the one opened.
+- Development: `npm audit` had a critical warning in a tool used only to build (cross-spawn, on Windows); updated. Nothing in the app itself was affected.
+
 ## 1.23.4 2026-12-05
 
 Forks: Rhino now runs on hippo-pipe 1.4.0:
