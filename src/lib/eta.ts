@@ -1,11 +1,11 @@
 // How long a Solid surface takes to build, for the progress bar. Both steps take time in proportion to their size, as
-// measured on Tree mode's tree from Draft to Fine, with and without fillets: the skin about 0.8 µs a grid sample in Chrome
-// (0.5 in Node), the Even remesh about 0.1 ms a triangle of the skin it starts from (±15 %). The speeds are this computer's, learnt from
+// measured on Tree mode's tree from Draft to Fine, with and without fillets: the skin about 0.3 µs a grid sample, the
+// Even remesh about 0.04 ms a triangle of the skin it starts from (0.8 and 0.1 before 1.23.6). The speeds are this computer's, learnt from
 // each build; the remesh's triangle count is known exactly once the skin is built, which the worker says.
 
 /** Milliseconds a grid sample (the skin) and a triangle (the remesh). */
 export type Speed = { skin: number; remesh: number }
-export const SPEED: Speed = { skin: 0.0008, remesh: 0.1 }
+export const SPEED: Speed = { skin: 0.0003, remesh: 0.04 }
 
 /** The tubes' outside area (mm²), as round cones without their ends. */
 export function tubeArea(segs: ArrayLike<number>): number {

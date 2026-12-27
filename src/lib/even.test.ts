@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { evenRemesh, evenSize } from './even'
 import { edgeProblems, meshBounds, pieces, signedVolume, type MeshData } from './mesh'
 import { buildSkins } from './skin'
+import { fingerprint } from './fingerprint.testing'
 
 // Even remesh (Remesh Studio's engine) on a Solid skin: the same closed shape, its facets rebuilt evenly.
 const lying = Float64Array.from([-12, 0, 0.5, 0, 0, 0.5, 0.8, 0.8, 0, 0, 0.5, 12, 0, 0.5, 0.8, 0.8, 0, 0, 0.5, 8, 8, 0.5, 0.8, 0.8, 0, 0, 0.5, 0, 0, 6, 1.2, 0.8])
@@ -27,5 +28,15 @@ describe('even remesh', () => {
     expect(Math.abs(signedVolume(after.positions, after.indices) / signedVolume(before.positions, before.indices) - 1)).toBeLessThan(0.03)
     expect(meshBounds(after.positions).lo[2]).toBeGreaterThanOrEqual(0.5 - 1e-6)
     expect(creases(after, 0.5)).toBeLessThan(creases(before, 0.5))
+  })
+
+  it('gives the same mesh, to the bit, as before its engine was sped up (1.23.5)', async () => {
+    // The flat base's sharp rim, fillets, and two tubes a hair apart, where a point's nearest face can be the other tube's.
+    const close = Float64Array.from([0, 0, 0, 0, 0, 12, 1, 1, 2.06, 0, 0, 2.06, 0, 12, 1, 0.7, -5, 0.3, 6, 5, 0.3, 7, 0.5, 0.5])
+    const of = async (segs: Float64Array, floor: number | null, blend: number) => {
+      const { parts, voxel } = buildSkins('voxel', [{ name: '', color: '', segs }], 2, 1, floor, blend, 4)
+      return fingerprint(await evenRemesh(parts[0], evenSize(voxel), 60, floor))
+    }
+    expect([await of(lying, 0.5, 0.6), await of(close, null, 0), await of(close, 2, 0.6)]).toEqual(['9032:d8f0ef24', '24578:4be04fdf', '19900:2c2a5578'])
   })
 })

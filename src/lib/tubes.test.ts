@@ -8,6 +8,7 @@ import { Engine } from '../veins/engine'
 import { buildSdf, InsideDomain, scatterInside } from '../veins/inside'
 import { sphere } from './models'
 import { DEFAULTS } from './settings'
+import { fingerprint } from './fingerprint.testing'
 import { veinView } from './view'
 
 // Segments [ax, ay, az, bx, by, bz, ra, rb] for a small random tree, grown by random walks from a root.
@@ -101,6 +102,23 @@ describe('fillets', () => {
     const skin = tubeSkin(view.segs, { voxel: tubeVoxel(view.segs, 1).voxel, blend: 0.6 })
     expect(skin.problems).toBe(0)
     expect(pieces(skin.mesh.indices, skin.mesh.positions.length / 3)).toBe(1)
+  })
+
+  // A thick trunk with thin twigs off it, as in Tree mode: the trunk's fillets reach far, the twigs' don't.
+  const twigs = Float64Array.from([[0, 0, 0, 0, 0, 24, 5, 5], ...Array.from({ length: 7 }, (_, i) => [[0, 0, 4 + i * 2.5, 7, i, 6 + i * 2.5, 0.8, 0.6], [7, i, 6 + i * 2.5, 13, 2 * i, 9 + i * 2.5, 0.6, 0.5]]).flat()].flat())
+
+  it('come out the same, to the bit, as when every vein was measured as far as the widest fillet reaches (1.23.5)', () => {
+    // Tangled trees too, where one fillet runs into the next: a vein can count from further off through another's fillet.
+    const of = (segs: Float64Array, blend: number, floor?: number) => fingerprint(tubeSkin(segs, { voxel: 0.2, blend, smooth: 4, floor }).mesh)
+    expect([of(twigs, 0.6), of(twigs, 1.5, 3), of(randomTree(4), 0.6), of(randomTree(5), 1.5), of(randomTree(6), 0)]).toEqual(['90604:4cb1fd5e', '77848:943b1de4', '11252:af7d5cdc', '7460:a7f69548', '8336:57598475'])
+  })
+
+  it('measure each vein only as far as it can change the skin', () => {
+    // The samples in the veins' boxes, each as wide as the widest tube's fillets reach: what was measured before 1.23.6.
+    const v = 0.2, reach = 3 * v + 0.6 * 5
+    let boxes = 0
+    for (let o = 0; o < twigs.length; o += 8) boxes += [0, 1, 2].reduce((n, a) => n * (Math.abs(twigs[o + a] - twigs[o + 3 + a]) + 2 * (reach + Math.max(twigs[o + 6], twigs[o + 7]))) / v, 1)
+    expect(tubeSkin(twigs, { voxel: v, blend: 0.6 }).measured / boxes).toBeLessThan(0.4)
   })
 
   it('count the wider band fillets need when fitting the grid to the sample budget', () => {

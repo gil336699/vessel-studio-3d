@@ -2,20 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { SPEED, learn, planOf, progressOf, timeLeft } from './eta'
 
 describe('build time', () => {
-  it('plans Tree mode at Normal close to what it measured in Chrome: about 3.5 s of skin and 12.9 s of remesh', () => {
-    const plan = planOf(4_120_064, 136_320, true, SPEED)
-    expect(Math.abs(plan.skin / 3500 - 1)).toBeLessThan(0.15)
-    expect(Math.abs(plan.remesh / 12_900 - 1)).toBeLessThan(0.15)
-    expect(planOf(4_120_064, 136_320, false, SPEED).remesh).toBe(0)
+  it('plans Tree mode at Normal close to what it measured in Chrome: about 1.25 s of skin and 5.8 s of remesh', () => {
+    const plan = planOf(4_123_136, 143_168, true, SPEED)
+    expect(Math.abs(plan.skin / 1250 - 1)).toBeLessThan(0.15)
+    expect(Math.abs(plan.remesh / 5760 - 1)).toBeLessThan(0.15)
+    expect(planOf(4_123_136, 143_168, false, SPEED).remesh).toBe(0)
   })
 
   it('learns half way to a measured speed, within a quarter and four times the default', () => {
-    expect(learn(SPEED, 'remesh', 100_000, 20_000).remesh).toBeCloseTo(0.15)
-    expect(learn(SPEED, 'remesh', 100, 1e9).remesh).toBeCloseTo((0.1 + 0.4) / 2)
-    expect(learn(SPEED, 'skin', 1e9, 1).skin / ((0.0008 + 0.0002) / 2)).toBeCloseTo(1)
+    expect(learn(SPEED, 'remesh', 100_000, 8000).remesh).toBeCloseTo((0.04 + 0.08) / 2)
+    expect(learn(SPEED, 'remesh', 100, 1e9).remesh).toBeCloseTo((0.04 + 0.16) / 2)
+    expect(learn(SPEED, 'skin', 1e9, 1).skin / ((0.0003 + 0.000075) / 2)).toBeCloseTo(1)
     expect(learn(SPEED, 'skin', 0, 5)).toBe(SPEED)
     expect(learn(SPEED, 'skin', 1e6, 500).remesh).toBe(SPEED.remesh)
-    expect(learn(SPEED, 'skin', 1e6, 500).skin).toBeCloseTo((0.0008 + 0.0005) / 2)
+    expect(learn(SPEED, 'skin', 1e6, 500).skin / ((0.0003 + 0.0005) / 2)).toBeCloseTo(1)
   })
 
   it('moves forward through both steps, waits at 95 % of a step that runs over, and ends near 1', () => {

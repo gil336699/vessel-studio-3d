@@ -27,7 +27,8 @@ export class TubeBudgetError extends Error {}
 // floor: cut everything below this height away, flat, so tubes lying on a thin floor print flat on the bed. blend:
 // fillets where limbs meet, as wide as this share of the thinner tube's radius; 0 or missing for none.
 export type TubeOptions = { voxel: number; smooth?: number; maxSamples?: number; floor?: number; blend?: number }
-export type TubeSkin = { mesh: MeshData; voxel: number; bricks: number; samples: number; cavities: number; pinches: number; problems: number }
+// measured: how many times a segment's distance was worked out at a sample, which is most of the skin's time.
+export type TubeSkin = { mesh: MeshData; voxel: number; bricks: number; samples: number; measured: number; cavities: number; pinches: number; problems: number }
 
 // Exact signed distance to a round cone from a (radius ra) to b (radius rb). One sphere inside the other is just the
 // bigger sphere.
@@ -165,7 +166,7 @@ export function limbs(segs: Float64Array): { segs: Float64Array; limbOf: Int32Ar
 export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
   const v = options.voxel, smooth = options.smooth ?? 2, blend = Math.max(0, options.blend ?? 0)
   const maxSamples = options.maxSamples ?? (blend > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES)
-  if (!segsIn.length) return { mesh: { positions: new Float32Array(0), indices: new Uint32Array(0) }, voxel: v, bricks: 0, samples: 0, cavities: 0, pinches: 0, problems: 0 }
+  if (!segsIn.length) return { mesh: { positions: new Float32Array(0), indices: new Uint32Array(0) }, voxel: v, bricks: 0, samples: 0, measured: 0, cavities: 0, pinches: 0, problems: 0 }
   if (!(v > 0)) throw new Error('The grid spacing must be positive.')
   const { segs, limbOf } = blend > 0 ? limbs(segsIn) : { segs: segsIn, limbOf: null }
   const { m, band, origin, ni, nj, nk, bx, by, bz, box } = layout(segs, v, blendReach(segs, blend))
@@ -199,7 +200,17 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
   // The field: far (the band) everywhere, then the nearest cone at every sample in a segment's box. With fillets, each
   // limb's own nearest cone (T, with that cone's radius in RT) is joined to the field with a smooth minimum as wide as
   // the blend share of the thinner of the two tubes (RF holds the radius of the tube nearest each sample).
+  //
+  // A segment is measured only as far out as it can change the skin, which is drawn from samples within 1.8 grid steps of
+  // it. A fillet joins two tubes where their distances differ by less than k, the blend share of the thinner one's
+  // radius, and lowers the field by at most k / 4. So a segment with nothing to join counts to 2.2 steps, and one among n
+  // limbs to its own k more, and to 1.25 of the second widest limb's for each limb it can reach the skin through. (Its box
+  // reaches as far as the widest tube's fillets: on Tree mode's tree, mostly samples nothing reads.)
   const F = new Float32Array(slots * B3).fill(band)
+  const close: number[] = [], gaps: number[] = []
+  let measured = 0
+  // From a brick's middle to its corners, and from the middle of an eighth of it to that one's.
+  const half = (B - 1) / 2, corner3 = half * Math.sqrt(3) * v, H = B / 2, quarter = (H - 1) / 2, eighth3 = quarter * Math.sqrt(3) * v
   // Bricks where the field was changed below are no longer a true distance, so the skips that rely on that are off
   // there and next to them. A fillet's width changes from one tube to the next, so near one the field can change faster
   // than a distance does.
@@ -210,6 +221,7 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
     const b = slotBrick[q]
     const bi = (b % bx) * B, bj = (Math.floor(b / bx) % by) * B, bk = Math.floor(b / (bx * by)) * B
     const base = q * B3
+    const mx = origin[0] + (bi + half) * v, my = origin[1] + (bj + half) * v, mz = origin[2] + (bk + half) * v
     const flush = () => {
       for (const li of touched) {
         const g = base + li, t2 = T[li], rt = RT[li]
@@ -223,24 +235,69 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
       touched.length = 0
     }
     let cur = -1
-    for (let r = start[q]; r < start[q + 1]; r++) {
-      const s = refs[r]
+    // The segments that count in this brick, by their distance from its middle: first with every segment whose box touches
+    // it, then again with the ones left, as fewer limbs reach less far.
+    close.length = gaps.length = 0
+    for (let r = start[q]; r < start[q + 1]; r++) { close.push(refs[r]); gaps.push(roundCone(mx, my, mz, segs, refs[r] * 8)) }
+    let through = 0
+    for (let pass = 0; pass < 2; pass++) {
+      // How many limbs, and the second widest one's radius. The segments come limb by limb.
+      let n = 0, wide = 0, second = 0
+      for (let r = 0; r < close.length;) {
+        const limb = limbOf ? limbOf[close[r]] : 0
+        let w = 0
+        for (; r < close.length && (!limbOf || limbOf[close[r]] === limb); r++) w = Math.max(w, segs[close[r] * 8 + 6], segs[close[r] * 8 + 7])
+        n++
+        if (w > wide) { second = wide; wide = w } else second = Math.max(second, w)
+      }
+      through = 2.2 * v + 1.25 * blend * second * Math.max(0, n - 1)
+      let kept = 0
+      for (let r = 0; r < close.length; r++) {
+        const s = close[r], own = n > 1 ? blend * Math.max(segs[s * 8 + 6], segs[s * 8 + 7]) : 0
+        if (gaps[r] > through + own + corner3) continue
+        close[kept] = s; gaps[kept++] = gaps[r]
+      }
+      close.length = gaps.length = kept
+    }
+    for (const s of close) {
       if (limbOf && limbOf[s] !== cur) { if (cur >= 0) flush(); cur = limbOf[s] }
       const rs = Math.max(1e-6, Math.min(segs[s * 8 + 6], segs[s * 8 + 7]))
-      const i0 = Math.max(bi, box[s * 6]), i1 = Math.min(bi + B - 1, box[s * 6 + 3])
-      const j0 = Math.max(bj, box[s * 6 + 1]), j1 = Math.min(bj + B - 1, box[s * 6 + 4])
-      const k0 = Math.max(bk, box[s * 6 + 2]), k1 = Math.min(bk + B - 1, box[s * 6 + 5])
-      for (let k = k0; k <= k1; k++) {
-        const pz = origin[2] + k * v
-        for (let j = j0; j <= j1; j++) {
-          const py = origin[1] + j * v
-          const lrow = ((j - bj) << SHIFT) + ((k - bk) << (2 * SHIFT)) - bi, row = base + lrow
-          for (let i = i0; i <= i1; i++) {
-            const d = roundCone(origin[0] + i * v, py, pz, segs, s * 8)
-            if (!limbOf) { if (d < F[row + i]) F[row + i] = d; continue }
-            const li = lrow + i
-            if (T[li] === Infinity) touched.push(li)
-            if (d < T[li]) { T[li] = d; RT[li] = rs }
+      const o = s * 8, w = Math.max(segs[o + 6], segs[o + 7]), counts = through + blend * w, far = Math.min(band, counts) + w
+      const i0 = Math.max(bi, Math.floor((Math.min(segs[o], segs[o + 3]) - far - origin[0]) / v)), i1 = Math.min(bi + B - 1, ni - 1, Math.ceil((Math.max(segs[o], segs[o + 3]) + far - origin[0]) / v))
+      const j0 = Math.max(bj, Math.floor((Math.min(segs[o + 1], segs[o + 4]) - far - origin[1]) / v)), j1 = Math.min(bj + B - 1, nj - 1, Math.ceil((Math.max(segs[o + 1], segs[o + 4]) + far - origin[1]) / v))
+      const k0 = Math.max(bk, Math.floor((Math.min(segs[o + 2], segs[o + 5]) - far - origin[2]) / v)), k1 = Math.min(bk + B - 1, nk - 1, Math.ceil((Math.max(segs[o + 2], segs[o + 5]) + far - origin[2]) / v))
+      if (i0 > i1 || j0 > j1 || k0 > k1) continue
+      // roundCone, with what depends only on the segment worked out once.
+      const ax = segs[o], ay = segs[o + 1], az = segs[o + 2], r1 = segs[o + 6], r2 = segs[o + 7]
+      const bax = segs[o + 3] - ax, bay = segs[o + 4] - ay, baz = segs[o + 5] - az
+      const l2 = bax * bax + bay * bay + baz * baz, rr = r1 - r2, a2 = l2 - rr * rr, il2 = 1 / l2, k3 = Math.sign(rr) * rr * rr, ball = !(a2 > 1e-12)
+      for (let e = 0; e < 8; e++) {
+        const ei = bi + (e & 1 ? H : 0), ej = bj + (e & 2 ? H : 0), ek = bk + (e & 4 ? H : 0)
+        const x0 = Math.max(i0, ei), x1 = Math.min(i1, ei + H - 1), y0 = Math.max(j0, ej), y1 = Math.min(j1, ej + H - 1), z0 = Math.max(k0, ek), z1 = Math.min(k1, ek + H - 1)
+        if (x0 > x1 || y0 > y1 || z0 > z1) continue
+        if (roundCone(origin[0] + (ei + quarter) * v, origin[1] + (ej + quarter) * v, origin[2] + (ek + quarter) * v, segs, o) > counts + eighth3) continue
+        measured += (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1)
+        for (let k = z0; k <= z1; k++) {
+          const pz = origin[2] + k * v, paz = pz - az, zz = paz * baz
+          for (let j = y0; j <= y1; j++) {
+            const py = origin[1] + j * v, pay = py - ay, yy = pay * bay
+            const lrow = ((j - bj) << SHIFT) + ((k - bk) << (2 * SHIFT)) - bi, row = base + lrow
+            for (let i = x0; i <= x1; i++) {
+              let d
+              if (ball) d = roundCone(origin[0] + i * v, py, pz, segs, o)
+              else {
+                const pax = origin[0] + i * v - ax, y = pax * bax + yy + zz, z = y - l2
+                const qx = pax * l2 - bax * y, qy = pay * l2 - bay * y, qz = paz * l2 - baz * y
+                const x2 = qx * qx + qy * qy + qz * qz, y2 = y * y * l2, z2 = z * z * l2, kx = k3 * x2
+                if (Math.sign(z) * a2 * z2 > kx) d = Math.sqrt(x2 + z2) * il2 - r2
+                else if (Math.sign(y) * a2 * y2 < kx) d = Math.sqrt(x2 + y2) * il2 - r1
+                else d = (Math.sqrt(x2 * a2 * il2) + y * rr) * il2 - r1
+              }
+              if (!limbOf) { if (d < F[row + i]) F[row + i] = d; continue }
+              const li = lrow + i
+              if (T[li] === Infinity) touched.push(li)
+              if (d < T[li]) { T[li] = d; RT[li] = rs }
+            }
           }
         }
       }
@@ -303,12 +360,20 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
   for (let q = 0; q < slots; q++) {
     const [bi, bj, bk] = brickOrigin(q)
     for (let lk = 0; lk < B; lk++) for (let lj = 0; lj < B; lj++) for (let li = 0; li < B; li++) {
-      const fa = F[q * B3 + li + (lj << SHIFT) + (lk << (2 * SHIFT))]
+      const g = q * B3 + li + (lj << SHIFT) + (lk << (2 * SHIFT)), fa = F[g]
       // A true distance changes by at most the distance moved, so a sample this far from the skin starts no square
       // that changes sign. Bubbles filled above are small and near zero, so they are never skipped. A fillet's field
       // isn't a true distance: its bricks are looked at whole.
       if (!dirty[q] && (fa > near || fa < -near)) continue
-      for (const [ua, va] of planes) square(bi + li, bj + lj, bk + lk, axes[ua], axes[va])
+      const inside = li < MASK && lj < MASK && lk < MASK
+      for (const [ua, va] of planes) {
+        // The whole square is in this brick: go on only if it alternates, as few do.
+        if (inside) {
+          const du = 1 << (ua * SHIFT), dw = 1 << (va * SHIFT), a = F[g] < 0
+          if (a !== F[g + du + dw] < 0 || a === F[g + du] < 0 || a === F[g + dw] < 0) continue
+        }
+        square(bi + li, bj + lj, bk + lk, axes[ua], axes[va])
+      }
     }
   }
   for (let pass = 0; pass < 16 && moved.length; pass++) {
@@ -332,6 +397,14 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
   const queue = new Int32Array(slots * B3)
   let head = 0, tail = 0
   const steps: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+  // Each brick's six neighbours, in the order of steps, so a step across a brick's face needs no search. Bricks the
+  // grid's edge cuts have samples past it, which count as missing.
+  const beside = new Int32Array(slots * 6), cut = new Uint8Array(slots)
+  for (let q = 0; q < slots; q++) {
+    const [bi, bj, bk] = brickOrigin(q)
+    steps.forEach(([di, dj, dk], a) => { beside[q * 6 + a] = slotOf(bi + di * B, bj + dj * B, bk + dk * B) })
+    if (bi + B >= ni || bj + B >= nj || bk + B >= nk) cut[q] = 1
+  }
   for (let q = 0; q < slots; q++) {
     const [bi, bj, bk] = brickOrigin(q)
     for (let lk = 0; lk < B; lk++) for (let lj = 0; lj < B; lj++) for (let li = 0; li < B; li++) {
@@ -339,11 +412,27 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
       const g = q * B3 + li + (lj << SHIFT) + (lk << (2 * SHIFT))
       if (!(F[g] > 0) || reached[g]) continue
       const i = bi + li, j = bj + lj, k = bk + lk
-      if (steps.some(([di, dj, dk]) => slotOf(i + di, j + dj, k + dk) < 0)) { reached[g] = 1; queue[tail++] = g }
+      const open = cut[q] ? steps.some(([di, dj, dk]) => slotOf(i + di, j + dj, k + dk) < 0)
+        : (li === MASK && beside[q * 6] < 0) || (li === 0 && beside[q * 6 + 1] < 0) || (lj === MASK && beside[q * 6 + 2] < 0) || (lj === 0 && beside[q * 6 + 3] < 0) || (lk === MASK && beside[q * 6 + 4] < 0) || (lk === 0 && beside[q * 6 + 5] < 0)
+      if (open) { reached[g] = 1; queue[tail++] = g }
     }
   }
   while (head < tail) {
     const g = queue[head++], q = g >> (3 * SHIFT), l = g & (B3 - 1)
+    if (!cut[q]) {
+      for (let a = 0; a < 6; a++) {
+        const shift = (a >> 1) * SHIFT, along = (l >> shift) & MASK, up = (a & 1) === 0
+        let ng = -1
+        if (up ? along < MASK : along > 0) ng = up ? g + (1 << shift) : g - (1 << shift)
+        else {
+          const nq = beside[q * 6 + a]
+          if (nq < 0) continue
+          ng = nq * B3 + (up ? l - (MASK << shift) : l + (MASK << shift))
+        }
+        if (!reached[ng] && F[ng] > 0) { reached[ng] = 1; queue[tail++] = ng }
+      }
+      continue
+    }
     const [bi, bj, bk] = brickOrigin(q)
     const i = bi + (l & MASK), j = bj + ((l >> SHIFT) & MASK), k = bk + (l >> (2 * SHIFT))
     for (const [di, dj, dk] of steps) {
@@ -372,7 +461,7 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
   let positions = new Float32Array(1 << 16), count = 0
   const corner = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]]
   const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
-  const val = new Float32Array(8)
+  const val = new Float32Array(8), place = corner.map(([a, b, d]) => a + (b << SHIFT) + (d << (2 * SHIFT)))
   for (let q = 0; q < slots; q++) {
     const [bi, bj, bk] = brickOrigin(q)
     for (let lk = 0; lk < B; lk++) for (let lj = 0; lj < B; lj++) for (let li = 0; li < B; li++) {
@@ -384,7 +473,7 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
       let neg = 0
       if (li < B - 1 && lj < B - 1 && lk < B - 1) {
         const g = q * B3 + li + (lj << SHIFT) + (lk << (2 * SHIFT))
-        for (let c = 0; c < 8; c++) { const [a, b, d] = corner[c]; val[c] = F[g + a + (b << SHIFT) + (d << (2 * SHIFT))]; if (val[c] < 0) neg++ }
+        for (let c = 0; c < 8; c++) { val[c] = F[g + place[c]]; if (val[c] < 0) neg++ }
       } else {
         for (let c = 0; c < 8; c++) { const [a, b, d] = corner[c]; val[c] = at(i + a, j + b, k + d); if (val[c] < 0) neg++ }
       }
@@ -450,5 +539,5 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
   if (smooth > 0) mesh = { positions: taubin(mesh.positions, meshNeighbors(mesh.indices, mesh.positions.length / 3), smooth), indices: mesh.indices }
   // Smoothing moves the base a hair off its plane: put it back, and nothing below it.
   if (zf !== undefined) for (let i = 0; i * 3 < mesh.positions.length; i++) if (onBase![i] || mesh.positions[i * 3 + 2] < zf) mesh.positions[i * 3 + 2] = zf
-  return { mesh, voxel: v, bricks: slots, samples: slots * B3, cavities, pinches, problems: edgeProblems(mesh.indices) }
+  return { mesh, voxel: v, bricks: slots, samples: slots * B3, measured, cavities, pinches, problems: edgeProblems(mesh.indices) }
 }

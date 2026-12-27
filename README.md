@@ -127,6 +127,21 @@ Grain, the mean angle between neighbouring faces (lower is smoother): Gil's 1.5.
 | Solid, 1.6.0 | 307k | 6.39° | 38 | yes, 1 |
 | Solid at Finest, 8 passes, Even remesh | 1.03M | 3.21° | 2 | yes, 1 |
 
+### Solid tubes, twice as fast (1.23.6)
+
+The same surface to the last bit, in less than half the time. In Chrome (production build, the middle of three runs; the last row was run once):
+
+| | 1.23.5 | 1.23.6 |
+| --- | --- | --- |
+| Tree mode's tree, finished surface (425,580 triangles) | 17.8 s | 8.1 s |
+| The same tree, first draft | 1.1 s | 0.7 s |
+| The same tree, STL export (the same file, byte for byte) | 15.6 s | 7.1 s |
+| Organ vessels, 600 attractors, Fillets and Even remesh (1.14M triangles) | 41.5 s | 17.8 s |
+
+- **The grid** (`src/lib/tubes.ts`): each vein is measured only as far as it can change the skin. With fillets that reach grows with the number of veins that meet, as one fillet feeds the next.
+- **Even remesh** (`src/engine`): the search for the nearest triangle starts from the point's last one, normals that would be overwritten aren't worked out, and the later sweeps visit only the edges near a change.
+- **Checked** on 60 cases (one vein, a bend, a fork, a loop, touching tubes, six presets and five trees; with and without Fillets, Flat base and Even remesh), the old code against the new. Tests keep fingerprints of 1.23.5's results.
+
 ### Snap to the tubes and tidy roots (1.8.0)
 
 Even remesh also snaps the Solid skin onto the tubes' true surface on thin tubes away from joints (before the remesh), and the flat base's rim onto their outline (after it). Leave out stubs, on in Tree mode, also tidies the roots on the bed: side twigs shorter than three times their root's radius and tips turning back over 45° go, and a root shorter than its climb runs along the bed into the trunk's foot. Measured on Tree mode's tree (1.7.0 → 1.8.0, Normal unless said):
@@ -988,6 +1003,7 @@ Preparing the kidney's inside took 0.8 s. At 3,000 attractors the engine grows e
 - **Refine curves works on the page itself.** Clean up, Resample and Bevel take a few tenths of a second on the biggest networks (about 50,000 points), so a slider there moves in steps; the check that follows runs in a worker. Colours, Model looks and Speed don't redo the curves.
 - **The design isn't kept in the browser between visits.** Save a project to keep it. Closing or reloading the page with unsaved veins asks first.
 - **Interwoven systems are narrowed apart only when growth pauses,** so the closest gap shows then. Exports always use the veins as they are once growth has stopped.
+- **Even remesh leaves a few folded slivers at a flat base's rim:** on Tree mode's tree about 675 edges, nearly all within 0.3 mm of the bed and none above 1 mm. The surface is still closed.
 - **Tested in Chrome on a Mac.** In 1.23.5, growing, every export, saving, reopening and Undo were also run in WebKit, Safari's engine, and touch was tried in Chrome's phone emulation. Safari itself, Firefox and real touch devices haven't been tried yet. The designer jobs have been sliced (see [Exports](#exports)), but none has been printed yet.
 
 ## Development
@@ -1003,6 +1019,7 @@ npm run build     # type-check and build to dist/
 | `src/veins/` | The engine, plain TypeScript: `engine.ts` (growth, Join, Interweave and Min rise), `inside.ts` (the inside of a model: distance grid, sight lines, attractors, roots), `surface.ts` (the skin: steps along it, folds over edges, rims, attractors, roots), `network.ts` (widths, trimming, gaps between systems, counts), `kdtree.ts`, `grid.ts`, `domain.ts`, `random.ts`, with tests, including `review.test.ts` for problems found in review and QA |
 | `src/worker/` | The growth worker and its frame protocol (`runner.ts`), and the export worker that builds the tubes, with a test |
 | `src/lib/` | Settings and presets, the design, project files, the built-in models, STL in and out, the view (`view.ts`), its smoothing (`shape.ts`), its Resample and Bevel (`curves.ts`) and its check and Clean up (`check.ts`), the To print readout (`print.ts`), the tubes to print (`skin.ts`, with `tubes.ts` and `voxel.ts` for Solid tubes and fillets, `subd.ts` for Smooth), the STL, 3MF and OBJ exports, a small zip writer, and undo |
+| `src/engine/` | Even remesh's engine: `remesh.cpp`, the changes to pmp-library (`pmp-remesh.patch`), the built WebAssembly, and `build.sh`, which builds it again (needs Emscripten and CMake; nothing else here does) |
 | `src/components/` | The 3D view (React Three Fiber, with the tubes drawn as copies of one shape), the panels, bars, tooltips, dialogs and tabs |
 | `src/useVeins.ts` | The page's model: the design, the worker, undo and saving state |
 | `docs/` | The pictures in this README |
@@ -1014,7 +1031,7 @@ npm run build     # type-check and build to dist/
 - The method is from Runions, Lane and Prusinkiewicz (2007), *Modeling trees with a space colonization algorithm*, and, for loops, Runions, Fuhrer, Lane, Federl, Rolland-Lagan and Prusinkiewicz (2005), *Modeling and visualization of leaf venation patterns*.
 - Min rise borrows the gravitropic set-point angle of Digby and Firn (1995), *The gravitropic set-point angle (GSA): the identification of an important developmentally controlled variable governing plant architecture*, Plant, Cell & Environment 18, 1434–1440.
 - STEP NURBS makes its faces by Loop and Schaefer (2008), *Approximating Catmull–Clark subdivision surfaces with bicubic patches*, ACM Transactions on Graphics 27, 8.
-- Even remesh is Remesh Studio's engine: pmp-library (Sieger and Botsch), MIT, in `src/engine` with its license.
+- Even remesh is Remesh Studio's engine: pmp-library (Sieger and Botsch), MIT, in `src/engine` with its license and the changes made to it (`pmp-remesh.patch`).
 - Fillets use Inigo Quilez's polynomial smooth minimum, and the Solid tubes' round cones his exact distance.
 - Join follows Kinstlinger et al. (2020), *Generation of model tissues with dendritic vascular networks via sacrificial laser-sintered carbohydrate templates*, Nature Biomedical Engineering 4, 916–932, and Nervous System's interpenetrating networks.
 - Interweave's gap follows Hohl, Ebrahem, Jessen, ten Eikelder and Schillinger (2025), *A multi-compartment homogenized perfusion model for deforming hierarchical vasculature*, Biomechanics and Modeling in Mechanobiology 25, 10. Guy et al. (2020), IEEE Transactions on Biomedical Engineering 67, 1650, move colliding vessels apart instead.

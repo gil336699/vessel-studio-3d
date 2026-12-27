@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.23.6 2026-12-27
+
+Solid tubes are built more than twice as fast, and come out exactly the same: every point and triangle, to the last bit.
+
+- **Tree mode's surface is ready in 8 s, not 18.** Measured in Chrome on the default tree (425,580 triangles): the finished surface 17.8 → 8.1 s, the first draft 1.1 → 0.7 s, and the STL export 15.6 → 7.1 s, with the same file byte for byte. Organ vessels at 600 attractors with Fillets and Even remesh (1.14 million triangles): 41.5 → 17.8 s. The wait wasn't new: that export already took 14.4 s in 1.8.0.
+- **The time left** in the progress bar is worked out from the new speeds.
+- How: each vein is now measured only as far as it can change the surface, and Even remesh's search for the nearest triangle starts from the last answer instead of from the top. 60 cases, from a single vein to whole trees, were built by the old and the new code and compared bit by bit.
+- Development: the remesh engine's changes to pmp-library are now in the repository as a patch, with a script that builds it (`src/engine/build.sh`).
+
 ## 1.23.5 2026-12-26
 
 Three QAs (a user test, a developer test with an independent review, and a UI/UX test) found twelve problems; all are fixed.
