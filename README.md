@@ -161,6 +161,26 @@ Solid tubes with Flat base and Even remesh left folded slivers along the base's 
 - **The rim** is put on the tubes' outline before Even remesh as well as after it, and stays in place during it. A move that would turn a triangle over is taken back (`src/lib/snap.ts`, `src/lib/even.ts`).
 - **Checked** on 32 flat-base cases, from one vein to whole trees (2,893 folds → 1), and on 200 random root networks (5,851 → 3; crossings 8,180 → 0). All are closed, in one piece where they were, and flat on the bed. 45 designs without a flat base are the same bit for bit. In Chrome it takes no longer than before: Tree mode's surface 7.5 → 7.3 s, the middle of three runs.
 
+### Even remesh in half the memory (1.23.9)
+
+Even remesh ran out of its 2 GB on the largest skins, and said only "std::bad_alloc". It now needs less than half as much and gives the same surface, to the last bit. The design that failed is Surface vessels at 600 attractors, Solid with Even remesh, Finest (2,739 segments, a skin of 1,974,448 triangles). In Chrome (production build, three runs each):
+
+| | 1.23.8 | 1.23.9 |
+| --- | --- | --- |
+| That design on the Surface tab | failed after 12.0 s | 5,661,790 triangles in 80.4 s: "too many to draw: export to see it" |
+| Its STL | failed after 9.9 s, no file | 283 MB, watertight, in 79.3 s |
+| Its engine memory | stopped at 1,701 MB; needs 2,877 MB | 1,238 MB |
+| Tree mode's tree, finished surface (428,538 triangles) | 7.6 s, 239 MB | 7.6 s, 98 MB |
+| The same tree, STL export (the same file, byte for byte) | 6.2 s, 239 MB | 6.2 s, 98 MB |
+| The same tree at Finest, STL export (1,172,824 triangles, the same file) | 17.6 s, 664 MB | 17.4 s, 255 MB |
+
+Times are the middle of the three runs; the engine's memory came out the same in all three. What the old engine needs was measured in Node, with its limit raised to 4 GB. The whole tab peaks at 1.7 GB for that surface and 2.3 GB for its STL.
+
+- **The need** is now 626 to 690 bytes for each of the skin's triangles, where it was 1,460 to 1,750. The grid's 24 million points give at most about 2.3 million triangles on real designs, and 2.9 million on the densest of 400 random shapes; 2 GB is enough for about 3.1 million. So every skin the grid can make fits, and neither a coarser grid nor a higher limit is needed.
+- **Where it went** (`src/engine/pmp-remesh.patch`): pmp's arrays doubled as they grew and were copied to shrink, so each needed its room two or three times over, and left holes nothing later fitted in. They now grow and shrink in place, with room for the new points set aside before the edges are split. The copy of the whole mesh kept to measure against is gone, the search tree is built in its final form, and tidying up after each step maps only what moves.
+- **Where a device has less to give,** as a phone may, it says so and what to change: "There isn’t enough memory here to even out its 1,974,448 triangles. Choose a lower Detail, or turn Even remesh off." Tried in Chrome with the engine held to 800 MB.
+- **Checked** against 1.23.8's engine: 328 surfaces the app made, 11 of its largest (up to 2.23 million triangles; those 1.23.8 can't finish, against its engine with a 4 GB limit), and 12,000 remeshes of random shapes, with and without needle-thin triangles. All are the same bit for bit. `src/lib/evenmemory.test.ts` holds the memory for each triangle, and the message.
+
 ### Snap to the tubes and tidy roots (1.8.0)
 
 Even remesh also snaps the Solid skin onto the tubes' true surface on thin tubes away from joints (before the remesh), and the flat base's rim onto their outline (after it, and since 1.23.7 before it too). Leave out stubs, on in Tree mode, also tidies the roots on the bed: side twigs shorter than three times their root's radius and tips turning back over 45° go, and a root shorter than its climb runs along the bed into the trunk's foot. Measured on Tree mode's tree (1.7.0 → 1.8.0, Normal unless said):

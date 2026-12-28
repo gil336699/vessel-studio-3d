@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.23.9 2026-12-28
+
+Even remesh now needs less than half the memory, so the largest Solid tubes can be made at Finest. Every design that worked before comes out the same, to the last bit.
+
+- **What was wrong:** on a very large skin, Even remesh ran out of memory. Surface vessels at 600 attractors with Solid tubes at Finest (a skin of 1.97 million triangles) said "The remesh failed: std::bad_alloc", on the Surface tab and for the STL, with no file.
+- **Now** that design's STL is made in 79 s: 5.66 million triangles, 283 MB, watertight. The Surface tab builds it too, and says it is too many triangles to draw, as it does for any surface over 1.5 million.
+- **Nothing else changes.** Tree mode's STL is the same file, byte for byte, in the same time (Finest: 17.6 s before, 17.4 s now; the engine's memory 664 MB before, 255 MB now). Over 12,000 remeshes by the old engine and the new one were compared, and all are the same.
+- **Every size the app can make fits.** The remesh needed about 1,500 bytes for each of the skin's triangles, and now needs about 650. The grid's own limit is reached first.
+- **If a device has less memory to give,** as a phone may, it says so in plain words: "There isn’t enough memory here to even out its 1,974,448 triangles. Choose a lower Detail, or turn Even remesh off."
+- Development: a new test holds the memory each triangle takes, and that message.
+
 ## 1.23.8 2026-12-28
 
 Even remesh's fast search is now held to the old one's answer on every surface, even one with needle-thin triangles. Your designs come out as in 1.23.7, and as fast.

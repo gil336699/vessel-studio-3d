@@ -19,6 +19,7 @@
 #include <emscripten.h>
 #include <cmath>
 #include <cstdint>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -47,19 +48,14 @@ static std::string last_error;
 static int out_features = 0;
 static int out_borders = 0;
 
-extern "C" {
-
-// lock: one byte per point. Bit 1: keep as it is. Bit 2: a rim corner.
-// cad: one CAD face number per triangle (−1 for none), or null to ignore CAD face borders.
-// Returns 0 on success; otherwise 1 (bad input), 2 (bad surface), 3 (the remesh failed), 4 (it grew past max_vertices
-// after a pass, or past 8 times that while splitting: a safety net against runaway splitting). rs_error explains.
-EMSCRIPTEN_KEEPALIVE int rs_remesh(const double* pos, int nv, const uint32_t* idx, int nf, const uint8_t* lock,
-                                   double sharp_deg, double aim, int iterations, int guard, int max_vertices,
-                                   const int32_t* cad)
+// rs_remesh's work. Throws std::bad_alloc when there isn't enough memory.
+static int remesh(const double* pos, int nv, const uint32_t* idx, int nf, const uint8_t* lock, double sharp_deg,
+                  double aim, int iterations, int guard, int max_vertices, const int32_t* cad)
 {
-    out_positions.clear();
-    out_indices.clear();
-    out_source.clear();
+    // The last answer's room is given back first, as this remesh may need it.
+    std::vector<double>().swap(out_positions);
+    std::vector<uint32_t>().swap(out_indices);
+    std::vector<int32_t>().swap(out_source);
     last_error.clear();
     out_features = 0;
     out_borders = 0;
@@ -70,6 +66,7 @@ EMSCRIPTEN_KEEPALIVE int rs_remesh(const double* pos, int nv, const uint32_t* id
     }
     SurfaceMesh mesh;
     auto id = mesh.add_vertex_property<int>("v:id", -1);
+    mesh.reserve(nv, (size_t)nf * 3 / 2, nf);  // a closed surface's edges; an open one has a few more
     std::vector<Vertex> vs(nv);
     for (int i = 0; i < nv; ++i)
     {
@@ -80,6 +77,10 @@ EMSCRIPTEN_KEEPALIVE int rs_remesh(const double* pos, int nv, const uint32_t* id
     {
         for (int f = 0; f < nf; ++f)
             mesh.add_triangle(vs[idx[3 * f]], vs[idx[3 * f + 1]], vs[idx[3 * f + 2]]);
+    }
+    catch (const std::bad_alloc&)
+    {
+        throw;
     }
     catch (const std::exception& e)
     {
@@ -162,6 +163,10 @@ EMSCRIPTEN_KEEPALIVE int rs_remesh(const double* pos, int nv, const uint32_t* id
     {
         uniform_remeshing(mesh, (Scalar)aim, (unsigned)iterations, true);
     }
+    catch (const std::bad_alloc&)
+    {
+        throw;
+    }
     catch (const std::exception& e)
     {
         pmp_remesh_progress = nullptr;
@@ -181,6 +186,7 @@ EMSCRIPTEN_KEEPALIVE int rs_remesh(const double* pos, int nv, const uint32_t* id
     auto id2 = mesh.get_vertex_property<int>("v:id");
     out_positions.reserve(mesh.n_vertices() * 3);
     out_source.reserve(mesh.n_vertices());
+    out_indices.reserve(mesh.n_faces() * 3);
     for (auto v : mesh.vertices())
     {
         const int src = id2 ? id2[v] : -1;
@@ -196,6 +202,30 @@ EMSCRIPTEN_KEEPALIVE int rs_remesh(const double* pos, int nv, const uint32_t* id
         for (auto v : mesh.vertices(f))
             out_indices.push_back(v.idx());
     return 0;
+}
+
+extern "C" {
+
+// lock: one byte per point. Bit 1: keep as it is. Bit 2: a rim corner.
+// cad: one CAD face number per triangle (−1 for none), or null to ignore CAD face borders.
+// Returns 0 on success; otherwise 1 (bad input), 2 (bad surface), 3 (the remesh failed), 4 (it grew past max_vertices
+// after a pass, or past 8 times that while splitting: a safety net against runaway splitting), 5 (not enough memory).
+// rs_error explains.
+EMSCRIPTEN_KEEPALIVE int rs_remesh(const double* pos, int nv, const uint32_t* idx, int nf, const uint8_t* lock,
+                                   double sharp_deg, double aim, int iterations, int guard, int max_vertices,
+                                   const int32_t* cad)
+{
+    try
+    {
+        return remesh(pos, nv, idx, nf, lock, sharp_deg, aim, iterations, guard, max_vertices, cad);
+    }
+    catch (const std::bad_alloc&)
+    {
+        pmp_remesh_progress = nullptr;
+        remeshing = nullptr;
+        last_error = "There isn't enough memory for a surface this big.";
+        return 5;
+    }
 }
 
 EMSCRIPTEN_KEEPALIVE int rs_vertex_count() { return (int)out_source.size(); }

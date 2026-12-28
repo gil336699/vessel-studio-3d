@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds remesh.mjs and remesh.wasm here: pmp-library (MIT) at a pinned commit, with pmp-remesh.patch, compiled in double
 # precision with C++ exceptions kept. The patch is Remesh Studio's (the thin-wall guard, a progress hook, locks for kept
-# points and corners, and the runaway caps), plus the speed-ups of 1.23.6, which don't change the result: 1.23.8's guard
-# holds the quick search for the nearest triangle to pmp's own answer (src/lib/samebits.test.ts). Two triangles back to
-# back are never split (1.23.8, from Remesh Studio 1.14.3; src/lib/pairs.test.ts).
+# points and corners, and the runaway caps), plus the speed-ups of 1.23.6 and the smaller memory of 1.23.9 (arrays grown
+# and shrunk in place, no copy of the mesh), neither of which changes the result: 1.23.8's guard holds the quick search for
+# the nearest triangle to pmp's own answer (src/lib/samebits.test.ts). Two triangles back to back are never split (1.23.8,
+# from Remesh Studio 1.14.3; src/lib/pairs.test.ts).
 # Needs Emscripten (em++, emcmake), CMake and git. The built files are committed, so `npm run dev` needs only Node.
 # Usage: src/engine/build.sh [work folder, .engine-build unless given]
 set -euo pipefail
