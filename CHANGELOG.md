@@ -1,13 +1,14 @@
 # Changelog
 
-## 1.23.8 2026-12-27
+## 1.23.8 2026-12-28
 
 Even remesh's fast search is now held to the old one's answer on every surface, even one with needle-thin triangles. Your designs come out as in 1.23.7, and as fast.
 
 - **What was wrong:** the faster remesh of 1.23.6 could give another mesh than the one before it on a surface with needle-thin triangles, about 100 million times longer than they are high. As the app asks for it, that was 4 of 1,500 small closed shapes with such needles let in.
 - **No design tried was changed by it.** On 633 surfaces the app made (single veins to whole trees, and random networks), 1.23.5's engine, 1.23.6's and the new one give the same mesh, bit for bit. The thinnest triangle 1.23.7 made in them is 13,000 times longer than it is high.
 - **Now** the quick search's answer is used only where it is sure to be the old search's own; anywhere else, the old search runs. On surfaces like these that was about 1 search in 4 million, so it takes no longer: Tree mode's remesh in Chrome is 5.8 s before and after, the middle of three runs.
-- Development: a new test holds 36 remeshes of small, difficult shapes to 1.23.5's results. The engine of 1.23.6 and 1.23.7 fails 21 of them.
+- **Two triangles back to back no longer trip it.** On a loose speck of two triangles on the same three points, longer than the triangle size, Even remesh left edges shared by four triangles; asked in a way the app never asks, it could hang. It now leaves such a speck as it is. The fault came with pmp, the library the engine is built on; the fix is Remesh Studio 1.14.3's. None of 2,035 surfaces the app made has such a speck.
+- Development: a new test holds 36 remeshes of small, difficult shapes to 1.23.5's results. The engine of 1.23.6 and 1.23.7 fails 21 of them. Another, of 11, sends specks of two triangles through the engine in a thread with a time limit, so an engine that hangs fails its test instead of stopping the run; the engines of 1.23.5 to 1.23.7 fail 10.
 
 ## 1.23.7 2026-12-27
 
