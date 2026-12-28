@@ -141,6 +141,7 @@ The same surface to the last bit, in less than half the time. In Chrome (product
 - **The grid** (`src/lib/tubes.ts`): each vein is measured only as far as it can change the skin. With fillets that reach grows with the number of veins that meet, as one fillet feeds the next.
 - **Even remesh** (`src/engine`): the search for the nearest triangle starts from the point's last one, normals that would be overwritten aren't worked out, and the later sweeps visit only the edges near a change.
 - **Checked** on 60 cases (one vein, a bend, a fork, a loop, touching tubes, six presets and five trees; with and without Fillets, Flat base and Even remesh), the old code against the new. Tests keep fingerprints of 1.23.5's results.
+- **Held to the old answer (1.23.8):** where a surface has needle-thin triangles (about 100 million times longer than they are high), the quick search could pick another triangle than pmp's own, and give another mesh. No surface the app made in the checks has any: the thinnest of 1.23.7's is 13,000 times longer than it is high. The quick answer is now used only where pmp's own search is sure to end at it (`search_near` in `src/engine/pmp-remesh.patch`); elsewhere pmp's search runs, about once in 4 million. `src/lib/samebits.test.ts` holds 36 difficult remeshes to 1.23.5's results.
 
 ### A clean flat base (1.23.7)
 
