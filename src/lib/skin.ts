@@ -50,7 +50,7 @@ export function buildSkins(style: TubeStyle, inputs: SkinInput[], perTip: number
   const all = new Float64Array(inputs.reduce((n, p) => n + p.segs.length, 0))
   let o = 0
   for (const p of inputs) { all.set(p.segs, o); o += p.segs.length }
-  const { voxel, tipLimited } = tubeVoxel(all, perTip, blend > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES, blend)
+  const { voxel, tipLimited } = tubeVoxel(all, perTip, blend > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES, blend, floor)
   const parts = inputs.map(p => {
     const skin = tubeSkin(p.segs, { voxel, floor: floor ?? undefined, blend, smooth })
     return { name: p.name, color: p.color, positions: skin.mesh.positions, indices: skin.mesh.indices, problems: skin.problems }

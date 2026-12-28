@@ -37,7 +37,9 @@ describe('a flat base', () => {
       const b0 = meshBounds(round.positions), b1 = meshBounds(cut.positions)
       expect(b0.lo[2]).toBeLessThan(floor - 0.3)
       expect(b1.lo[2]).toBeGreaterThanOrEqual(floor - 1e-5)
-      expect(b1.hi[2]).toBeCloseTo(b0.hi[2], 3)
+      // Solid tubes' grid sits at the bed's height, so their tops round off a little differently: a tenth of its spacing.
+      if (style === 'subd') expect(b1.hi[2]).toBeCloseTo(b0.hi[2], 3)
+      else expect(Math.abs(b1.hi[2] - b0.hi[2])).toBeLessThan(0.02)
       // A flat strip about the veins' width along their length (32 mm of vein, 0.8 mm wide) where they meet the bed.
       expect(flatArea(cut, floor)).toBeGreaterThan(0.8 * 32 * 0.8)
       expect(flatArea(round, floor)).toBeLessThan(1)

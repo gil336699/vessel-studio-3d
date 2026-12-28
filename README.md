@@ -142,9 +142,26 @@ The same surface to the last bit, in less than half the time. In Chrome (product
 - **Even remesh** (`src/engine`): the search for the nearest triangle starts from the point's last one, normals that would be overwritten aren't worked out, and the later sweeps visit only the edges near a change.
 - **Checked** on 60 cases (one vein, a bend, a fork, a loop, touching tubes, six presets and five trees; with and without Fillets, Flat base and Even remesh), the old code against the new. Tests keep fingerprints of 1.23.5's results.
 
+### A clean flat base (1.23.7)
+
+Solid tubes with Flat base and Even remesh left folded slivers along the base's rim: triangles turned back over their neighbours. They are gone, and more of the base lies on the bed. A fold is an edge where the surface turns by more than 160°; crossings are pairs of triangles that pass through each other. The outline is the area the tubes themselves cover at the bed's height, without fillets.
+
+| 1.23.6 → 1.23.7 | Folds | Crossings | Base on the bed (mm²) | Outline (mm²) |
+| --- | --- | --- | --- | --- |
+| One vein, leaning 20° from level | 9 → 0 | 11 → 0 | 4.3 → 8.2 | 9.2 |
+| A fork lying on the bed | 22 → 0 | 4 → 0 | 46.9 → 48.7 | 49.8 |
+| A trunk with roots | 19 → 0 | 35 → 0 | 77.7 → 83.9 | 82.8 |
+| Lattice | 425 → 0 | 305 → 0 | 17.0 → 238.0 | 251.7 |
+| Tree mode's tree, Normal | 675 → 0 | 428 → 0 | 1,548 → 1,666 | 1,702 |
+| The same tree, Fine | 21 → 0 | 46 → 0 | 1,467 → 1,689 | 1,702 |
+
+- **The cause:** the grid presses every corner within half a cell of the bed onto it, and where the bed fell between the grid's layers was chance. Sometimes two layers were pressed into one, which folded; sometimes too little was, and the base stood a little above the bed. The bed now always lies halfway between two layers, so exactly one is pressed (`src/lib/tubes.ts`).
+- **The rim** is put on the tubes' outline before Even remesh as well as after it, and stays in place during it. A move that would turn a triangle over is taken back (`src/lib/snap.ts`, `src/lib/even.ts`).
+- **Checked** on 32 flat-base cases, from one vein to whole trees (2,893 folds → 1), and on 200 random root networks (5,851 → 3; crossings 8,180 → 0). All are closed, in one piece where they were, and flat on the bed. 45 designs without a flat base are the same bit for bit. In Chrome it takes no longer than before: Tree mode's surface 7.5 → 7.3 s, the middle of three runs.
+
 ### Snap to the tubes and tidy roots (1.8.0)
 
-Even remesh also snaps the Solid skin onto the tubes' true surface on thin tubes away from joints (before the remesh), and the flat base's rim onto their outline (after it). Leave out stubs, on in Tree mode, also tidies the roots on the bed: side twigs shorter than three times their root's radius and tips turning back over 45° go, and a root shorter than its climb runs along the bed into the trunk's foot. Measured on Tree mode's tree (1.7.0 → 1.8.0, Normal unless said):
+Even remesh also snaps the Solid skin onto the tubes' true surface on thin tubes away from joints (before the remesh), and the flat base's rim onto their outline (after it, and since 1.23.7 before it too). Leave out stubs, on in Tree mode, also tidies the roots on the bed: side twigs shorter than three times their root's radius and tips turning back over 45° go, and a root shorter than its climb runs along the bed into the trunk's foot. Measured on Tree mode's tree (1.7.0 → 1.8.0, Normal unless said):
 
 | Tree | Off the tubes (mm) | Face angle | Stub twigs | Hooks | Short climbs | Welded, pieces |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1003,7 +1020,7 @@ Preparing the kidney's inside took 0.8 s. At 3,000 attractors the engine grows e
 - **Refine curves works on the page itself.** Clean up, Resample and Bevel take a few tenths of a second on the biggest networks (about 50,000 points), so a slider there moves in steps; the check that follows runs in a worker. Colours, Model looks and Speed don't redo the curves.
 - **The design isn't kept in the browser between visits.** Save a project to keep it. Closing or reloading the page with unsaved veins asks first.
 - **Interwoven systems are narrowed apart only when growth pauses,** so the closest gap shows then. Exports always use the veins as they are once growth has stopped.
-- **Even remesh leaves a few folded slivers at a flat base's rim:** on Tree mode's tree about 675 edges, nearly all within 0.3 mm of the bed and none above 1 mm. The surface is still closed.
+- **A flat base comes out a little wider than the tubes' outline where a round vein only grazes the bed,** as anything within half a grid cell of the bed (0.26 mm at Normal on Tree mode's tree) is pressed flat onto it. A folded sliver at the rim is now rare: none on Tree mode's tree, and 3 in all over 200 random root networks (see [A clean flat base](#a-clean-flat-base-1237)).
 - **Tested in Chrome on a Mac.** In 1.23.5, growing, every export, saving, reopening and Undo were also run in WebKit, Safari's engine, and touch was tried in Chrome's phone emulation. Safari itself, Firefox and real touch devices haven't been tried yet. The designer jobs have been sliced (see [Exports](#exports)), but none has been printed yet.
 
 ## Development

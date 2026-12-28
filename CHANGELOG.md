@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.23.7 2026-12-27
+
+Solid tubes on a flat base now have a clean rim, and more of the base lies on the bed.
+
+- **No more folded slivers at the flat base's rim.** With Solid tubes, Flat base and Even remesh, small triangles along the rim were folded over their neighbours. On Tree mode's default tree there were 675 such folds, and 428 places where the surface crossed itself; now there are none of either. Over 200 random root networks, 5,851 folds are now 3.
+- **The base fills its outline.** Parts of it used to stand a little above the bed. Tree mode's tree now lies on 1,666 mm² instead of 1,548 (its tubes cover 1,702), and a lattice on 238 mm² instead of 17 (of 252).
+- **What stays the same:** designs without a flat base, to the last bit, and the time it takes. With a flat base, the STL is still closed and in one piece; the tree has 0.7 % more triangles.
+- How: the bed now always falls halfway between two layers of the grid the tubes are built on. Where it fell used to be chance, so two layers could be pressed into one, or hardly any.
+
 ## 1.23.6 2026-12-27
 
 Solid tubes are built more than twice as fast, and come out exactly the same: every point and triangle, to the last bit.

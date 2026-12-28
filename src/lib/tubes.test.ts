@@ -70,6 +70,33 @@ describe('a flat base', () => {
     expect(lo).toBeLessThan(0.05)
     expect(hi).toBeGreaterThan(1.3)
   })
+
+  it('has one layer of faces, all facing down, wherever the bed falls between the grid’s points', () => {
+    // A vein running under the bed: where it is thinnest above it, its top was pressed onto the bed too, over its base,
+    // when the bed cut the grid near the top of a layer (before 1.23.7). The grid starts from the vein, so moving only the
+    // bed takes it through a whole layer.
+    const segs = Float64Array.from([-10, 0.1, 0.5, 10, 1.3, -1.5, 1, 1])
+    for (let k = 0; k < 8; k++) {
+      const floor = -0.3 + k * 0.075
+      const { mesh, problems } = tubeSkin(segs, { voxel: 0.6, floor, blend: 0.6, smooth: 4 }), P = mesh.positions, I = mesh.indices
+      expect(problems).toBe(0)
+      let down = 0, up = 0
+      for (let f = 0; f < I.length; f += 3) {
+        const a = I[f] * 3, b = I[f + 1] * 3, c = I[f + 2] * 3
+        if (Math.max(P[a + 2], P[b + 2], P[c + 2]) > floor + 1e-6) continue
+        if ((P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[b + 1] - P[a + 1]) * (P[c] - P[a]) < 0) down++; else up++
+      }
+      expect(down).toBeGreaterThan(50)
+      expect(up).toBe(0)
+    }
+  })
+
+  it('is counted for the sample budget as it is built, at the height the bed gives the grid', () => {
+    for (let k = 0; k < 8; k++) {
+      const segs = Float64Array.from([-10, 0, 0, 10, 2, 3, 1, 0.6]), floor = -0.4 + k * 0.13
+      expect(tubeSkin(segs, { voxel: 0.3, floor, blend: 0.6 }).samples).toBe(countSamples(segs, 0.3, 0.6, floor))
+    }
+  })
 })
 
 describe('fillets', () => {

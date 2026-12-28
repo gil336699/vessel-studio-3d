@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { evenRemesh, evenSize } from './even'
-import { edgeProblems, pieces, signedVolume, weld } from './mesh'
+import { selfCrossings } from './crossings'
+import { evenSkin } from './even'
+import { edgeProblems, faceNormal, pieces, signedVolume, weld, type MeshData } from './mesh'
 import { buildSkins } from './skin'
 import { cellKey, snapToTubes } from './snap'
 import { roundCone } from './tubes'
@@ -24,8 +25,8 @@ function off(P: Float32Array, onFloor: boolean) {
 }
 
 describe('snap to tubes', () => {
-  it('with Even remesh between walls and rim, welds as a slicer does into one closed piece', async () => {
-    const m = snapToTubes(await evenRemesh(after, evenSize(v), 60, 0.5), segs, v, 0.6, 0.5, 'rim'), P = m.positions, I = m.indices
+  it('with Even remesh, welds as a slicer does into one closed piece', async () => {
+    const m = await evenSkin(before, segs, v, 0.6, 0.5), P = m.positions, I = m.indices
     const soup = new Float32Array(I.length * 3)
     for (let k = 0; k < I.length; k++) for (let q = 0; q < 3; q++) soup[k * 3 + q] = P[I[k] * 3 + q]
     const welded = weld(soup)
@@ -78,6 +79,51 @@ describe('snap to tubes', () => {
       if (Math.hypot(before.positions[i], before.positions[i + 1]) > 1.6 || before.positions[i + 2] < 1.5 || before.positions[i + 2] > 2.5) continue
       expect(after.positions[i]).toBe(before.positions[i]); expect(after.positions[i + 2]).toBe(before.positions[i + 2])
     }
+  })
+})
+
+// Edges where the two faces fold back onto each other, by more than 160°.
+function folds(m: MeshData) {
+  const I = m.indices, N = Array.from({ length: I.length / 3 }, (_, f) => [...faceNormal(m.positions, I, f, [0, 0, 0])]), edge = new Map<string, number>()
+  let n = 0
+  for (let f = 0; f < I.length; f += 3) for (let e = 0; e < 3; e++) {
+    const a = I[f + e], b = I[f + (e + 1) % 3], k = a < b ? `${a},${b}` : `${b},${a}`, g = edge.get(k)
+    if (g === undefined) { edge.set(k, f / 3); continue }
+    if (N[f / 3][0] * N[g][0] + N[f / 3][1] * N[g][1] + N[f / 3][2] * N[g][2] < Math.cos((160 * Math.PI) / 180)) n++
+  }
+  return n
+}
+
+describe('a flat base’s rim after Even remesh', () => {
+  // From simple to complex: one vein leaning out of the bed, one lying above it on its round underside, a tapered one
+  // running under it, a fork lying on it, and a trunk with roots, as in Tree mode. Before 1.23.7 these had 9, 27, 14, 22
+  // and 19 folds, and all crossed themselves.
+  const root = (i: number) => { const a = i * 1.2566 + 0.2, c = Math.cos(a), s = Math.sin(a); return [0, 0, 3, 3 * c, 3 * s, 0.5, 1, 0.87, 3 * c, 3 * s, 0.5, 7 * c, 7 * s, 0, 0.87, 0.73, 7 * c, 7 * s, 0, 12 * c, 12 * s, 0, 0.73, 0.6] }
+  const cases: [string, number[]][] = [
+    ['one vein leaning at 20°', [-6, 0.1, -2.2, 16, 0.3, 5.8, 1, 1]],
+    ['one vein lying above the bed', [-10, 0.1, 0.6, 10, 1.3, 0.6, 1, 1]],
+    ['one vein running under the bed', [-10, 0.1, 0.3, 0, 1, 0.1, 1, 0.8, 0, 1, 0.1, 10, 1.3, -0.5, 0.8, 0.6]],
+    ['a fork lying on the bed', [-10, 0, 0, 0, 0, 0.1, 1, 1, 0, 0, 0.1, 8, 5, 0, 0.8, 0.8, 0, 0, 0.1, 8, -5, 0.1, 0.7, 0.7]],
+    ['a trunk with roots', [0, 0, 0, 0, 0, 14, 2, 2, ...[0, 1, 2, 3, 4].flatMap(root)]],
+  ]
+  for (const [name, list] of cases) it(`has no folds, crosses itself nowhere and lies on the tubes’ outline: ${name}`, async () => {
+    const segs = Float64Array.from(list), { parts, voxel } = buildSkins('voxel', [{ name: '', color: '', segs }], 1.6, 1, 0, 0.6, 4)
+    const m = await evenSkin(parts[0], segs, voxel, 0.6, 0), P = m.positions, I = m.indices
+    expect(folds(m)).toBe(0)
+    expect(selfCrossings(m).pairs).toBe(0)
+    expect(edgeProblems(I)).toBe(0)
+    expect(pieces(I, P.length / 3)).toBe(1)
+    // Every face on the bed faces down, and the rim's corners sit on the outline, but for the fillets where tubes meet.
+    const rim = new Set<number>(), N = [0, 0, 0]
+    for (let f = 0; f < I.length; f += 3) {
+      const on = [I[f], I[f + 1], I[f + 2]].filter(i => P[i * 3 + 2] <= 1e-6)
+      if (on.length === 3) expect(faceNormal(P, I, f / 3, N)[2]).toBeLessThan(0)
+      else for (const i of on) rim.add(i)
+    }
+    let off = 0
+    for (const i of rim) { let d = Infinity; for (let o = 0; o < segs.length; o += 8) d = Math.min(d, Math.abs(roundCone(P[i * 3], P[i * 3 + 1], 0, segs, o))); off += d }
+    expect(rim.size).toBeGreaterThan(20)
+    expect(off / rim.size).toBeLessThan(0.075 * voxel)
   })
 })
 

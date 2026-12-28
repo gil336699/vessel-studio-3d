@@ -56,8 +56,9 @@ export function roundCone(px: number, py: number, pz: number, s: Float64Array, o
 }
 
 // The grid for spacing v: its origin and size in samples and bricks, and each segment's box of samples, widened by the
-// band where the field is worked out exactly, and by `extra` for fillets, which reach that far beyond a tube.
-function layout(segs: Float64Array, v: number, extra = 0) {
+// band where the field is worked out exactly, and by `extra` for fillets, which reach that far beyond a tube. A flat base
+// (floor) is put halfway between two layers of samples, so just one layer of cells holds it: see tubeSkin's flat base.
+function layout(segs: Float64Array, v: number, extra = 0, floor: number | null = null) {
   const m = segs.length / 8
   const band = 3 * v + extra
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
@@ -70,6 +71,8 @@ function layout(segs: Float64Array, v: number, extra = 0) {
   }
   const pad = band + 2 * v
   const origin = lo.map(x => x - pad)
+  // Up or down by at most half a step, well within the padding.
+  if (floor !== null) origin[2] += (((floor - origin[2]) / v - 0.5) - Math.round((floor - origin[2]) / v - 0.5)) * v
   const ni = Math.ceil((hi[0] - lo[0] + 2 * pad) / v) + 1
   const nj = Math.ceil((hi[1] - lo[1] + 2 * pad) / v) + 1
   const nk = Math.ceil((hi[2] - lo[2] + 2 * pad) / v) + 1
@@ -96,8 +99,8 @@ function blendReach(segs: Float64Array, blend: number): number {
 
 // How many grid samples the skin needs at spacing v: the bricks the segments' boxes touch, counted exactly but without
 // working out the field.
-export function countSamples(segs: Float64Array, v: number, blend = 0): number {
-  const { m, bx, by, bz, box } = layout(segs, v, blendReach(segs, blend))
+export function countSamples(segs: Float64Array, v: number, blend = 0, floor: number | null = null): number {
+  const { m, bx, by, bz, box } = layout(segs, v, blendReach(segs, blend), floor)
   if (bx * by * bz > 64_000_000) return Infinity
   const seen = new Uint8Array(bx * by * bz)
   let bricks = 0
@@ -114,13 +117,13 @@ export function countSamples(segs: Float64Array, v: number, blend = 0): number {
 
 // The grid spacing for a skin: fine enough that the thinnest tip is `perTip` samples across its radius, and coarser
 // only as far as the sample budget needs. tipLimited says the budget made it coarser than that.
-export function tubeVoxel(segs: Float64Array, perTip = 2, maxSamples = MAX_SAMPLES, blend = 0): { voxel: number; tipLimited: boolean } {
+export function tubeVoxel(segs: Float64Array, perTip = 2, maxSamples = MAX_SAMPLES, blend = 0, floor: number | null = null): { voxel: number; tipLimited: boolean } {
   let tip = Infinity
   for (let o = 0; o < segs.length; o += 8) tip = Math.min(tip, segs[o + 6], segs[o + 7])
   if (!Number.isFinite(tip) || tip <= 0) tip = 0.5
   const wanted = tip / perTip
   let v = wanted
-  for (let guard = 0; guard < 80 && countSamples(segs, v, blend) > maxSamples; guard++) v *= 1.1
+  for (let guard = 0; guard < 80 && countSamples(segs, v, blend, floor) > maxSamples; guard++) v *= 1.1
   return { voxel: v, tipLimited: v > wanted * 1.001 }
 }
 
@@ -169,7 +172,7 @@ export function tubeSkin(segsIn: Float64Array, options: TubeOptions): TubeSkin {
   if (!segsIn.length) return { mesh: { positions: new Float32Array(0), indices: new Uint32Array(0) }, voxel: v, bricks: 0, samples: 0, measured: 0, cavities: 0, pinches: 0, problems: 0 }
   if (!(v > 0)) throw new Error('The grid spacing must be positive.')
   const { segs, limbOf } = blend > 0 ? limbs(segsIn) : { segs: segsIn, limbOf: null }
-  const { m, band, origin, ni, nj, nk, bx, by, bz, box } = layout(segs, v, blendReach(segs, blend))
+  const { m, band, origin, ni, nj, nk, bx, by, bz, box } = layout(segs, v, blendReach(segs, blend), options.floor ?? null)
   if (bx * by * bz > 64_000_000) throw new TubeBudgetError('The veins span too wide a space for this grid spacing.')
   const table = new Int32Array(bx * by * bz).fill(-1)
   // Bricks the boxes touch, and how many segments each holds.

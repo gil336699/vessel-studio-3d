@@ -3,8 +3,7 @@
 import { buildSkins, fitNets, type SkinInput, type SkinPart, type TubeStyle } from '../lib/skin'
 import { pipeNet, type PipeOptions } from '../lib/subd'
 import { stepFile, type StepStats } from '../lib/step'
-import { evenRemesh, evenSize } from '../lib/even'
-import { snapToTubes } from '../lib/snap'
+import { evenSkin } from '../lib/even'
 import { edgeProblems } from '../lib/mesh'
 
 export type { TubeStyle }
@@ -51,16 +50,14 @@ scope.onmessage = async ({ data }) => {
     const built = buildSkins(data.style, data.parts, data.perTip, data.levels, data.floor, data.blend, data.smooth, data.pipe, data.most)
     const { voxel, tipLimited, levels } = built
     let parts = built.parts
-    // Even remesh, for Solid tubes: the skin snapped onto the tubes' true surface away from joints, its triangles rebuilt
-    // evenly on it, then the flat base's rim snapped onto the tubes' outline.
+    // Even remesh, for Solid tubes.
     if (data.even && data.style === 'voxel') {
       // The remesh's size is known now: the page's progress bar plans its time from it.
       const triangles = parts.reduce((n, p) => n + p.indices.length / 3, 0)
       scope.postMessage({ id: data.id, progress: true, step: 'remesh', triangles, ms: performance.now() - t0 } satisfies SkinProgress, [])
     }
     if (data.even && data.style === 'voxel') parts = await Promise.all(parts.map(async (p, i) => {
-      const segs = data.parts[i].segs
-      const m = snapToTubes(await evenRemesh(snapToTubes(p, segs, voxel, data.blend, data.floor), evenSize(voxel), 60, data.floor), segs, voxel, data.blend, data.floor, 'rim')
+      const m = await evenSkin(p, data.parts[i].segs, voxel, data.blend, data.floor)
       return { ...p, positions: m.positions as Float32Array<ArrayBuffer>, indices: m.indices as Uint32Array<ArrayBuffer>, problems: edgeProblems(m.indices) }
     }))
     const result: SkinResult = { id: data.id, ok: true, kind: 'skin', style: data.style, parts, voxel, tipLimited, levels, ms: performance.now() - t0 }

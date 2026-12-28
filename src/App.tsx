@@ -334,8 +334,8 @@ export function App() {
   const speed = useRef(SPEED)
   const track = (owner: 'view' | 'export', segs: Float64Array, b: PreviewBuild) => {
     if (tubes !== 'voxel') return { onProgress: undefined, finish: () => {} }
-    const { voxel } = tubeVoxel(segs, b.perTip, fillet > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES, fillet)
-    const samples = countSamples(segs, voxel, fillet), plan = planOf(samples, skinTriangles(tubeArea(segs), voxel), b.even, speed.current)
+    const { voxel } = tubeVoxel(segs, b.perTip, fillet > 0 ? BLEND_MAX_SAMPLES : MAX_SAMPLES, fillet, floor)
+    const samples = countSamples(segs, voxel, fillet, floor), plan = planOf(samples, skinTriangles(tubeArea(segs), voxel), b.even, speed.current)
     const t0 = performance.now(), shown = Number.isFinite(plan.skin + plan.remesh) && plan.skin + plan.remesh > 1500
     if (shown) { setNow(t0); setBuilding({ owner, t0, plan, remeshFrom: null }) }
     let skinMs: number | null = null, triangles = 0
