@@ -30,7 +30,14 @@ export type Design = {
   // The settings its roots were placed for (rootKey), while known: not kept in a project.
   rootedFor?: string
   growth: Growth | null
+  // On a design kept for Undo: only how it looks or plays changed after it, not how it grows.
+  looksOnly?: boolean
 }
+
+// The design Undo goes back to from `now`. Undoing a change of looks alone, such as hiding the attractors while the veins
+// grow, keeps the veins grown since, and the attractors they grew toward.
+export const undone = (kept: Design, now: Design): Design =>
+  kept.looksOnly ? { ...kept, looksOnly: undefined, growth: now.growth, attractors: now.attractors, placedFor: now.placedFor, roots: now.roots, rootedFor: now.rootedFor } : kept
 
 let keys = 0
 export function modelDoc(source: ModelDoc['source'], mesh: MeshData): ModelDoc {

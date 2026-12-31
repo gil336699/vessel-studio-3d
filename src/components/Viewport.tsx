@@ -261,8 +261,9 @@ function IssueMarkers({ check }: { check: CurveCheck }) {
 // line of sight (between where the ray enters and where it next leaves), and whether Shift was held.
 export type Pick = { point: Vec3; normal: Vec3; middle: Vec3 | null; shift: boolean }
 
-// The surface (stage 2): the printable tubes as built for export, in the veins' colour.
-function PreviewMesh({ parts, color }: { parts: MeshData[]; color: string }) {
+// The surface (stage 2): the printable tubes as built for export, each interwoven system in its own colour, as in the 3MF.
+export type SurfacePart = MeshData & { system: number }
+function PreviewMesh({ parts, colors }: { parts: SurfacePart[]; colors: string[] }) {
   const geometries = useMemo(() => parts.map(p => {
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(p.positions, 3))
@@ -271,7 +272,7 @@ function PreviewMesh({ parts, color }: { parts: MeshData[]; color: string }) {
     return g
   }), [parts])
   useEffect(() => () => geometries.forEach(g => g.dispose()), [geometries])
-  return <>{geometries.map((g, i) => <mesh key={i} geometry={g}><meshStandardMaterial color={color} roughness={0.55} /></mesh>)}</>
+  return <>{geometries.map((g, i) => <mesh key={i} geometry={g}><meshStandardMaterial color={colors[parts[i].system]} roughness={0.55} /></mesh>)}</>
 }
 
 function ModelMesh({ mesh, look, color, picking, onPick }: { mesh: MeshData; look: Settings['modelLook']; color: string; picking: boolean; onPick: (pick: Pick) => void }) {
@@ -440,7 +441,7 @@ export type CurveLook = 'show' | 'dim' | 'hide'
 export type Compare = 'shaped' | 'both' | 'original'
 
 export function Viewport({ mesh, settings, view, stage, curves, compare = 'shaped', issues = null, preview, net, attractors, picking, onPick, handleRef, fitKey }: {
-  mesh: MeshData; settings: Settings; view: VeinView; stage: Stage; curves: CurveLook; compare?: Compare; issues?: CurveCheck | null; preview?: MeshData[] | null; net: Net; attractors: Attractors | null
+  mesh: MeshData; settings: Settings; view: VeinView; stage: Stage; curves: CurveLook; compare?: Compare; issues?: CurveCheck | null; preview?: SurfacePart[] | null; net: Net; attractors: Attractors | null
   picking: boolean; onPick: (pick: Pick) => void; handleRef: MutableRefObject<ViewHandle | null>; fitKey: string
 }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null)
@@ -451,7 +452,7 @@ export function Viewport({ mesh, settings, view, stage, curves, compare = 'shape
     <Canvas camera={{ position: [90, -150, 75], up: [0, 0, 1], fov: 35, near: 0.5, far: 5000 }} gl={RENDERER} dpr={[1, 2]} role="img"
       aria-label="3D view of the model and its veins. Drag to orbit, scroll to zoom, right-drag to pan.">
       <ambientLight intensity={0.85} /><CameraLamp />
-      {settings.showVeins && stage === 'surface' && preview && <PreviewMesh parts={preview} color={settings.colorA} />}
+      {settings.showVeins && stage === 'surface' && preview && <PreviewMesh parts={preview} colors={colors} />}
       {settings.showVeins && stage === 'surface' && !preview && view.count > 0 && <VeinMesh view={view} colors={colors} />}
       {settings.showVeins && view.count > 0 && (stage === 'curves' || curves !== 'hide') && <CurveNetwork view={stage === 'curves' && compare === 'original' && view.original ? view.original : view}
         colors={colors} dim={stage === 'surface' && curves === 'dim'} overlay={stage === 'surface'} />}

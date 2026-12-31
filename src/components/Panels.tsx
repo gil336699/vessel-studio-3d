@@ -67,7 +67,7 @@ export function ModelPanel({ s, change, modelName, triangles, open, info, size, 
       {inside && s.insidePlacement === 'shell' && <RangeField label="Shell depth" value={s.shell} min={LIMITS.shell[0]} max={LIMITS.shell[1]} step={0.1} digits={1} suffix="mm" onRelease
         tip="How deep the layer of attractors under the wall is." onChange={shell => change({ shell })} />}
       <RangeField label="Edge clearance" value={s.clearance} min={LIMITS.clearance[0]} max={Math.min(LIMITS.clearance[1], size / 8)} step={0.1} digits={1} suffix="mm" onRelease
-        tip={inside ? 'How far veins stay inside the model’s wall, so tubes don’t break through the skin.' : 'How far veins stay from the model’s open rims.'} onChange={clearance => change({ clearance })} />
+        tip={inside ? 'How far the veins’ centre lines stay from the model’s wall. To keep whole tubes inside, make it more than half the widest vein near the wall.' : 'How far veins stay from the model’s open rims.'} onChange={clearance => change({ clearance })} />
       <div className="seed-row">
         <NumberField label="Pattern" value={s.seed} min={LIMITS.seed[0]} max={LIMITS.seed[1]} tip="The pattern number: the same number always places the same attractors." onChange={seed => change({ seed: Math.round(seed) })} />
         <Button className="icon-button" label="New pattern" tip="A new random pattern of attractors." onClick={() => change({ seed: 1 + Math.floor(Math.random() * 999_999) })}><Icon name="dice" /></Button>
@@ -181,8 +181,8 @@ export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, com
     </Section>
     <Section title="Refine curves" tip="Stage 1: the curve network the veins make, before a surface is built round it. Changes show once growth pauses, and the surface (Surface tab) follows them.">
       {!join && <SwitchField label="Leave out stubs" checked={s.loops ? s.tidy : s.tidyOpen}
-        tip={s.loops ? 'Leave out vein ends of one or two segments, left where a vein set out toward an attractor another vein reached first; longer free ends stay. The view tidies once growth pauses, and the exports hold what it shows.'
-          : `Leave out twigs of one or two segments, left where a vein set out toward an attractor another vein reached first; longer twigs stay.${tree ? ' The roots leave out twigs shorter than three times their root’s radius, which look like knobs, and tips that hook back.' : ''} The view tidies once growth pauses, and the exports hold what it shows.`}
+        tip={s.loops ? 'Leave out vein ends no longer than Stub length, left where a vein set out toward an attractor another vein reached first; longer free ends stay. The view tidies once growth pauses, and the exports hold what it shows.'
+          : `Leave out twigs no longer than Stub length, left where a vein set out toward an attractor another vein reached first; longer twigs stay.${tree ? ' The roots leave out twigs shorter than three times their root’s radius, which look like knobs, and tips that hook back.' : ''} The view tidies once growth pauses, and the exports hold what it shows.`}
         onChange={on => change(s.loops ? { tidy: on } : { tidyOpen: on })} />}
       {!join && (s.loops ? s.tidy : s.tidyOpen) && <RangeField label="Stub length" value={s.stubSegments} min={1} max={5} step={1} digits={0} suffix="segments"
         tip="The longest stub left out, in segments. Longer leaves out the short twigs that make small forks look knobby." onChange={v => change({ stubSegments: Math.round(v) })} />}
@@ -193,7 +193,7 @@ export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, com
         <RangeField label="Amount" value={s.smoothAmount} min={LIMITS.smoothAmount[0]} max={LIMITS.smoothAmount[1]} step={0.05} digits={2}
           tip="How far each point moves toward the middle of its two neighbours each time: a little at 0.05, all the way at 1." onChange={smoothAmount => change({ smoothAmount }, 'smoothAmount')} />
         <RangeField label="Iterations" value={s.smoothPasses} min={LIMITS.smoothPasses[0]} max={LIMITS.smoothPasses[1]} step={1} digits={0}
-          tip={`How many times each point moves. More rounds the curves into longer bends, up to a limit: a point moves at most ${mm(smoothCap(s), 2)} from where it grew (${s.mode === 'surface' ? 'a quarter of the tip width, so the veins stay sunk in the skin' : 'half the edge clearance, so it stays inside the model’s wall'}).`}
+          tip={`How many times each point moves. More rounds the curves into longer bends, up to a limit: a point moves at most ${mm(smoothCap(s), 2)} from where it grew (${s.mode === 'surface' ? 'a quarter of the tip width, so the veins stay sunk in the skin' : 'half the edge clearance, or a quarter of a segment if that is more'}).`}
           onChange={v => change({ smoothPasses: Math.round(v) }, 'smoothPasses')} />
       </>}
       <SwitchField label="Resample" checked={resample} unavailable={woven}
@@ -333,13 +333,13 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
       <Segmented label="Detail" value={detail} onChange={setDetail} options={smooth ? [
         { value: 'draft', label: 'Draft', tip: 'Subdivision level 1: the net subdivided once, a small file.' },
         { value: 'normal', label: 'Normal', tip: 'Subdivision level 2: smooth tubes for most prints.' },
-        { value: 'fine', label: 'Fine', tip: 'Subdivision level 3: the smoothest tubes, and a large file.' },
+        { value: 'fine', label: 'Fine', tip: 'Subdivision level 3: smoother tubes, and a large file.' },
         { value: 'finest', label: 'Finest', tip: 'Subdivision level 4, within the triangle budget: for very large prints.' },
       ] : [
         { value: 'draft', label: 'Draft', tip: 'A coarser surface and a smaller file, quick to make.' },
         { value: 'normal', label: 'Normal', tip: 'Smooth tubes for most prints.' },
-        { value: 'fine', label: 'Fine', tip: 'Finer tubes: 2.4 grid points across the finest tip.' },
-        { value: 'finest', label: 'Finest', tip: 'The finest grid, 3.2 points across the finest tip: the least grain on thin veins and big prints, and the largest file.' },
+        { value: 'fine', label: 'Fine', tip: 'Finer tubes: 2.4 grid points across the finest tip’s radius.' },
+        { value: 'finest', label: 'Finest', tip: 'The finest grid, 3.2 points across the finest tip’s radius: the least grain on thin veins and big prints, and the largest file.' },
       ]} />
       <SwitchField label="Flat base" checked={flat} unavailable={flatOff}
         tip={smooth ? 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge. Smooth tubes have what lies below pressed flat onto the base, so the file stays closed.' : 'Cut the tubes flat at the middle of the lowest vein, so the veins lying lowest sit flat on the bed, not on a round edge.'}
@@ -372,7 +372,7 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
       <Segmented<ForkStyle> label="Forks" value={pipe.forks} onChange={forks => setPipe({ forks })} unavailable={forSmooth} options={[
         { value: 'graft', label: 'Grafted', tip: 'The straightest pair of veins runs on through each fork, and the other vein grows out of its side. It holds up where forks crowd, as in grown networks.' },
         { value: 'seam', label: 'Shared', unavailable: pipe.ring === 6 && 'Shared forks need 4 ring points: with 6, every fork is grafted.', tip: 'A fork of three veins of like width, with room round it, is built as vessel models build a bifurcation: the three tubes end at the fork and share their last rings, so nothing pinches below it, and Node smoothing can round its crotch. Crowded forks and thin side branches stay grafted.' },
-        { value: 'rhino', label: 'Rhino', tip: 'The whole net built as Rhino’s MultiPipe (the Grasshopper component) builds it: its nodes, rings and caps, point for point, with Joint size as its EndOffset. Each tube is one width along a segment, the mean of its two ends. Grown networks cross themselves more than with Grafted.' },
+        { value: 'rhino', label: 'Rhino', tip: 'The whole net built as Rhino’s MultiPipe (the Grasshopper component) builds it: its nodes, rings and caps, point for point, with EndOffset and its other inputs below. Each tube is one width along a segment, the mean of its two ends. Grown networks cross themselves more than with Grafted.' },
       ]} />
       {rhino ? <>
         <Segmented<RhinoPipe['sizes']> label="SizePoints" value={rp.sizes} onChange={sizes => setRhino({ sizes })} unavailable={forSmooth} options={[
@@ -461,19 +461,19 @@ export function ExportPanel({ s, onStl, on3mf, onMeshObj, onObj, onNet, onStep, 
         { value: 'alone', label: 'Veins alone', tip: 'Just the veins, as one lattice where they join: a lamp shade or a vase of veins.' },
         { value: 'joined', label: 'With the model', unavailable: open && 'An open sheet has no thickness to join veins to. Print the veins alone, or close the model in your CAD app.', tip: 'The model and its raised veins together, as two parts of one object that your slicer joins as it slices.' },
       ]} />}
-      <SwitchField label="Fit to height" checked={fit} tip="Scale the STL, 3MF and OBJ so the whole print stands this tall, as for your printer's build height: 180 mm for a Bambu A1 mini, 250 for an A1. The design itself keeps its size." onChange={setFit} />
+      <SwitchField label="Fit to height" checked={fit} tip="Scale the STL, 3MF, OBJ and STEP so the whole print stands this tall, as for your printer's build height: 180 mm for a Bambu A1 mini, 256 for an A1. The design itself keeps its size." onChange={setFit} />
       {fit && <NumberField label="Print height" value={fitTo} min={5} max={1000} step={1} digits={1} suffix="mm" tip="How tall the print stands, from the bed to its top." onChange={v => setFitTo(Math.min(1000, Math.max(5, v)))} />}
       <p className="hint">{estimate}</p>
       <div className="button-row three">
         <Button unavailable={busy || nothing} tip={tubes === 'subd' ? 'An STL of the closed tubes, in millimetres, for any slicer.' : 'A watertight STL of the tubes, in millimetres, for any slicer.'} onClick={onStl}><Icon name="export" />STL</Button>
-        <Button unavailable={busy || nothing} tip={s.systems > 1 ? 'A 3MF with each system as its own coloured part, for multi-colour printers.' : 'A 3MF of the tubes, in millimetres, with their colour.'} onClick={on3mf}><Icon name="export" />3MF</Button>
-        <Button unavailable={busy || nothing} tip="The same closed triangle mesh as the STL, as an OBJ in millimetres, with each system as its own object: for slicers, Blender and other 3D apps." onClick={onMeshObj}><Icon name="export" />OBJ</Button>
+        <Button unavailable={busy || nothing} tip={interweaving(s) ? 'A 3MF with each system as its own coloured part, for multi-colour printers.' : 'A 3MF of the tubes, in millimetres, with their colour.'} onClick={on3mf}><Icon name="export" />3MF</Button>
+        <Button unavailable={busy || nothing} tip="The same closed triangle mesh as the STL, as an OBJ in millimetres, with each interwoven system as its own object: for slicers, Blender and other 3D apps." onClick={onMeshObj}><Icon name="export" />OBJ</Button>
       </div>
       {tubes === 'subd' && pipe.cap === 'none' && <p className="hint warning">Cap type None leaves the open ends open, so the STL, 3MF and OBJ are open there. Choose Round or Flat (Surface tab) to print them.</p>}
       {thinnest < FDM_MIN && <p className="hint">The thinnest tubes are {mm(thinnest, 2)} wide: fine on a resin printer; a filament printer needs about {FDM_MIN} mm (Surface tab).</p>}
     </Section>
     <Section title="For other apps" tip="NURBS solids for CAD, the SubD net, centre lines and pictures, for Fusion, Rhino, Blender, Houdini and illustration.">
-      <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes as NURBS solids in a STEP file, in millimetres, for CAD: Fusion, Rhino, SolidWorks, Onshape and FreeCAD. Each quad of the SubD net becomes one smooth patch, and the patches meet exactly. Where two tubes pass through each other, join them in your CAD app." onClick={onStep}><Icon name="export" />STEP NURBS</Button>
+      <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes as NURBS solids in a STEP file, in millimetres, for CAD: Fusion, Rhino, SolidWorks, Onshape and FreeCAD. Each quad of the SubD net becomes one smooth patch, and the patches meet exactly. Solids that overlap can be joined in your CAD app; a network whose own tubes pass through each other may not join." onClick={onStep}><Icon name="export" />STEP NURBS</Button>
       <Button className="wide" unavailable={busy || nothing} tip="The smooth tubes’ SubD net as an OBJ, all quads: in Rhino run ToSubD, in Blender add a Subdivision Surface modifier, in Fusion convert the quad mesh to T-Splines." onClick={onNet}><Icon name="export" />OBJ SubD net</Button>
       <Button className="wide" unavailable={nothing} tip="An OBJ of the veins’ centre lines, each group named for its system and width, for Blender, Rhino and Houdini. With Forks: Rhino and Curves: Spline, the splined curves MultiPipe is given: Rhino’s MultiPipe builds the same tubes from them." onClick={onObj}><Icon name="export" />OBJ centre lines</Button>
       <div className="button-row three">

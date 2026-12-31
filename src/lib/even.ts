@@ -4,6 +4,7 @@
 // stay as lines of edges. pmp aims at 3/4 of the size, as it splits any edge longer than 4/3 of its aim.
 import createRemeshEngine, { type RemeshModule } from '../engine/remesh.mjs'
 import { count } from './format'
+import { NOT_LOADED } from './jobs'
 import type { MeshData } from './mesh'
 import { snapToTubes } from './snap'
 
@@ -21,7 +22,8 @@ const NO_MEMORY = 5
 // floor: the flat base's height. Its rim's corners stay where they are and its edge stays a line, however shallow the
 // angle there: smoothed as the rest is, the rim drew in by a quarter of the grid spacing, and its edge turned ragged.
 export async function evenRemesh(mesh: MeshData, size: number, sharp = 60, floor: number | null = null): Promise<MeshData> {
-  const m = await (engine ??= createRemeshEngine())
+  // One that didn't load is asked for again the next time.
+  const m = await (engine ??= createRemeshEngine()).catch(() => { engine = null; throw new Error(NOT_LOADED) })
   const P = mesh.positions, I = mesh.indices, nv = P.length / 3, nf = I.length / 3
   const pPos = m._malloc(nv * 24), pIdx = m._malloc(nf * 12), pLock = m._malloc(nv), pFace = floor === null ? 0 : m._malloc(nf * 4)
   try {

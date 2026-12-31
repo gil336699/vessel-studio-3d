@@ -6,7 +6,7 @@ import { ConfirmDialog, HelpDialog, QuickStart, type Pending } from './component
 import { ExportPanel, GrowPanel, LookPanel, ModelPanel, SurfacePanel } from './components/Panels'
 import { TabPanel, Tabs } from './components/Tabs'
 import { TooltipLayer } from './components/Tooltip'
-import { Viewport, type Compare, type CurveLook, type Pick, type Stage, type ViewHandle } from './components/Viewport'
+import { Viewport, type Compare, type CurveLook, type Pick, type Stage, type SurfacePart, type ViewHandle } from './components/Viewport'
 import { builtInModel, defaultRequests, longestSide, modelDoc, rootRequests, scaleMesh, type Design } from './lib/design'
 import { centreLines, meshObj, stlFile, subdNetObj, threeMf } from './lib/exports'
 import { about, bytes, count } from './lib/format'
@@ -28,6 +28,7 @@ import { cleanedView, entryPoints, LINK, pinnedPoints, shapedView, veinView } fr
 import type { CurveCheck } from './lib/check'
 import { NO_ROOTS, doneText } from './lib/done'
 import { takesSpace, typingIn } from './lib/keys'
+import { useBack } from './useBack'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
 import type { NetJob, SkinJob, SkinProgress, SkinResult, StepJob } from './worker/export.worker'
@@ -49,6 +50,9 @@ function firstDesign(): { design: Design; saved: boolean } {
   const base = { settings, model, roots: [], attractors: null, placedFor: '', growth: null }
   return { design: { ...base, roots: defaultRequests(base) }, saved: true }
 }
+
+// The system a skin's part holds, by its name (skinParts): the first, unless there are several.
+const systemOfPart = (name: string) => Math.max(0, SYSTEM_NAMES.findIndex(n => name === `System ${n}`))
 
 const modelLabel = (id: ModelId | 'imported') => MODELS.find(m => m.id === id)?.label ?? 'Your model'
 
@@ -89,7 +93,7 @@ export function App() {
   const [curves, setCurves] = useState<CurveLook>('dim')
   // Stage 1: the shaped curves, the curves as they grew under them, or the curves as they grew alone (6).
   const [compare, setCompare] = useState<Compare>('shaped')
-  const [previewMesh, setPreviewMesh] = useState<{ parts: MeshData[]; key: string } | null>(null)
+  const [previewMesh, setPreviewMesh] = useState<{ parts: SurfacePart[]; key: string } | null>(null)
   // Scale the print to stand this tall, as for a printer's build height.
   const [fit, setFit] = useState(false)
   const [fitTo, setFitTo] = useState(180)
@@ -98,7 +102,10 @@ export function App() {
   const handle = useRef<ViewHandle | null>(null)
   const stlInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
-  const phone = useMedia('(max-width: 599px)')
+  // With the panels below the model, the quick start goes below it too, so it covers no buttons and no model.
+  const stacked = useMedia('(max-width: 899px)')
+  // Back closes an open dialog rather than leaving the page.
+  useBack(showHelp || pending !== null, () => { setShowHelp(false); setPending(null) })
 
   const change = useCallback((patch: Partial<Settings>, key: string | null = null) => { void model.change(patch, key) }, [model])
   const size = useMemo(() => longestSide(design.model.mesh), [design.model.mesh])
@@ -389,7 +396,7 @@ export function App() {
       const size = data instanceof Blob ? data.size : data.byteLength
       const result = await saveFile(`${baseName}.${kind}`, data, kind === 'stl' ? 'model/stl' : kind === 'obj' ? 'model/obj' : 'model/3mf', kind === 'stl' ? 'STL model' : kind === 'obj' ? 'OBJ mesh' : '3MF model')
       if (result === 'saved' || result === 'downloaded') setStatus({
-        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges${skin.style === 'subd' && pipe.cap === 'none' ? ', as Cap type None leaves the ends open' : ''}` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${fit ? ` Scaled ×${factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${skin.style === 'voxel' && even ? ' Triangles rebuilt evenly.' : ''}${skin.style === 'voxel' && fillet > 0 ? ` Joints filleted at ${fillet} of the thinner vein's radius.` : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than the grid allowed at this size: use Fine, or wider tips, for smoother tips.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
+        text: `${kind.toUpperCase()} ${result}: ${count(tris)} triangles, ${bytes(size)}, ${problems ? `${count(problems)} open edges${skin.style === 'subd' && pipe.cap === 'none' ? ', as Cap type None leaves the ends open' : ''}` : skin.style === 'subd' ? 'smooth SubD tubes, closed' : 'watertight'}, made in ${(skin.ms / 1000).toFixed(1)} s.${fit ? ` Scaled ×${factor.toFixed(3)} to stand ${fitTo} mm tall.` : ''}${skin.style === 'voxel' && even ? ' Triangles rebuilt evenly.' : ''}${skin.style === 'voxel' && fillet > 0 ? ` Joints filleted at ${fillet} of the thinner vein's radius.` : ''}${flat && !flatOff ? ' Cut flat at the lowest vein, to sit on the bed.' : ''}${withModel ? ' The veins and the model are two parts of one object, which your slicer joins as it slices.' : ''}${skin.tipLimited ? ' The finest tips are rounder than this Detail asks for, as the grid reached its size limit: wider tips come out smoother.' : ''}${skin.style === 'subd' && skin.levels < SUBD_LEVELS[detail] ? ` Made at ${LEVEL_NAMES[skin.levels]} detail, not ${LEVEL_NAMES[SUBD_LEVELS[detail]]}, to stay under ${count(SUBD_MAX_TRIANGLES)} triangles.` : ''}`,
         warning: problems > 0 && !(skin.style === 'subd' && pipe.cap === 'none'),
       })
       else if (result === 'failed') setStatus({ text: 'The file couldn’t be saved. Try again.', warning: true })
@@ -532,7 +539,7 @@ export function App() {
           if (id !== previewIds.current || done.kind !== 'skin') return false
           const tris = done.parts.reduce((n, p) => n + p.indices.length / 3, 0)
           if (tris > PREVIEW_MAX) { if (!quick) setPreviewMesh(null); setPreviewNote({ key: previewKey, text: `The surface would be ${count(tris)} triangles, too many to draw: export to see it.` }); return false }
-          setPreviewMesh({ parts: done.parts, key: previewKey })
+          setPreviewMesh({ parts: done.parts.map(p => ({ ...p, system: systemOfPart(p.name) })), key: previewKey })
           const seconds = ((performance.now() - t0) / 1000).toFixed(1)
           setPreviewNote({ key: previewKey, text: !final ? `Surface at Draft detail${tubes === 'voxel' && even ? ', before Even remesh,' : ''} while you adjust: ${count(tris)} triangles. ${tubes === 'voxel' && even ? 'The finished surface' : `${LEVEL_NAMES[full] ?? 'Your'} detail`} follows…`
             : tubes === 'subd' && done.levels < full ? `Surface at ${LEVEL_NAMES[done.levels]} detail, to draw quickly: ${count(tris)} triangles, built in ${seconds} s. The STL is at ${LEVEL_NAMES[full] ?? 'your'} detail.`
@@ -625,7 +632,9 @@ export function App() {
     return () => window.removeEventListener('beforeunload', ask)
   }, [atRisk])
 
-  const counts = `${count(stats.points)} vein ${stats.points === 1 ? 'point' : 'points'} · ${count(stats.live)} ${stats.live === 1 ? 'attractor' : 'attractors'} left · step ${count(stats.step)}`
+  // As Attractors left counts them.
+  const left = stats.live + (stats.done ? stats.missed : 0)
+  const counts = `${count(stats.points)} vein ${stats.points === 1 ? 'point' : 'points'} · ${count(left)} ${left === 1 ? 'attractor' : 'attractors'} left · step ${count(stats.step)}`
   const endText = stats.done ? doneText(stats.done, { left: stats.live, total: attractorCount, missed: stats.missed, rootless: stats.rootless, several: s.systems > 1, rise: s.minRise }) : ''
   const statusText = status?.text ?? (model.stopping ? 'Stopping after the current step…'
     : running ? `Growing · ${counts}` : !model.ready ? 'Preparing the model…' : model.placingRoots ? 'Placing the roots…'
@@ -692,17 +701,17 @@ export function App() {
     <div className="center">
       <ViewBar s={s} rooting={rooting} setRooting={setRooting} system={system} setSystem={setSystem} toggle={toggle} stage={stage} setStage={setStage} noSurface={nothing} progress={progress}
         onFit={() => handle.current?.fit()} onView={dir => handle.current?.view(dir)} />
-      <div className="sheet-frame">{showQuickStart && !phone && <QuickStart onClose={closeQuickStart} />}</div>
+      <div className="sheet-frame">{showQuickStart && !stacked && <QuickStart onClose={closeQuickStart} />}</div>
       <Dock running={running} stopping={model.stopping} canGrow={canGrow}
         onGrow={grow} onPause={pause} onStep={() => { setStatus(null); model.step() }} onReset={reset} canReset={resetBlocked}
         status={statusText} warning={status ? Boolean(status.warning) : !running && (stats.done === 'out-of-reach' || stats.done === 'cap')}
         canUndo={model.canUndo} canRedo={model.canRedo} onUndo={() => void model.undo()} onRedo={() => void model.redo()} />
     </div>
 
-    {showQuickStart && phone && <QuickStart onClose={closeQuickStart} />}
+    {showQuickStart && stacked && <QuickStart onClose={closeQuickStart} />}
 
     <aside className="inspector side-panel glass" aria-label="Measurements">
-      <Inspector s={s} stats={stats} net={net} view={view} mesh={design.model.mesh} modelName={modelName} info={model.info} attractors={attractorCount} running={running} floor={floor} />
+      <Inspector s={s} stats={stats} net={net} view={view} mesh={design.model.mesh} modelName={modelName} info={model.info} attractors={attractorCount} running={running} floor={floor} flatEnds={tubes === 'subd' ? tubePipe.ends : undefined} />
     </aside>
 
     {pending && <ConfirmDialog pending={pending} onCancel={() => setPending(null)} />}

@@ -11,10 +11,10 @@ export type ModelInfo = { id: ModelId; label: string; tip: string; closed: boole
 
 export const MODELS: ModelInfo[] = [
   { id: 'sphere', label: 'Sphere', tip: 'A ball 100 mm across, to grow inside or over.', closed: true },
-  { id: 'bean', label: 'Kidney', tip: 'A kidney-like bean 115 mm long, with a dent where vessels enter.', closed: true },
+  { id: 'bean', label: 'Kidney', tip: 'A kidney-like bean 113 mm long, with a dent where vessels enter.', closed: true },
   { id: 'lens', label: 'Lens', tip: 'A lens-shaped volume 100 mm long, for two systems that enter at opposite ends.', closed: true },
-  { id: 'heart', label: 'Heart', tip: 'A simple heart shape 100 mm tall, for vessels over its surface.', closed: true },
-  { id: 'tree', label: 'Tree', tip: 'A tree outline 140 mm tall: a crown on a trunk, to grow a tree up from the ground.', closed: true },
+  { id: 'heart', label: 'Heart', tip: 'A simple heart shape 93 mm tall, for vessels over its surface.', closed: true },
+  { id: 'tree', label: 'Tree', tip: 'A tree outline 136 mm tall: a crown on a trunk, to grow a tree up from the ground.', closed: true },
   { id: 'vase', label: 'Vase', tip: 'An open vase 150 mm tall, a single sheet, for lamp shades and vases.', closed: false },
   { id: 'pot', label: 'Pot', tip: 'An open plant pot 110 mm tall, for roots round a pot.', closed: false },
   // Tree mode's crown, made from its measurements (Model tab); not in the Shape list.
@@ -104,7 +104,7 @@ export function heart(v = 1.1): MeshData {
   }, [-52, -36, 0], [52, 36, 115], v)
 }
 
-// A tree outline 140 mm tall: an egg-shaped crown on a trunk, blended into one closed shape, standing on the floor.
+// A tree outline 136 mm tall: an egg-shaped crown on a trunk, blended into one closed shape, standing on the floor.
 export function tree(v = 1.2): MeshData {
   const smin = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - (h * h * k) / 4 }
   return implicit((x, y, z) => {

@@ -2,6 +2,9 @@ import { Component, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App } from './App'
 import './styles.css'
+import { dropStale } from './useBack'
+
+dropStale()
 
 // If the page itself fails, it says so and offers a reload, rather than going blank.
 class Guard extends Component<{ children: ReactNode }, { error: string | null }> {

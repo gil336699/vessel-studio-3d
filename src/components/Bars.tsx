@@ -2,7 +2,7 @@ import { memo, type ReactNode } from 'react'
 import { count, long, mm, trimZeros } from '../lib/format'
 import type { MeshData } from '../lib/mesh'
 import { meshBounds } from '../lib/mesh'
-import { OVERHANG, printReport } from '../lib/print'
+import { drawnLength, OVERHANG, printReport } from '../lib/print'
 import { interweaving, joining, SYSTEM_NAMES, type Settings } from '../lib/settings'
 import { touchFirst } from '../lib/touch'
 import type { VeinView } from '../lib/view'
@@ -103,9 +103,10 @@ export function Dock({ running, stopping, canGrow, onGrow, onPause, onStep, onRe
 }
 
 // Memoised on the frame counter, so it measures the veins once per frame. floor: the flat base's height, when it's on.
-export const Inspector = memo(function Inspector({ s, stats, net, view, mesh, modelName, info, attractors, running, floor }: {
+// flatEnds: where the tubes end flat (the roots' entry points, with Smooth tubes).
+export const Inspector = memo(function Inspector({ s, stats, net, view, mesh, modelName, info, attractors, running, floor, flatEnds }: {
   s: Settings; stats: Stats; net: Net; view: VeinView; mesh: MeshData; modelName: string; info: DomainInfo | null; attractors: number; running: boolean
-  floor: number | null
+  floor: number | null; flatEnds?: number[]
 }) {
   const n = networkStats(net.x, net.y, net.z, net.parent, net.joins, net.points)
   const { lo, hi } = meshBounds(mesh.positions)
@@ -115,24 +116,24 @@ export const Inspector = memo(function Inspector({ s, stats, net, view, mesh, mo
   const rootXY: number[] = []
   for (let v = 0; v < net.points; v++) if (!net.fixed[v] && (net.parent[v] < 0 || net.fixed[net.parent[v]])) { roots++; rootXY.push(net.x[v], net.y[v]) }
   // How it prints, measured once growth pauses, on what the exports hold.
-  const print = !running && stats.step > 0 && view.count ? printReport(view.segs, view.grown, rootXY, floor) : null
+  const print = !running && stats.step > 0 && view.count ? printReport(view.segs, view.grown, rootXY, floor, flatEnds) : null
   const size = `${Math.round(hi[0] - lo[0])} × ${Math.round(hi[1] - lo[1])} × ${Math.round(hi[2] - lo[2])} mm`
   const rows: [string, ReactNode, string][] = [
     ['Model', modelName, 'The model the veins grow in or on.'],
     ['Size', size, 'Width × depth × height of the model, in millimetres.'],
     info?.mode === 'inside' ? ['Volume', `${(info.volume / 1000).toFixed(1)} ml`, 'The space inside the model, where the veins can grow.'] : ['Area', info ? `${(info.area / 100).toFixed(0)} cm²` : '—', 'The area of the model’s surface.'],
     ['Vein points', count(n.points), 'Points the veins are made of, one segment length apart.'],
-    ['Forks', count(n.forks), 'Vein points where a vein splits in two or more.'],
+    ['Forks', count(n.forks), 'Vein points where a vein splits in two or more, counted as they grew, before stubs are left out.'],
     joining(s)
       ? ['Joins', count(net.links.length / 2), 'Places where the inlet tree and the outlet tree met and joined.']
-      : ['Vein ends', count(n.ends), 'Veins that end freely, not in a loop.'],
+      : ['Vein ends', count(n.ends), 'Veins that end freely, not in a loop, counted as they grew, before stubs are left out.'],
     joining(s)
       ? ['Dead ends', s.trim ? `${count(stats.freeTips)} trimmed` : count(stats.freeTips), 'Vein ends that never met the other tree, so no flow reaches them. Trim dead ends (Grow tab) leaves them out of the view and the exports.']
       : ['Loops', count(n.loops), 'Places where veins from two sides met at an attractor and joined, with Loops on (Grow tab).'],
     ...(interweaving(s) ? [['Closest gap', running ? 'after growing' : Number.isFinite(view.closest) ? mm(view.closest, 2) : '—', 'The closest the tube surfaces of two different systems come, after narrowing where they pass close.'] as [string, ReactNode, string]] : []),
     ['Roots', count(roots), 'Where veins start, added with the Roots tool.'],
-    ['Attractors left', `${count(stats.live)} of ${count(attractors)}`, 'Attractors no vein has reached yet.'],
-    ['Total length', long(n.length), 'Length of every vein added together.'],
+    ['Attractors left', `${count(stats.live + (stats.done ? stats.missed : 0))} of ${count(attractors)}`, 'Attractors no vein has reached. Once growth stops, those no vein had room to branch to count too.'],
+    ['Total length', long(drawnLength(view.segs, view.count)), 'Length of every vein drawn and exported, added together.'],
     ['Widest vein', widest ? mm(widest, 2) : '—', 'The widest vein, near the roots; Widest caps it, and a lower Murray exponent or more Length taper thickens veins faster.'],
     ['Steps', count(stats.step), 'Growth steps since the roots.'],
     ['Speed', stats.rate ? `${count(stats.rate)} steps/s` : '—', 'Steps per second while growing.'],
@@ -153,4 +154,4 @@ export const Inspector = memo(function Inspector({ s, stats, net, view, mesh, mo
       <dl>{printing.map(([term, value, tip]) => <div key={term}><dt data-tip={tip} tabIndex={0}>{term}</dt><dd>{value}</dd></div>)}</dl>
     </>}
   </section>
-}, (a, b) => a.stats.revision === b.stats.revision && a.s === b.s && a.view === b.view && a.attractors === b.attractors && a.info === b.info && a.running === b.running && a.mesh === b.mesh && a.floor === b.floor)
+}, (a, b) => a.stats.revision === b.stats.revision && a.s === b.s && a.view === b.view && a.attractors === b.attractors && a.info === b.info && a.running === b.running && a.mesh === b.mesh && a.floor === b.floor && a.flatEnds === b.flatEnds)

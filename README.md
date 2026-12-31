@@ -48,7 +48,7 @@ GitHub Actions runs lint and the tests, then builds the app and publishes it to 
   - **Export:** STL, 3MF and OBJ to print; STEP NURBS for CAD; the OBJ SubD net; OBJ centre lines; pictures and projects.
 - **Top:** the stage, **Curves** or **Surface** (5). Then the Roots tool, with a button for each system when there are two or three. Then switches for what's shown (Veins, Attractors, Model, Roots), Fit, and the Front, Side and Top views.
 - **Bottom:** the dock, with Grow or Pause, Step, Reset, the status, and Undo and Redo.
-- **Right:** measurements: the model's size and volume or area, vein points, forks, ends or joins, loops or dead ends, the closest gap between systems, roots, attractors left, total length, the widest vein, steps and speed. Once growth pauses, **To print** adds the flattest rise, the segments under 45°, the balance, and the tubes' footprint and height.
+- **Right:** measurements: the model's size and volume or area, vein points, forks, ends or joins, loops or dead ends, the closest gap between systems, roots, attractors left, the total length of the veins drawn and exported, the widest vein, steps and speed. Once growth pauses, **To print** adds the flattest rise, the segments under 45°, the balance, and the tubes' footprint and height.
 - On a tablet the panels sit side by side below the model. On a phone everything is in one column, with the model first.
 
 ## Help in the app
@@ -214,7 +214,7 @@ A quick test rebuilt three MultiPipe examples from their paths. Each STEP was ch
 | A mesh tree, two levels of forks | 210 | 0.28 MB | the same | no |
 | Tree mode's tree, through the Export tab | 3,102 | 4.4 MB, made in 0.1 s | the same, 141.4 mm tall (with Fit to height at 180, its top 180 mm above the flat base, as the STL's, since 1.16.1) | about 1.6 % of the surface, where the roots climb the trunk |
 
-Each solid's volume is within 0.7 % of the Smooth STL's. The STEP follows Fit to height as the STL does. It holds the veins only, and it has no flat base yet, so its undersides stay round. Where tubes pass through each other, the STEP crosses itself too. Join them in your CAD app, or use Solid tubes for printing.
+Each solid's volume is within 0.7 % of the Smooth STL's. The STEP follows Fit to height as the STL does. It holds the veins only, and it has no flat base yet, so its undersides stay round. Where tubes pass through each other, the STEP crosses itself too. Solids that overlap can be joined in your CAD app; a network whose own tubes cross may not join, so use Solid tubes for printing.
 
 ### Joint size and roots for Smooth tubes (1.10.0)
 
@@ -574,10 +574,10 @@ leaves some twigs out. Not every design gains: Surface vessels at 400 and 1,000 
 | Model | What it is | Roots it starts with |
 | --- | --- | --- |
 | Sphere | A ball 100 mm across | One at the bottom |
-| Kidney | A kidney-like bean 115 mm long, with a dent where vessels enter | One at the dent |
+| Kidney | A kidney-like bean 113 mm long, with a dent where vessels enter | One at the dent |
 | Lens | A lens 100 mm long | One at each end, one for each system |
-| Heart | A simple heart 100 mm tall | One at the top |
-| Tree | A crown on a trunk, 140 mm tall | One at the foot of the trunk |
+| Heart | A simple heart 93 mm tall | One at the top |
+| Tree | A crown on a trunk, 136 mm tall | One at the foot of the trunk |
 | Vase | An open vase 150 mm tall, a single sheet | Inside, one at the bottom. On the surface, six along the rim |
 | Pot | An open plant pot 110 mm tall | As the vase |
 | Your STL | Any STL, read as millimetres | Inside, the deepest point. On the surface, the point farthest from the rims along the skin, or the top of a closed model |
@@ -636,7 +636,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Attraction distance | 0–200 mm. How far a vein senses attractors; 0 means no limit. A limit makes veins grow out from the roots in waves. |
 | Grow as a front | 0–400 steps. Attractors appear as a front spreading from each system’s roots, reaching the farthest after this many steps, so each tree fans out from its roots and branches on the way instead of each root sending one straight trunk across the model. 0 is off. Two interwoven grows over 100 (1.23.0). |
 | Loops | Veins that reach the same attractor from two sides join there, closing loops into a net. Each attractor pulls every vein point of its relative neighbourhood (Runions et al. 2005). Veins less than 8 segments apart along the tree don't join. When growth stops, a vein end within the kill distance of another vein of its own system joins it, if the join keeps the edge clearance (and, interwoven, the Gap). |
-| Leave out stubs | Vein ends of one or two segments back to a fork, a join or a root are left out of the view and every export, once growth pauses. Longer free ends stay. With Loops on, on by default; with Loops off, its own switch, off by default, so open trees keep their twigs. |
+| Leave out stubs | Vein ends no longer than Stub length (two segments to start, three in Tree mode) back to a fork, a join or a root are left out of the view and every export, once growth pauses. Longer free ends stay. With Loops on, on by default; with Loops off, its own switch, off by default, so open trees keep their twigs. |
 | Keep heading | 0–0.95. How much of its last direction a vein keeps. More makes long, smooth vessels. |
 | Wiggle | 0–1.5. A seeded wobble on each step. |
 | Pull, Pull toward | 0–1: a steady pull on every step, Up, Down, Out from the root, or In toward the model's middle. Up is +Z, as in CAD apps and slicers. It bends veins toward its direction but never turns one back against its attractors (1.17.1), so veins growing against it still reach them. |
@@ -658,7 +658,7 @@ STL, OBJ, 3MF, STEP, the SubD net and the centre lines hold the veins, so they n
 | Kink angle | Smooth tubes, 10–180°, off at 180. A bend sharper than this turns at a mitred ring, stretched across the bend to keep the tube's width, rather than flowing round. Bends past 135°, and bends where a branch grows out, flow round. |
 | Cap type | Smooth tubes: Round, Flat or None. How a vein's free end is closed. None leaves it open, for joining in CAD; ends that couldn't join their tube always close round. |
 | Fit | Smooth tubes, off by default. The rings move so the smooth surface runs through each vein at every ring, rather than cutting inside its bends. The rings round each fork stay put. |
-| Smooth centre lines | Off by default. Once growth pauses, each point that runs on along its vein moves Amount (0.45 to start) of the way toward the middle of its two neighbours there, Iterations times over (4 to start). A vein runs on through a fork along its straightest branch within 46° whose width is at least half its own, or else its widest. Tips, roots, entry points and the ends of joins stay put. A point moves at most half the edge clearance (or half a segment, if more); on the surface, at most a quarter of the tip width. With Min rise, a move that would leave a grown segment flatter than it, or flatter than it was, isn't made. Not with interwoven systems. |
+| Smooth centre lines | Off by default. Once growth pauses, each point that runs on along its vein moves Amount (0.45 to start) of the way toward the middle of its two neighbours there, Iterations times over (4 to start). A vein runs on through a fork along its straightest branch within 46° whose width is at least half its own, or else its widest. Tips, roots, entry points and the ends of joins stay put. A point moves at most half the edge clearance (or a quarter of a segment, if more); on the surface, at most a quarter of the tip width. With Min rise, a move that would leave a grown segment flatter than it, or flatter than it was, isn't made. Not with interwoven systems. |
 | Resample, Point spacing | Off by default. Once growth pauses, the points along each curve are spaced evenly, 0.05–20 mm apart, the segment length to start. Each curve keeps its nodes and ends, the segment it leaves each of them by, and its corners sharper than 35°; a stretch between two kept points takes as many points as its length rounds to. With MultiPipe's Segment on Auto, the rings round each tube follow the spacing. Not with interwoven systems. |
 | Bevel corners, Bevel size, Bevel segments | Off by default. Once growth pauses, each corner along a curve (not at a node or an end) is cut back Bevel size (0.01–20 mm, 0.4 of the segment length to start) on both sides, at most half of each segment beside it, and closed in Bevel segments pieces (1–8, 3 to start): 1 cuts it straight, more round it on an arc tangent to both sides. A gentler corner takes fewer pieces, in proportion to its angle. Not with interwoven systems. |
 | Check the curves | Once growth pauses, the problems MultiPipe may have with the curves the surface is built from: gaps, duplicate and very short segments, stubs, close forks, ends inside another tube, folds, hairpins, and places where tubes pass through each other, each with a count. Show them in the view rings each one, amber where Clean up fixes it, violet where it stays. What Clean up fixes is checked before Resample and Bevel, where it works. |

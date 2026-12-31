@@ -7,6 +7,10 @@ export type JobWorker = {
   terminate?: () => void
 }
 
+/** Why a worker that never started, or a file one loads, isn't there: after a release, a page opened before it asks for
+ *  files the site no longer has. */
+export const NOT_LOADED = 'a file it needs didn’t load. The app may have been updated since you opened this page, or you may be offline. Save the project (Export tab), reload the page and open the project again.'
+
 /** The error a job is failed with when its runner is cancelled. */
 export const CANCELLED = 'Cancelled for a newer build.'
 
@@ -27,10 +31,13 @@ export function jobRunner<R extends { id: number }, P extends { id: number; prog
         pending.delete(data.id)
         job.resolve(data)
       }
+      // A worker that failed answers nothing more, so the next job makes a fresh one. One whose file didn't load gives
+      // no message.
       worker.onerror = event => {
         const all = [...pending.values()]
         pending.clear()
-        for (const job of all) job.reject(new Error(event.message || 'The export worker stopped.'))
+        if (worker) { worker.onmessage = null; worker.onerror = null; worker.terminate?.(); worker = null }
+        for (const job of all) job.reject(new Error(event.message || NOT_LOADED))
       }
     }
     pending.set(job.id, { resolve, reject, onProgress })

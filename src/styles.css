@@ -394,7 +394,9 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
 
 /* Tablets: the sheet on top with its bars and dock inside it, panels side by side below. */
 @media (max-width: 899px) {
-  .studio { overflow: auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto; grid-template-areas: "brand brand" "center center" "sidebar inspector"; }
+  .studio { overflow: auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto; grid-template-areas: "brand brand" "center center" "guide guide" "sidebar inspector"; }
+  /* The quick start goes below the model rather than over its buttons. */
+  .studio > .quick-start { grid-area: guide; position: relative; z-index: 1; width: 100%; }
   .stage { position: relative; inset: auto; grid-area: center; overflow: hidden; border-radius: var(--r-panel); background: rgba(0, 0, 0, .04); }
   .center { min-height: max(460px, 64dvh); padding: 10px; }
   .brand, .sidebar, .inspector { min-height: auto; }
@@ -402,11 +404,11 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .tab-panel { flex: none; -webkit-mask-image: none; mask-image: none; }
 }
 
-/* Phones: one column, with a tall sheet view, and the quick start below it rather than over it. */
+/* Phones: one column, with a tall sheet view. */
 @media (max-width: 599px) {
   .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto; grid-template-areas: "brand" "center" "guide" "sidebar" "inspector"; }
-  .studio > .quick-start { grid-area: guide; position: relative; z-index: 1; width: 100%; }
-  .center { min-height: 62dvh; }
+  /* Tall enough that the model isn't squeezed small between its bars, however little of the page the browser shows. */
+  .center { min-height: max(62dvh, 520px); }
   .view-caption { display: none; }
   /* Phones: the bar keeps the fit button; the named views go. */
   .view-step, .floating-bar .bar-divider { display: none; }
@@ -415,15 +417,17 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .help-card dl div { grid-template-columns: 112px 1fr; }
 }
 
-/* Larger targets for touch. */
+/* Larger targets for touch: 44 px, as Apple asks. */
 @media (pointer: coarse) {
-  button, .transport button { min-height: 40px; }
-  .floating-bar button, .tab-list [role='tab'], .button-row[role='group'] button { min-height: 36px; }
-  .floating-bar .icon-button, .pair .swap, .icon-button, .floating-bar button, .transport button:has(.compact-label), .floating-bar button:has(.compact-label) { min-width: 40px; min-height: 40px; }
+  button, .transport button, .quick-start button, .confirm-actions button { min-height: 44px; }
+  .floating-bar button, .tab-list [role='tab'], .button-row[role='group'] button { min-height: 44px; }
+  .floating-bar .icon-button, .pair .swap, .icon-button, .floating-bar button, .transport button:has(.compact-label), .floating-bar button:has(.compact-label) { min-width: 44px; min-height: 44px; }
+  /* Touch screens show no tooltips, so a long message isn’t cut short here. */
+  .timeline-status { -webkit-line-clamp: 8; line-clamp: 8; }
   details > summary { min-height: 44px; }
   .switch-row, .color-row { min-height: 44px; }
   input[type='range'] { height: 44px; }
-  select, .number-input { min-height: 36px; }
+  select, .number-input, .seed-row button { min-height: 44px; }
 }
 
 /* Windows High Contrast and other forced colours: switches, sliders and the chosen option stay visible. */

@@ -41,8 +41,8 @@ export type VeinView = {
   unshaped?: CurveSegs
 }
 
-// How far Smooth centre lines may move a point: half the edge clearance (or half a segment's length, if more), so it
-// stays inside the wall; on the surface, at most a quarter of the tip width, so a vein printed with the model stays half
+// How far Smooth centre lines may move a point: half the edge clearance (or a quarter of a segment's
+// length, if more), so its centre line stays inside the wall; on the surface, at most a quarter of the tip width, so a vein printed with the model stays half
 // sunk in its skin.
 export function smoothCap(s: Settings): number {
   const room = Math.max(s.clearance, 0.5 * s.segment)

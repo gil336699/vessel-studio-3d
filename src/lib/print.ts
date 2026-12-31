@@ -16,9 +16,17 @@ export type PrintReport = {
   width: number; depth: number; height: number
 }
 
+/** The length of every vein drawn and exported, joins and all, mm. */
+export function drawnLength(segs: ArrayLike<number>, count: number): number {
+  let length = 0
+  for (let o = 0; o < count * 8; o += 8) length += Math.hypot(segs[o + 3] - segs[o], segs[o + 4] - segs[o + 1], segs[o + 5] - segs[o + 2])
+  return length
+}
+
 // segs: round cones, [ax, ay, az, bx, by, bz, ra, rb] each; the first `grown` run from a vein point's parent to it, the
-// rest are joins. roots: the roots' x and y, two numbers each. floor: the flat base's height, if any.
-export function printReport(segs: ArrayLike<number>, grown: number, roots: ArrayLike<number>, floor: number | null = null): PrintReport | null {
+// rest are joins. roots: the roots' x and y, two numbers each. floor: the flat base's height, if any. flatEnds: points where
+// the tubes end flat instead of round, three numbers each: the roots' entry points, with Smooth tubes.
+export function printReport(segs: ArrayLike<number>, grown: number, roots: ArrayLike<number>, floor: number | null = null, flatEnds: ArrayLike<number> = []): PrintReport | null {
   const n = Math.floor(segs.length / 8)
   if (!n) return null
   const sinOver = Math.sin((OVERHANG * Math.PI) / 180)
@@ -31,14 +39,21 @@ export function printReport(segs: ArrayLike<number>, grown: number, roots: Array
     if (rise < low) low = rise
     if (rise < sinOver - 1e-9) under++
   }
+  const flat = new Set<string>()
+  for (let i = 0; i + 2 < flatEnds.length; i += 3) flat.add(`${flatEnds[i]},${flatEnds[i + 1]},${flatEnds[i + 2]}`)
   let mass = 0, cx = 0, cy = 0
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
   for (let i = 0; i < n; i++) {
     const o = i * 8, L = Math.hypot(segs[o + 3] - segs[o], segs[o + 4] - segs[o + 1], segs[o + 5] - segs[o + 2])
     const r = (segs[o + 6] + segs[o + 7]) / 2, m = L * r * r
     mass += m; cx += (m * (segs[o] + segs[o + 3])) / 2; cy += (m * (segs[o + 1] + segs[o + 4])) / 2
-    for (const [at, rr] of [[o, segs[o + 6]], [o + 3, segs[o + 7]]]) for (let a = 0; a < 3; a++) {
-      lo[a] = Math.min(lo[a], segs[at + a] - rr); hi[a] = Math.max(hi[a], segs[at + a] + rr)
+    for (const [at, r] of [[o, segs[o + 6]], [o + 3, segs[o + 7]]]) {
+      const disc = L > 1e-9 && flat.has(`${segs[at]},${segs[at + 1]},${segs[at + 2]}`)
+      for (let a = 0; a < 3; a++) {
+        // A round end reaches its radius every way; a flat one only across the tube.
+        const reach = disc ? r * Math.sqrt(Math.max(0, 1 - ((segs[o + 3 + a] - segs[o + a]) / L) ** 2)) : r
+        lo[a] = Math.min(lo[a], segs[at + a] - reach); hi[a] = Math.max(hi[a], segs[at + a] + reach)
+      }
     }
   }
   let rx = 0, ry = 0
