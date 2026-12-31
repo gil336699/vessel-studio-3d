@@ -49,7 +49,7 @@ GitHub Actions runs lint and the tests, then builds the app and publishes it to 
 - **Top:** the stage, **Curves** or **Surface** (5). Then the Roots tool, with a button for each system when there are two or three. Then switches for what's shown (Veins, Attractors, Model, Roots), Fit, and the Front, Side and Top views.
 - **Bottom:** the dock, with Grow or Pause, Step, Reset, the status, and Undo and Redo.
 - **Right:** measurements: the model's size and volume or area, vein points, forks, ends or joins, loops or dead ends, the closest gap between systems, roots, attractors left, the total length of the veins drawn and exported, the widest vein, steps and speed. Once growth pauses, **To print** adds the flattest rise, the segments under 45°, the balance, and the tubes' footprint and height.
-- On a tablet the panels sit side by side below the model. On a phone everything is in one column, with the model first.
+- On a tablet the panels sit side by side below the model, and so does the quick start on a first visit. On a phone everything is in one column, with the model first.
 
 ## Help in the app
 
@@ -59,6 +59,8 @@ GitHub Actions runs lint and the tests, then builds the app and publishes it to 
 - When growth stops, the status says why and what to try. A few attractors left is normal ("all but 10 of 3,000 attractors are reached; no vein has a clear path to the rest"). When most are left, it says the model may be too thin or the roots boxed in, and what to change. With Min rise on, it says the rest can't be reached climbing that steeply, and that a lower Min rise or a root further down reaches more.
 - Opening a project over grown veins that aren't saved asks first, in the app's own dialog. Closing or reloading the page asks too, in the browser's. A dot by the title shows unsaved changes. Undo brings the veins back after Reset.
 - Tips too thin to print are flagged on the Surface and Export tabs. Under 0.8 mm suits only resin printers, and under 0.3 mm is too thin for most printers.
+- A page left open while the site is updated can miss a file it needs for the surface or an export. The app then says to save the project, reload and open it again.
+- The browser's Back closes an open dialog first.
 - Opening an STL reports its triangles, its size and whether it is closed or open. An open model grown Inside has its openings capped flat, and the status says so. A model under 20 mm or over 1 m asks you to check its size, as STL files carry no units.
 
 ## Workflow
@@ -542,6 +544,17 @@ kill distances from a vein, though still under 0.5 % of them, mostly at 400 to 1
 tips ask for a fork about every 1.1 mm on a vein 0.9 mm wide, closer than tubes can fork without a lump, so the rule
 leaves some twigs out. Not every design gains: Surface vessels at 400 and 1,000 attractors cross more (Grafted 179 →
 313 and 132 → 225, Forks: Rhino 1,220 → 1,696 and 2,429 → 2,773).
+
+### Experiment: Grow with your pulse (1.24.0)
+
+At the bottom of the Grow tab, open **Experiment** and press **Grow with your pulse**. Find your pulse at your wrist or neck, and press **Beat**, or Space, each time you feel it. Your heart is the clock: each beat grows the veins one step.
+
+- Veins grow at one speed throughout, so a longer wait between two beats grows a longer step: up to 30 % longer or shorter than the Segment length, against the mean of your last eight waits. The finished vein keeps your rhythm in its spacing, and no two are the same.
+- The kidney takes about 70 beats, Tree mode about 43, and the biggest presets about 125.
+- Press **Grow** at any time to finish at the computer's speed. **Done**, Esc or Back closes the bar and keeps the veins. One Undo takes your beats back.
+- What it grows is an ordinary design: it's saved, refined and exported like any other. The app counts your presses, keeps nothing about your heart, and is no way to measure a pulse for health.
+
+Why a heart: in mouse embryos whose heart doesn't pump well, the first vessels, a mesh in the yolk sac, don't turn into a branching tree, and it's the force of the flow that does it (Lucitti et al. 2007, [*Vascular remodeling of the mouse yolk sac requires hemodynamic force*](https://pubmed.ncbi.nlm.nih.gov/17720695/), Development 134, 3317–3326). The step for each beat is this app's own rule, not a model of that.
 
 ### Editing the tubes in another app
 
@@ -1056,6 +1069,7 @@ npm run build     # type-check and build to dist/
 | Folder | What's in it |
 | --- | --- |
 | `src/veins/` | The engine, plain TypeScript: `engine.ts` (growth, Join, Interweave and Min rise), `inside.ts` (the inside of a model: distance grid, sight lines, attractors, roots), `surface.ts` (the skin: steps along it, folds over edges, rims, attractors, roots), `network.ts` (widths, trimming, gaps between systems, counts), `kdtree.ts`, `grid.ts`, `domain.ts`, `random.ts`, with tests, including `review.test.ts` for problems found in review and QA |
+| `src/wild/` | The experiment Grow with your pulse: its beats and its bar, loaded only when it's opened |
 | `src/worker/` | The growth worker and its frame protocol (`runner.ts`), and the export worker that builds the tubes, with a test |
 | `src/lib/` | Settings and presets, the design, project files, the built-in models, STL in and out, the view (`view.ts`), its smoothing (`shape.ts`), its Resample and Bevel (`curves.ts`) and its check and Clean up (`check.ts`), the To print readout (`print.ts`), the tubes to print (`skin.ts`, with `tubes.ts` and `voxel.ts` for Solid tubes and fillets, `subd.ts` for Smooth), the STL, 3MF and OBJ exports, a small zip writer, and undo |
 | `src/engine/` | Even remesh's engine: `remesh.cpp`, the changes to pmp-library (`pmp-remesh.patch`), the built WebAssembly, and `build.sh`, which builds it again (needs Emscripten and CMake; nothing else here does) |

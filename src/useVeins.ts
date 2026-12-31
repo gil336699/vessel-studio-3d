@@ -138,6 +138,8 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
   // Root clicks sent to the worker and not yet answered, oldest first.
   const pending = useRef<RootRequest[]>([])
   const broken = useRef('')
+  // Beats of the experiment that came while a step was still growing, on a very big design: grown as soon as it's done.
+  const queued = useRef<number[]>([])
   const statusRef = useRef(setStatus)
   useEffect(() => { statusRef.current = setStatus }, [setStatus])
 
@@ -258,6 +260,13 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
       setDesign(committed.current)
       show(0)
       c?.ack()
+      const next = frame.done || waiters.current.length ? undefined : queued.current.shift()
+      if (next !== undefined && c && message.run === runId.current) {
+        runId.current = c.play(1, 1, committed.current.settings.segment * next)
+        setUnsaved(true)
+        return
+      }
+      queued.current = []
       if (message.run === runId.current) {
         runningRef.current = false
         setRunning(false); setStopping(false)
@@ -362,6 +371,19 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
     runId.current = client.current?.play(1, 1) ?? 0
   }, [remember, current, replant])
 
+  // The experiment Grow with your pulse: one step, `share` of the segment length long. A run of beats is one step to undo,
+  // until something else is.
+  const beats = useRef<Design[] | null>(null)
+  const beat = useCallback((share: number) => {
+    if (runningRef.current) { queued.current.push(share); return }
+    if (notReady()) return
+    replant()
+    if (history.current.past !== beats.current) { remember(current(), null); beats.current = history.current.past }
+    runningRef.current = true
+    setRunning(true)
+    runId.current = client.current?.play(1, 1, committed.current.settings.segment * share) ?? 0
+  }, [remember, current, replant])
+
   const pause = useCallback(() => { if (runningRef.current) { setStopping(true); client.current?.stop() } }, [])
 
   const reset = useCallback(async () => {
@@ -418,6 +440,6 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
 
   return {
     design, stats, net, mirror, attractors, info, ready, placingRoots, running, stopping, unsaved, canUndo, canRedo,
-    current, change, play, step, pause, reset, undo, redo, addRoot, setRoots, replace, markSaved, halt,
+    current, change, play, step, beat, pause, reset, undo, redo, addRoot, setRoots, replace, markSaved, halt,
   }
 }

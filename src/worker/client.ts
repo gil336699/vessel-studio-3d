@@ -25,7 +25,7 @@ export class GrowthClient {
   }
   params(params: GrowthParams) { this.send({ kind: 'params', params }) }
   roots(gen: number, requests: RootRequest[]) { this.send({ kind: 'root', gen, requests }) }
-  play(steps: number | null, perBatch: number): number { this.send({ kind: 'play', run: ++this.runs, steps, perBatch }); return this.runs }
+  play(steps: number | null, perBatch: number, segment?: number): number { this.send({ kind: 'play', run: ++this.runs, steps, perBatch, segment }); return this.runs }
   speed(perBatch: number) { this.send({ kind: 'speed', perBatch }) }
   stop() { this.send({ kind: 'stop' }) }
   ack() { this.send({ kind: 'ack' }) }

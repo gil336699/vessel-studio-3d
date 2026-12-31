@@ -1,6 +1,6 @@
 // Vessel Studio 3D: grow vessels, roots and trees in 3D by space colonization, inside a model or across its surface,
 // and export them as watertight tubes to print, centre lines for 3D apps, or pictures.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { Dock, Inspector, ViewBar, type ViewKey } from './components/Bars'
 import { ConfirmDialog, HelpDialog, QuickStart, type Pending } from './components/Help'
 import { ExportPanel, GrowPanel, LookPanel, ModelPanel, SurfacePanel } from './components/Panels'
@@ -20,7 +20,7 @@ import { hubRing, rootSpec, rootsFor, withRoots } from './lib/tree'
 import { MODELS, type ModelId } from './lib/models'
 import { EXTENSION, parseProject, ProjectError, projectJson } from './lib/project'
 import { saveFile } from './lib/saveFile'
-import { CANCELLED, jobRunner } from './lib/jobs'
+import { CANCELLED, jobRunner, NOT_LOADED } from './lib/jobs'
 import { curveKey, curveSettings, inTreeMode, leaveTree, treeSpec, treeValues, applyPreset, DEFAULTS, defaultRootRule, DETAIL_PER_TIP, SUBD_LEVELS, SUBD_MAX_TRIANGLES, subdLevels, interweaving, joining, PRESETS, SYSTEM_NAMES, type Detail, type PresetName, type Settings } from './lib/settings'
 import { parseStl, StlError } from './lib/stl'
 import { BLEND_MAX_SAMPLES, MAX_SAMPLES, countSamples, tubeVoxel } from './lib/tubes'
@@ -29,6 +29,7 @@ import type { CurveCheck } from './lib/check'
 import { NO_ROOTS, doneText } from './lib/done'
 import { takesSpace, typingIn } from './lib/keys'
 import { useBack } from './useBack'
+import type PulseBarType from './wild/PulseBar'
 import { useMedia } from './useMedia'
 import { useVeins, type Status } from './useVeins'
 import type { NetJob, SkinJob, SkinProgress, SkinResult, StepJob } from './worker/export.worker'
@@ -62,7 +63,12 @@ const LEVEL_NAMES: Record<number, string> = { 1: 'Draft', 2: 'Normal', 3: 'Fine'
 export function App() {
   const [status, setStatus] = useState<Status>(null)
   const model = useVeins(firstDesign, setStatus)
-  const { design, stats, net, running } = model
+  const { design, stats, net } = model
+  // The experiment Grow with your pulse (Grow tab), open: its bar, whose code loads when it's first opened. Between two
+  // beats the veins are still growing, so they're neither tidied nor measured until it ends.
+  const [PulseBar, setPulseBar] = useState<ComponentType<Parameters<typeof PulseBarType>[0]> | null>(null)
+  const [pulsing, setPulsing] = useState(false)
+  const running = model.running || (pulsing && stats.step > 0 && !stats.done)
   const s = design.settings
   const [tab, setTab] = useState<'model' | 'grow' | 'surface' | 'look' | 'export'>('model')
   const [showHelp, setShowHelp] = useState(false)
@@ -578,9 +584,23 @@ export function App() {
       : stats.done === 'reached' ? 'Growth is done: no attractors are left. Reset to grow again, or add more attractors.' : false
   const resetBlocked: string | false = stats.step === 0 ? 'Nothing has grown yet.' : false
 
-  const grow = () => { setStatus(null); if (showQuickStart) closeQuickStart(); model.play() }
+  // Closing it part way says how to finish.
+  const closePulse = () => {
+    setPulsing(false)
+    if (stats.step > 0 && !stats.done) setStatus({ text: 'The veins are as far as your beats took them. Press Grow to finish at the computer’s speed.' })
+  }
+  const grow = () => { setStatus(null); setPulsing(false); if (showQuickStart) closeQuickStart(); model.play() }
+  const noPulse: string | false = pulsing ? false : model.running ? 'Pause the growth first.' : canGrow || (stats.done ? 'Growth is done. Reset, or pick a preset, to grow it with your pulse.' : false)
+  useBack(pulsing, closePulse)
+  const openPulse = async () => {
+    if (pulsing) { closePulse(); return }
+    try { const { default: Bar } = await import('./wild/PulseBar'); setPulseBar(() => Bar) } catch { setStatus({ text: `The experiment couldn’t be opened: ${NOT_LOADED}`, warning: true }); return }
+    setStatus(null)
+    if (showQuickStart) closeQuickStart()
+    setPulsing(true)
+  }
   const pause = () => { model.pause(); setStatus({ text: 'Paused. Press Grow to carry on.' }) }
-  const toggleGrow = () => { if (running) pause(); else if (!canGrow) grow(); else setStatus({ text: canGrow }) }
+  const toggleGrow = () => { if (model.running) pause(); else if (!canGrow) grow(); else setStatus({ text: canGrow }) }
   const toggle = (key: ViewKey) => change({ [key]: !s[key] }, key)
   const closeQuickStart = () => { setShowQuickStart(false); storage.set(QUICK_START_KEY, '1') }
   const reset = () => { void model.reset(); setStatus({ text: 'Back to the roots. Undo brings the veins back.' }) }
@@ -592,7 +612,7 @@ export function App() {
       const typing = typingIn(target)
       const mod = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
-      if (event.key === 'Escape') { setShowHelp(false); setPending(null); if (!typing) setRooting(false); return }
+      if (event.key === 'Escape') { setShowHelp(false); setPending(null); if (!typing && !showHelp && !pending) { if (pulsing) closePulse(); else setRooting(false) } return }
       if (pending || showHelp) return
       if (mod && key === 's') { event.preventDefault(); void saveProject(); return }
       if (mod && key === 'o') { event.preventDefault(); openProject(); return }
@@ -601,7 +621,7 @@ export function App() {
       if (mod && key === 'y') { event.preventDefault(); void model.redo(); return }
       if (mod || event.altKey) return
       if (event.key === ' ') { if (takesSpace(target)) return; event.preventDefault(); toggleGrow() }
-      else if (key === 's') { if (!running && !canGrow) { setStatus(null); model.step() } }
+      else if (key === 's') { if (!model.running && !canGrow) { setStatus(null); model.step() } }
       else if (key === 'r') { if (!resetBlocked) reset() }
       else if (key === 'o') setRooting(on => !on)
       else if ((key === 'a' || key === 'b' || key === 'c') && s.systems > 1) { const t = key.charCodeAt(0) - 97; if (t < s.systems) { setSystem(t); setRooting(true) } }
@@ -641,10 +661,10 @@ export function App() {
       : missingText ? missingText
         : endText ? (stats.done === 'reached' ? `${endText} ${counts}${joining(s) ? ` · ${count(net.links.length / 2)} joins` : ''}` : endText) : roots ? `Ready: press Grow. ${counts}` : NO_ROOTS)
 
-  return <main className="studio">
+  return <main className="studio" data-pulsing={pulsing || undefined}>
     <TooltipLayer />
     <div className="stage">
-      <Viewport mesh={design.model.mesh} settings={s} view={view} stage={stage} curves={curves} compare={shownCompare} issues={showIssues ? shownCheck : null} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} />
+      <Viewport mesh={design.model.mesh} settings={s} view={view} stage={stage} curves={curves} compare={shownCompare} issues={showIssues ? shownCheck : null} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} raised={pulsing} />
     </div>
 
     <header className="brand glass">
@@ -665,14 +685,14 @@ export function App() {
       ]} />
       <TabPanel idBase="design" id="model" value={tab}>
         <ModelPanel s={s} change={change} onMode={setMode} onTree={shapeTree} smoothTubes={tubes === 'subd'} modelName={modelName} triangles={design.model.mesh.indices.length / 3} open={open} info={model.info} size={size}
-          onSize={resize} onModel={pickModel} onOpenStl={() => stlInput.current?.click()} roots={roots} placingRoots={model.placingRoots} busy={running && 'Pause the growth first.'}
+          onSize={resize} onModel={pickModel} onOpenStl={() => stlInput.current?.click()} roots={roots} placingRoots={model.placingRoots} busy={model.running && !pulsing && 'Pause the growth first.'}
           rootPlace={rootPlace} setRootPlace={place => { setRootPlace(place); setRooting(true) }}
           onDefaultRoots={() => void model.setRoots(defaultRequests(design), 'Roots are back on the model’s own spots.')}
           onRimRoots={() => void model.setRoots([{ kind: 'rim', count: 6, systems: s.systems }], 'Six roots along the rim.')}
           onClearRoots={() => { void model.setRoots([], 'Roots cleared. Click the model with the Roots tool (O) to add your own.'); setRooting(true) }} />
       </TabPanel>
       <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onPreset={preset} shape={view.shape} compare={shownCompare} setCompare={c => { setCompare(c); setStage('curves') }} compareOff={compareOff}
-        check={shownCheck} cleaned={view.cleaned} running={running} showIssues={showIssues} setShowIssues={setShowIssues} /></TabPanel>
+        check={shownCheck} cleaned={view.cleaned} running={running} showIssues={showIssues} setShowIssues={setShowIssues} onPulse={() => void openPulse()} pulsing={pulsing} noPulse={noPulse} /></TabPanel>
       <TabPanel idBase="design" id="surface" value={tab}>
         <SurfacePanel s={s} change={change} stage={stage} setStage={setStage} curves={curves} setCurves={setCurves} note={surfaceNote}
           tubes={tubes} setTubes={tubes => setPrint({ tubes })} detail={detail} setDetail={setDetail} pipe={pipe} setPipe={setPipe}
@@ -702,7 +722,9 @@ export function App() {
       <ViewBar s={s} rooting={rooting} setRooting={setRooting} system={system} setSystem={setSystem} toggle={toggle} stage={stage} setStage={setStage} noSurface={nothing} progress={progress}
         onFit={() => handle.current?.fit()} onView={dir => handle.current?.view(dir)} />
       <div className="sheet-frame">{showQuickStart && !stacked && <QuickStart onClose={closeQuickStart} />}</div>
-      <Dock running={running} stopping={model.stopping} canGrow={canGrow}
+      {pulsing && PulseBar && <PulseBar onBeat={model.beat} onClose={closePulse} step={stats.step} busy={model.running} done={Boolean(stats.done)}
+        off={stats.done ? 'Growth is done.' : canGrow} />}
+      <Dock running={model.running && !pulsing} stopping={model.stopping} canGrow={canGrow}
         onGrow={grow} onPause={pause} onStep={() => { setStatus(null); model.step() }} onReset={reset} canReset={resetBlocked}
         status={statusText} warning={status ? Boolean(status.warning) : !running && (stats.done === 'out-of-reach' || stats.done === 'cap')}
         canUndo={model.canUndo} canRedo={model.canRedo} onUndo={() => void model.undo()} onRedo={() => void model.redo()} />

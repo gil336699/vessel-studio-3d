@@ -346,6 +346,15 @@ details[open] > summary::after { transform: rotate(45deg); }
 .quick-start p { margin: 10px 0 12px; color: var(--label-2); }
 .quick-start button { width: 100%; min-height: 34px; }
 
+/* The experiment Grow with your pulse: a bar above the dock. */
+.pulse-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 14px 10px 10px; border-radius: var(--r-panel); pointer-events: auto; }
+.pulse-bar .pulse-press { position: relative; width: 76px; height: 76px; min-height: 76px; padding: 0; border-radius: 50%; font: 600 15px var(--font-display); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pulse-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--tint); pointer-events: none; opacity: 0; animation: pulse-ring .6s ease-out; }
+@keyframes pulse-ring { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(1.22); } }
+.pulse-words { display: grid; gap: 8px; min-width: 0; font-size: 12.5px; color: var(--label-2); font-variant-numeric: tabular-nums; }
+.pulse-vein { display: block; width: 100%; max-width: 380px; height: auto; fill: var(--tint); stroke: none; }
+.pulse-vein path { fill: none; stroke: var(--tint); stroke-width: 1.4; stroke-linecap: round; }
+
 /* The action dock: Generate, Relax, Auto-relax, status, undo. */
 .dock { display: grid; grid-template-columns: minmax(0, 1fr); pointer-events: none; }
 .timeline { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border-radius: var(--r-panel); pointer-events: auto; }
@@ -402,6 +411,8 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .brand, .sidebar, .inspector { min-height: auto; }
   .side-panel, .tab-panel { overflow: visible; }
   .tab-panel { flex: none; -webkit-mask-image: none; mask-image: none; }
+  /* The experiment's bar takes the dock's place, so it hides no more of the model. */
+  .studio[data-pulsing] .dock { display: none; }
 }
 
 /* Phones: one column, with a tall sheet view. */
@@ -413,12 +424,14 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   /* Phones: the bar keeps the fit button; the named views go. */
   .view-step, .floating-bar .bar-divider { display: none; }
   .timeline { flex-wrap: wrap; }
+  .pulse-bar { gap: 10px; padding-right: 10px; }
   .timeline-status { order: 5; flex-basis: 100%; padding: 2px 4px 0; }
   .help-card dl div { grid-template-columns: 112px 1fr; }
 }
 
 /* Larger targets for touch: 44 px, as Apple asks. */
 @media (pointer: coarse) {
+  .pulse-keys { display: none; }
   button, .transport button, .quick-start button, .confirm-actions button { min-height: 44px; }
   .floating-bar button, .tab-list [role='tab'], .button-row[role='group'] button { min-height: 44px; }
   .floating-bar .icon-button, .pair .swap, .icon-button, .floating-bar button, .transport button:has(.compact-label), .floating-bar button:has(.compact-label) { min-width: 44px; min-height: 44px; }
@@ -445,5 +458,6 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
 
 @media (prefers-reduced-motion: reduce) {
   .build-progress-track span { transition: none; }
+  .pulse-ring { animation: none; }
   *, *::before, *::after { transition: none !important; }
 }

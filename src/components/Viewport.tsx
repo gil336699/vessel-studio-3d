@@ -360,7 +360,7 @@ function freeSpace(canvas: HTMLCanvasElement, width: number, height: number): { 
   const side = document.querySelector('.sidebar')?.getBoundingClientRect()
   const inspector = document.querySelector('.inspector')?.getBoundingClientRect()
   const bars = document.querySelector('.viewport-bar-row')?.getBoundingClientRect()
-  const dock = document.querySelector('.timeline')?.getBoundingClientRect()
+  const dock = (document.querySelector('.pulse-bar') ?? document.querySelector('.timeline'))?.getBoundingClientRect()
   if (!side || !inspector || !bars || !dock || box.width < 900 || side.right >= inspector.left) return whole
   const left = Math.max(0, side.right - box.left), right = Math.min(width, inspector.left - box.left)
   const top = Math.max(0, bars.bottom - box.top), bottom = Math.min(height, dock.top - box.top)
@@ -368,7 +368,7 @@ function freeSpace(canvas: HTMLCanvasElement, width: number, height: number): { 
   return { dx: (left + right) / 2 - width / 2, dy: (top + bottom) / 2 - height / 2, width: right - left, height: bottom - top }
 }
 
-function Handle({ handleRef, box, controlsRef, fitKey }: { handleRef: MutableRefObject<ViewHandle | null>; box: { lo: Vec3; hi: Vec3 }; controlsRef: MutableRefObject<ComponentRef<typeof OrbitControls> | null>; fitKey: string }) {
+function Handle({ handleRef, box, controlsRef, fitKey, raised }: { raised: boolean; handleRef: MutableRefObject<ViewHandle | null>; box: { lo: Vec3; hi: Vec3 }; controlsRef: MutableRefObject<ComponentRef<typeof OrbitControls> | null>; fitKey: string }) {
   const { gl, scene, camera, size } = useThree()
   // The model's middle sits in the middle of the free space, not behind a panel.
   useEffect(() => {
@@ -376,7 +376,8 @@ function Handle({ handleRef, box, controlsRef, fitKey }: { handleRef: MutableRef
     const { dx, dy } = freeSpace(gl.domElement, size.width, size.height)
     if (dx || dy) cam.setViewOffset(size.width, size.height, -dx, -dy, size.width, size.height)
     else cam.clearViewOffset()
-  }, [camera, gl, size])
+    // raised: a bar opened or closed above the dock, so the free space changed.
+  }, [camera, gl, size, raised])
   useEffect(() => {
     const c = new Vector3((box.lo[0] + box.hi[0]) / 2, (box.lo[1] + box.hi[1]) / 2, (box.lo[2] + box.hi[2]) / 2)
     const radius = Math.hypot(box.hi[0] - box.lo[0], box.hi[1] - box.lo[1], box.hi[2] - box.lo[2]) / 2 || 50
@@ -440,9 +441,9 @@ export type CurveLook = 'show' | 'dim' | 'hide'
 // Stage 1's comparison: the shaped curves, the shaped curves over the curves as they grew, or the curves as they grew.
 export type Compare = 'shaped' | 'both' | 'original'
 
-export function Viewport({ mesh, settings, view, stage, curves, compare = 'shaped', issues = null, preview, net, attractors, picking, onPick, handleRef, fitKey }: {
+export function Viewport({ mesh, settings, view, stage, curves, compare = 'shaped', issues = null, preview, net, attractors, picking, onPick, handleRef, fitKey, raised = false }: {
   mesh: MeshData; settings: Settings; view: VeinView; stage: Stage; curves: CurveLook; compare?: Compare; issues?: CurveCheck | null; preview?: SurfacePart[] | null; net: Net; attractors: Attractors | null
-  picking: boolean; onPick: (pick: Pick) => void; handleRef: MutableRefObject<ViewHandle | null>; fitKey: string
+  picking: boolean; onPick: (pick: Pick) => void; handleRef: MutableRefObject<ViewHandle | null>; fitKey: string; raised?: boolean
 }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null)
   const box = useMemo(() => meshBounds(mesh.positions), [mesh])
@@ -462,7 +463,7 @@ export function Viewport({ mesh, settings, view, stage, curves, compare = 'shape
       {settings.showRoots && <RootMarkers net={net} colors={colors} radius={Math.max(settings.maxWidth * 0.45, size * 0.008)} />}
       {settings.showModel && <ModelMesh mesh={mesh} look={settings.modelLook} color={settings.modelColor} picking={picking} onPick={onPick} />}
       {!settings.showModel && picking && <ModelMesh mesh={mesh} look="glass" color={settings.modelColor} picking={picking} onPick={onPick} />}
-      <Handle handleRef={handleRef} box={box} controlsRef={controlsRef} fitKey={fitKey} />
+      <Handle handleRef={handleRef} box={box} controlsRef={controlsRef} fitKey={fitKey} raised={raised} />
       <OrbitControls ref={controlsRef} makeDefault enableDamping={false}
         touches={{ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }} mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }} />
     </Canvas>

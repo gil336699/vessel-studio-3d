@@ -122,7 +122,9 @@ function TreeSections({ s, onTree, smoothTubes }: { s: Settings; onTree: (patch:
   </>
 }
 
-export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, compareOff, check, cleaned, running, showIssues, setShowIssues }: {
+export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, compareOff, check, cleaned, running, showIssues, setShowIssues, onPulse, pulsing, noPulse }: {
+  // The experiment: open or not, and why it can't be yet.
+  onPulse: () => void; pulsing: boolean; noPulse: string | false
   s: Settings; change: Change; onPreset: (name: PresetName) => void
   // What Resample and Bevel made, and the curves shown: shaped, over the curves as they grew, or as they grew.
   shape?: CurveStats; compare: Compare; setCompare: (compare: Compare) => void; compareOff: string | false
@@ -228,6 +230,10 @@ export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, com
         : <Button className="wide" unavailable={!check ? (running ? 'The curves are checked once growth pauses.' : 'Checking the curves…') : !CLEANS.some(k => check.counts[k] > 0) && 'Nothing to clean up: no stubs, gaps, duplicate or very short segments.'}
           tip="In one click: leave out the stubs, drop duplicate, zero-length and very short segments, and weld gaps. The surface and every export take the cleaned curves; Undo, or Clean up switched off, puts them back." onClick={() => change({ clean: true })}>Clean up</Button>}
       {s.clean && cleaned && <p className="hint">{cleanNote(cleaned)}</p>}
+    </Section>
+    <Section title="Experiment" folded="Grow with your pulse">
+      <p className="hint">In a mouse embryo, the first vessels turn from a plain mesh into a branching tree only when the heart pumps blood through them. Here the heart is yours. Each beat grows the veins one step, and a longer wait grows a longer one. The kidney takes about 70 beats.</p>
+      <Button className="wide" pressed={pulsing} unavailable={noPulse} tip="Press at each beat of your pulse to grow the veins. One Undo takes your beats back." onClick={onPulse}>Grow with your pulse</Button>
     </Section>
   </>
 }
