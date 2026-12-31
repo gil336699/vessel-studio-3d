@@ -1,5 +1,6 @@
 // The experiment Grow with your pulse (Grow tab): the person's heart is the clock. Each beat grows the veins one step,
-// and veins grow at one speed throughout, so a longer wait between two beats grows a longer step.
+// and a longer wait between two beats grows a longer step. A resting pulse varies by a few hundredths, too little to see
+// in a vein, so the step varies three times as much.
 
 // Quicker than this is a bounce of the finger, not a beat (over 220 a minute).
 export const BOUNCE_MS = 270
@@ -7,6 +8,7 @@ export const BOUNCE_MS = 270
 export const REST_MS = 2000
 // How far a beat may stretch or shrink its step, so veins stay as the settings mean them.
 export const REACH = 0.3
+const SHOWN = 3
 const RECENT = 8
 
 /** One session's beats: when they came, and how long a step each one grew, as a share of the segment length. */
@@ -23,7 +25,7 @@ export class Pulse {
     let share = 1
     if (wait <= REST_MS) {
       const recent = this.waits.slice(-RECENT)
-      if (recent.length) share = Math.min(1 + REACH, Math.max(1 - REACH, (wait * recent.length) / recent.reduce((a, b) => a + b, 0)))
+      if (recent.length) share = Math.min(1 + REACH, Math.max(1 - REACH, 1 + SHOWN * ((wait * recent.length) / recent.reduce((a, b) => a + b, 0) - 1)))
       this.waits.push(wait)
     }
     this.steps.push(share)
@@ -42,5 +44,6 @@ const beats = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'beat' : 
 export function soFar(n: number, rate: number | null, steps: number, done: boolean): string {
   const pace = rate ? `, about ${rate} a minute` : ''
   if (!done) return `${beats(n)}${pace}.`
-  return n >= steps ? `Grown by ${beats(n)} of your heart${pace}.` : `${n.toLocaleString('en-US')} of its ${steps.toLocaleString('en-US')} steps are beats of your heart${pace}.`
+  const next = ' Press Surface, above the model, to see its tubes.'
+  return (n >= steps ? `Grown by ${beats(n)} of your heart${pace}.` : `${n.toLocaleString('en-US')} of its ${steps.toLocaleString('en-US')} steps are beats of your heart${pace}.`) + next
 }

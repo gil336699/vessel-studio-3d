@@ -11,7 +11,7 @@ import { builtInModel, defaultRequests, longestSide, modelDoc, rootRequests, sca
 import { centreLines, meshObj, stlFile, subdNetObj, threeMf } from './lib/exports'
 import { about, bytes, count } from './lib/format'
 import { openEdges, type MeshData } from './lib/mesh'
-import { floorOf } from './lib/print'
+import { floorOf, pinched } from './lib/print'
 import { curvesFingerprint, previewBuilds, type PreviewBuild } from './lib/preview'
 import { SPEED, learn, planOf, progressOf, skinTriangles, timeLeft, tubeArea, type Plan } from './lib/eta'
 import { PIPE, PRINTS, fitHeight, type Print } from './lib/skin'
@@ -68,6 +68,8 @@ export function App() {
   // beats the veins are still growing, so they're neither tidied nor measured until it ends.
   const [PulseBar, setPulseBar] = useState<ComponentType<Parameters<typeof PulseBarType>[0]> | null>(null)
   const [pulsing, setPulsing] = useState(false)
+  const growing = useRef(false)
+  useEffect(() => { growing.current = model.running }, [model.running])
   const running = model.running || (pulsing && stats.step > 0 && !stats.done)
   const s = design.settings
   const [tab, setTab] = useState<'model' | 'grow' | 'surface' | 'look' | 'export'>('model')
@@ -163,7 +165,7 @@ export function App() {
         if (!wanted) return
         if (reply.ok) setCurveCheck({ view, result: reply.result })
         else setStatus({ text: `The curves couldn’t be checked: ${reply.message}`, warning: true })
-      }, () => { /* stopped for a newer check */ })
+      }, (error: Error) => { if (wanted && error.message !== CANCELLED) setStatus({ text: `The curves couldn’t be checked: ${error.message}`, warning: true }) })
     }, 300)
     return () => { wanted = false; window.clearTimeout(timer) }
   }, [view, running, net, setStatus])
@@ -477,7 +479,8 @@ export function App() {
   }
 
   const estimate = useMemo(() => {
-    if (tab !== 'export' || running || !view.count) return 'Grow some veins to see the file size.'
+    if (running && view.count) return 'The file size shows once growth pauses.'
+    if (tab !== 'export' || !view.count) return 'Grow some veins to see the file size.'
     // Smooth tubes: about four quads of net (six with 6 ring points) for each vein segment (with Segment set, a ring every Segment along the veins,
     // and the rings round each fork), each subdivided into four, two triangles a quad.
     if (tubes === 'subd' && pipe.forks === 'rhino') {
@@ -587,14 +590,17 @@ export function App() {
   // Closing it part way says how to finish.
   const closePulse = () => {
     setPulsing(false)
-    if (stats.step > 0 && !stats.done) setStatus({ text: 'The veins are as far as your beats took them. Press Grow to finish at the computer’s speed.' })
+    if (stats.step > 0 && !stats.done) setStatus({ text: 'The veins are kept as they are. Press Grow to finish at the computer’s speed.' })
   }
-  const grow = () => { setStatus(null); setPulsing(false); if (showQuickStart) closeQuickStart(); model.play() }
+  // A beat's step may still be growing, so it ends first.
+  const grow = () => { setStatus(null); if (showQuickStart) closeQuickStart(); if (pulsing) { setPulsing(false); void model.halt().then(model.play) } else model.play() }
   const noPulse: string | false = pulsing ? false : model.running ? 'Pause the growth first.' : canGrow || (stats.done ? 'Growth is done. Reset, or pick a preset, to grow it with your pulse.' : false)
   useBack(pulsing, closePulse)
   const openPulse = async () => {
     if (pulsing) { closePulse(); return }
     try { const { default: Bar } = await import('./wild/PulseBar'); setPulseBar(() => Bar) } catch { setStatus({ text: `The experiment couldn’t be opened: ${NOT_LOADED}`, warning: true }); return }
+    // Growth may have started while the code loaded.
+    if (growing.current) return
     setStatus(null)
     if (showQuickStart) closeQuickStart()
     setPulsing(true)
@@ -657,11 +663,11 @@ export function App() {
   const counts = `${count(stats.points)} vein ${stats.points === 1 ? 'point' : 'points'} · ${count(left)} ${left === 1 ? 'attractor' : 'attractors'} left · step ${count(stats.step)}`
   const endText = stats.done ? doneText(stats.done, { left: stats.live, total: attractorCount, missed: stats.missed, rootless: stats.rootless, several: s.systems > 1, rise: s.minRise }) : ''
   const statusText = status?.text ?? (model.stopping ? 'Stopping after the current step…'
-    : running ? `Growing · ${counts}` : !model.ready ? 'Preparing the model…' : model.placingRoots ? 'Placing the roots…'
+    : running ? `${pulsing ? 'Waiting for your next beat' : 'Growing'} · ${counts}` : !model.ready ? 'Preparing the model…' : model.placingRoots ? 'Placing the roots…'
       : missingText ? missingText
         : endText ? (stats.done === 'reached' ? `${endText} ${counts}${joining(s) ? ` · ${count(net.links.length / 2)} joins` : ''}` : endText) : roots ? `Ready: press Grow. ${counts}` : NO_ROOTS)
 
-  return <main className="studio" data-pulsing={pulsing || undefined}>
+  return <main className="studio" data-pulsing={pulsing ? (status ? 'says' : 'quiet') : undefined}>
     <TooltipLayer />
     <div className="stage">
       <Viewport mesh={design.model.mesh} settings={s} view={view} stage={stage} curves={curves} compare={shownCompare} issues={showIssues ? shownCheck : null} preview={shownPreview} net={net} attractors={model.attractors} picking={rooting} onPick={onPick} handleRef={handle} fitKey={design.model.key} raised={pulsing} />
@@ -701,7 +707,7 @@ export function App() {
       </TabPanel>
       <TabPanel idBase="design" id="look" value={tab}><LookPanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="export" value={tab}>
-        <ExportPanel s={s} tubes={tubes} pipe={pipe} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} onStep={() => void exportStep()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate}
+        <ExportPanel s={s} tubes={tubes} pipe={pipe} fit={fit} setFit={setFit} fitTo={fitTo} setFitTo={setFitTo} onNet={() => void exportNet()} onStep={() => void exportStep()} transparent={transparent} setTransparent={setTransparent} exporting={exporting} nothing={nothing} estimate={estimate} pinched={!running && interweaving(s) ? pinched(view.segs, view.count, s.tipWidth) : 0}
           joined={joined} setJoined={setJoined} open={open}
           onStl={() => void exportSkin('stl')} on3mf={() => void exportSkin('3mf')} onMeshObj={() => void exportSkin('obj')} onObj={() => void exportObj()} onPng={scale => void exportPng(scale)}
           onSave={() => void saveProject()} onOpen={openProject} />
@@ -724,7 +730,7 @@ export function App() {
       <div className="sheet-frame">{showQuickStart && !stacked && <QuickStart onClose={closeQuickStart} />}</div>
       {pulsing && PulseBar && <PulseBar onBeat={model.beat} onClose={closePulse} step={stats.step} busy={model.running} done={Boolean(stats.done)}
         off={stats.done ? 'Growth is done.' : canGrow} />}
-      <Dock running={model.running && !pulsing} stopping={model.stopping} canGrow={canGrow}
+      <Dock quiet={pulsing && !status} running={model.running && !pulsing} stopping={model.stopping} canGrow={canGrow}
         onGrow={grow} onPause={pause} onStep={() => { setStatus(null); model.step() }} onReset={reset} canReset={resetBlocked}
         status={statusText} warning={status ? Boolean(status.warning) : !running && (stats.done === 'out-of-reach' || stats.done === 'cap')}
         canUndo={model.canUndo} canRedo={model.canRedo} onUndo={() => void model.undo()} onRedo={() => void model.redo()} />

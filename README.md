@@ -549,12 +549,12 @@ leaves some twigs out. Not every design gains: Surface vessels at 400 and 1,000 
 
 At the bottom of the Grow tab, open **Experiment** and press **Grow with your pulse**. Find your pulse at your wrist or neck, and press **Beat**, or Space, each time you feel it. Your heart is the clock: each beat grows the veins one step.
 
-- Veins grow at one speed throughout, so a longer wait between two beats grows a longer step: up to 30 % longer or shorter than the Segment length, against the mean of your last eight waits. The finished vein keeps your rhythm in its spacing, and no two are the same.
+- A longer wait between two beats grows a longer step. A resting pulse varies by only a few hundredths, too little to see, so the step varies three times as much, up to 30 % longer or shorter than the Segment length, against the mean of your last eight waits. A wait over 2 seconds counts as a rest, and grows a step of the usual length. So the vein keeps a trace of your rhythm in its spacing.
 - The kidney takes about 70 beats, Tree mode about 43, and the biggest presets about 125.
-- Press **Grow** at any time to finish at the computer's speed. **Done**, Esc or Back closes the bar and keeps the veins. One Undo takes your beats back.
+- **Done**, Esc or Back closes the bar and keeps the veins. **Grow** then finishes them at the computer's speed; on a wide window you can press it straight away. One Undo takes your beats back.
 - What it grows is an ordinary design: it's saved, refined and exported like any other. The app counts your presses, keeps nothing about your heart, and is no way to measure a pulse for health.
 
-Why a heart: in mouse embryos whose heart doesn't pump well, the first vessels, a mesh in the yolk sac, don't turn into a branching tree, and it's the force of the flow that does it (Lucitti et al. 2007, [*Vascular remodeling of the mouse yolk sac requires hemodynamic force*](https://pubmed.ncbi.nlm.nih.gov/17720695/), Development 134, 3317–3326). The step for each beat is this app's own rule, not a model of that.
+Why a heart: in mouse embryos whose heart beats weakly, the first vessels of the yolk sac stay a mesh instead of becoming a branching tree. The study found that the force of the flowing blood is what's needed (Lucitti et al. 2007, [*Vascular remodeling of the mouse yolk sac requires hemodynamic force*](https://pubmed.ncbi.nlm.nih.gov/17720695/), Development 134, 3317–3326). The step for each beat is this app's own rule, not a model of that.
 
 ### Editing the tubes in another app
 

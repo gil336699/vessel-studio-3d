@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.24.0 2026-12-31
+
+**New to try: Grow with your pulse.** At the bottom of the Grow tab, open Experiment. Find your pulse at your wrist or neck, and press Beat, or Space, each time you feel it. Each beat grows the veins one step, and a longer wait grows a longer one, so the vein keeps a trace of your rhythm. The kidney takes about 70 beats. What it grows is an ordinary design, and one Undo takes your beats back.
+
+**Fixed**
+
+- **Interwoven systems show their own colours on the surface.** The Surface stage and its pictures drew two or three interwoven systems all in system A's colour. The 3MF already had the right ones.
+- **An export no longer waits for good.** In a page left open while the site was updated, the first surface or export failed with no advice, and after that every export waited for ever. The app now says to save the project, reload and open it again, and a second try works once the file is there.
+- **Undo of a view change keeps your veins.** Hiding the attractors, say, while the veins grew, and undoing it later, threw away everything grown since.
+- **Measurements agree with the file.** Total length counted veins that are left out of the view and the exports: Inlet to outlet said 3.32 m, and its file holds 2.64 m. Attractors left could say 0 while the status said 34 were left. Footprint counted round ends where Smooth tubes end flat.
+- **A Gap widened after growing says so.** Where interwoven systems grew closer than the new Gap, tubes were left with no width at all, and exported without a word. The Export tab now warns, with how many.
+- **Back closes an open dialog** instead of leaving the page.
+- **On tablets and phones,** the quick start no longer covers the view's buttons, buttons are at least 44 px tall, and long messages are shown whole.
+- **Wrong sentences corrected:** what Fine and Finest do, which setting Forks: Rhino takes for EndOffset, what Edge clearance measures, that Fit to height scales the STEP too, a Bambu A1's height (256 mm), the advice for tips rounder than asked, how long a stub can be, that overlapping parts of one network may not join in a CAD app, and the sizes of three built-in models.
+
 ## 1.23.9 2026-12-28
 
 Even remesh now needs less than half the memory, so the largest Solid tubes can be made at Finest. Every design that worked before comes out the same, to the last bit.

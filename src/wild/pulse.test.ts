@@ -9,7 +9,8 @@ describe('Grow with your pulse', () => {
     const p = new Pulse()
     for (let t = 0; t <= 8000; t += 800) expect(p.beat(t)).toBe(1)
     expect(p.rate).toBe(75)
-    expect(p.beat(8880)).toBeCloseTo(1.1, 9)
+    // A wait 5 % longer grows a step 15 % longer.
+    expect(p.beat(8840)).toBeCloseTo(1.15, 9)
     expect(p.beat(9600)).toBeLessThan(1)
     expect(p.beat(11_500)).toBe(1 + REACH)
     expect(p.beat(11_800)).toBe(1 - REACH)
@@ -26,8 +27,8 @@ describe('Grow with your pulse', () => {
   })
 
   it('claims only the steps that were beats', () => {
-    expect(soFar(72, 68, 72, true)).toBe('Grown by 72 beats of your heart, about 68 a minute.')
-    expect(soFar(20, null, 72, true)).toBe('20 of its 72 steps are beats of your heart.')
+    expect(soFar(72, 68, 72, true)).toMatch(/^Grown by 72 beats of your heart, about 68 a minute\./)
+    expect(soFar(20, null, 72, true)).toMatch(/^20 of its 72 steps are beats of your heart\./)
     expect(soFar(1, null, 1, false)).toMatch(/^1 beat\./)
   })
 

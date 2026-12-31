@@ -9,7 +9,9 @@ let timer = 0
 
 function onBack() {
   if (ours > 0) { ours--; return }
-  open.pop()?.close()
+  // As many stay open as the entry it landed on had: Back two at once closes two, and Forward closes none.
+  const stay = Number((window.history.state as { open?: number } | null)?.open) || 0
+  while (open.length > stay) open.pop()?.close()
 }
 
 // Takes entries out in one go: the browser may give one pop for several steps back.

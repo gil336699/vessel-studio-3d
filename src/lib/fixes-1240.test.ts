@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { builtInModel, rootRequests, undone, type Design } from './design'
 import { jobRunner, NOT_LOADED, type JobWorker } from './jobs'
-import { drawnLength, printReport } from './print'
+import { drawnLength, pinched, printReport } from './print'
 import { DEFAULTS } from './settings'
 
 vi.mock('../engine/remesh.mjs', () => {
@@ -48,6 +48,7 @@ describe('Measurements', () => {
   // A tube along x from a flat entry point, 10 mm long and 2 mm in radius.
   const segs = [0, 0, 0, 10, 0, 0, 2, 2]
   it('give the length of the veins drawn', () => { expect(drawnLength([...segs, ...segs], 1)).toBe(10) })
+  it('count the segments the Gap left no width', () => { expect(pinched([...segs, 0, 0, 0, 10, 0, 0, 0, 0.01], 2, 0.8)).toBe(1) })
   it('give the footprint of a tube that ends flat where the root enters', () => {
     expect(printReport(segs, 1, [0, 0])!.width).toBe(14)
     const flat = printReport(segs, 1, [0, 0], null, [0, 0, 0])!

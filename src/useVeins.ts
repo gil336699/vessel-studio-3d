@@ -184,6 +184,7 @@ export function useVeins(initial: () => { design: Design; saved: boolean }, setS
       const c = client.current
       switch (message.kind) {
         case 'error': {
+          queued.current = []
           runningRef.current = false
           setRunning(false); setStopping(false)
           waiters.current.splice(0).forEach(resolve => resolve())

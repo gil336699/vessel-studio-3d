@@ -31,8 +31,9 @@ export default function PulseBar({ onBeat, onClose, step, busy, done, off }: {
     button.current?.closest('.center')?.scrollIntoView({ block: 'end' })
     return () => { if (document.activeElement === document.body) opener?.focus({ preventScroll: true }) }
   }, [])
-  // Undo, Reset or a preset took the veins somewhere else: the count starts again from there.
-  const end = session.from + session.n, moved = !busy && (step > end || (step < end && !done))
+  // Undo, Reset or a preset took the veins back, or a project brought others: the count starts again from there. A few
+  // steps more are the Step button's, and keep it.
+  const end = session.from + session.n, moved = !busy && (step > end + 20 || (step < end && !done))
   const mine = moved ? 0 : Math.min(session.n, busy ? Infinity : step - session.from)
 
   const beat = (at: number) => {
@@ -43,6 +44,18 @@ export default function PulseBar({ onBeat, onClose, step, busy, done, off }: {
     setSession({ ...now, n: now.n + 1 })
     onBeat(share)
   }
+
+  // A click on another button takes the focus, and Space would press that button again: the focus comes back to Beat. The
+  // keyboard's own moves and presses stay where they are.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const at = event.target instanceof Element ? event.target.closest('button, summary, [type=checkbox]') : null
+      if (!at || !event.detail || at.closest('.pulse-bar')) return
+      window.setTimeout(() => { if (!document.querySelector('[aria-modal]')) button.current?.focus({ preventScroll: true }) }, 0)
+    }
+    window.addEventListener('click', onClick)
+    return () => window.removeEventListener('click', onClick)
+  }, [])
 
   // Space beats as it goes down, not as it comes up, wherever the focus is, but for a control that Space presses.
   useEffect(() => {
@@ -64,7 +77,7 @@ export default function PulseBar({ onBeat, onClose, step, busy, done, off }: {
       onClick={event => { event.currentTarget.focus({ preventScroll: true }); if (event.detail === 0) beat(event.timeStamp) }}>
       {mine > 0 && !off && <span key={mine} className="pulse-ring" aria-hidden="true" />}Beat</button>
     <div className="pulse-words">
-      <p>{mine ? soFar(mine, pulse.rate, step, done) : off || <>Find your pulse at your wrist or neck. Press Beat<span className="pulse-keys"> or Space</span> each time you feel it.</>}</p>
+      <p role="status" aria-live={done ? 'polite' : 'off'}>{mine ? soFar(mine, pulse.rate, step, done) : off || <>Find your pulse at your wrist or neck. Press Beat<span className="pulse-keys"> or Space</span> each time you feel it.</>}</p>
       <Vein steps={mine ? pulse.steps : []} />
     </div>
     <button type="button" className="pulse-done" onClick={onClose}>Done</button>

@@ -232,7 +232,7 @@ export function GrowPanel({ s, change, onPreset, shape, compare, setCompare, com
       {s.clean && cleaned && <p className="hint">{cleanNote(cleaned)}</p>}
     </Section>
     <Section title="Experiment" folded="Grow with your pulse">
-      <p className="hint">In a mouse embryo, the first vessels turn from a plain mesh into a branching tree only when the heart pumps blood through them. Here the heart is yours. Each beat grows the veins one step, and a longer wait grows a longer one. The kidney takes about 70 beats.</p>
+      <p className="hint">In a mouse embryo’s yolk sac, the first vessels are a plain mesh. They become a branching tree only when blood flows through them with enough force. Here, each beat of your own pulse grows the veins one step, and a longer wait grows a longer one. The kidney takes about 70 beats.</p>
       <Button className="wide" pressed={pulsing} unavailable={noPulse} tip="Press at each beat of your pulse to grow the veins. One Undo takes your beats back." onClick={onPulse}>Grow with your pulse</Button>
     </Section>
   </>
@@ -452,7 +452,9 @@ export function SurfacePanel({ s, change, stage, setStage, curves, setCurves, no
   </>
 }
 
-export function ExportPanel({ s, onStl, on3mf, onMeshObj, onObj, onNet, onStep, onPng, onSave, onOpen, tubes, pipe, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, joined, setJoined, open }: {
+export function ExportPanel({ s, onStl, on3mf, onMeshObj, onObj, onNet, onStep, onPng, onSave, onOpen, tubes, pipe, fit, setFit, fitTo, setFitTo, transparent, setTransparent, exporting, nothing, estimate, pinched, joined, setJoined, open }: {
+  // Segments of interwoven tubes the Gap leaves no width.
+  pinched: number
   s: Settings; onStl: () => void; on3mf: () => void; onMeshObj: () => void; onObj: () => void; onNet: () => void; onStep: () => void; onPng: (scale: number) => void; onSave: () => void; onOpen: () => void
   tubes: 'subd' | 'voxel'; pipe: Required<PipeOptions>
   fit: boolean; setFit: (on: boolean) => void; fitTo: number; setFitTo: (mm: number) => void
@@ -476,6 +478,7 @@ export function ExportPanel({ s, onStl, on3mf, onMeshObj, onObj, onNet, onStep, 
         <Button unavailable={busy || nothing} tip="The same closed triangle mesh as the STL, as an OBJ in millimetres, with each interwoven system as its own object: for slicers, Blender and other 3D apps." onClick={onMeshObj}><Icon name="export" />OBJ</Button>
       </div>
       {tubes === 'subd' && pipe.cap === 'none' && <p className="hint warning">Cap type None leaves the open ends open, so the STL, 3MF and OBJ are open there. Choose Round or Flat (Surface tab) to print them.</p>}
+      {pinched > 0 && <p className="hint warning">{count(pinched)} vein {pinched === 1 ? 'segment has' : 'segments have'} no width left: the systems grew closer than the Gap of {mm(s.gap, 2)}. Lower the Gap (Grow tab), or Reset and grow again with it.</p>}
       {thinnest < FDM_MIN && <p className="hint">The thinnest tubes are {mm(thinnest, 2)} wide: fine on a resin printer; a filament printer needs about {FDM_MIN} mm (Surface tab).</p>}
     </Section>
     <Section title="For other apps" tip="NURBS solids for CAD, the SubD net, centre lines and pictures, for Fusion, Rhino, Blender, Houdini and illustration.">

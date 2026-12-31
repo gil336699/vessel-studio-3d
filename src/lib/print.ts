@@ -16,6 +16,14 @@ export type PrintReport = {
   width: number; depth: number; height: number
 }
 
+/** How many segments have next to no width left (under a tenth of a tip's), as interwoven tubes have where the Gap was
+ *  widened past the room between them after they grew. */
+export function pinched(segs: ArrayLike<number>, count: number, tip: number): number {
+  let n = 0
+  for (let o = 0; o < count * 8; o += 8) if (Math.max(segs[o + 6], segs[o + 7]) < 0.05 * tip) n++
+  return n
+}
+
 /** The length of every vein drawn and exported, joins and all, mm. */
 export function drawnLength(segs: ArrayLike<number>, count: number): number {
   let length = 0
